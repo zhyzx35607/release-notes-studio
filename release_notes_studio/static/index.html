@@ -27,6 +27,7 @@
     .topbar { background: #123f31; color: white; border-bottom: 4px solid #7db58f; }
     .topbar-inner { max-width: 1440px; margin: auto; padding: 19px 28px; display: flex; align-items: center; gap: 14px; }
     .mark { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid #74a28d; border-radius: 10px; color: #bce4c9; font-weight: 800; }
+    .topbar-inner > a { margin-left: auto; color: #e2f3e7; font-size: 13px; }
     h1 { margin: 0; font-size: 18px; letter-spacing: .02em; }
     .topbar p { margin: 3px 0 0; color: #c3d6cb; font-size: 13px; }
     main { max-width: 1440px; padding: 28px; margin: auto; }
@@ -73,9 +74,11 @@
     .empty { padding: 44px 20px; text-align: center; color: #829087; font-size: 13px; }
     .preview-fields { padding: 15px 18px 12px; display: grid; grid-template-columns: 1fr; gap: 12px; }
     .preview-fields textarea { min-height: 72px; }
-    .preview-actions { display: flex; gap: 8px; padding: 0 18px 14px; }
+    .preview-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 18px 14px; }
+    .audiences { display: flex; gap: 8px; padding: 0 18px 12px; }
+    .audience-button[aria-pressed="true"] { color: white; background: var(--green); border-color: var(--green); }
     .preview { border-top: 1px solid #e7ece8; background: #fbfcfb; padding: 16px 18px; min-height: 270px; max-height: 570px; overflow: auto; }
-    pre { margin: 0; color: #283a31; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 12px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .markdown-editor { display: block; width: 100%; min-height: 320px; margin: 0; padding: 0; border: 0; background: transparent; color: #283a31; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 12px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; resize: vertical; }
     .status { min-height: 20px; color: var(--muted); font-size: 12px; }
     .status.error { color: var(--red); }
     .status.success { color: var(--green); }
@@ -102,13 +105,14 @@
     <div class="topbar-inner">
       <div class="mark" aria-hidden="true">RN</div>
       <div><h1>发布说明工作台</h1><p>从 Git 标签范围生成草稿，审阅后导出 Markdown</p></div>
+      <a href="/upgrade">打开升级指南</a>
     </div>
   </header>
   <main>
     <section class="panel setup" aria-labelledby="source-heading">
       <div class="section-title"><h2 id="source-heading">选择提交范围</h2><span id="status" class="status" role="status"></span></div>
       <div class="form-grid">
-        <label>本地仓库路径<input id="repo" type="text" value="." autocomplete="off" spellcheck="false"></label>
+        <label>当前仓库<input id="repo" type="text" value="." readonly aria-readonly="true"></label>
         <label>起始标签<input id="from-tag" type="text" list="tag-options" placeholder="例如 v1.2.0" autocomplete="off"><datalist id="tag-options"></datalist></label>
         <label>结束标签<input id="to-tag" type="text" list="tag-options" placeholder="例如 v1.3.0" autocomplete="off"></label>
       </div>
@@ -144,20 +148,31 @@
         <div class="panel-head"><h2 id="preview-heading">编辑与预览</h2></div>
         <div class="preview-fields">
           <label>发布标题<input id="title" type="text" placeholder="例如 v1.3.0 发布说明"></label>
+          <label>发布日期<input id="release-date" type="date"></label>
           <label>补充说明<textarea id="notes" placeholder="可填写升级提示、已知问题或致谢"></textarea></label>
         </div>
-        <div class="preview-actions">
-          <button id="preview-button" class="button" type="button">更新预览</button>
-          <button id="export" class="button export" type="button">下载 Markdown</button>
+        <div class="audiences" role="group" aria-label="发布说明受众视图">
+          <button id="audience-user" class="button audience-button" type="button" data-audience="user" aria-pressed="true">用户版</button>
+          <button id="audience-developer" class="button audience-button" type="button" data-audience="developer" aria-pressed="false">开发者版</button>
         </div>
-        <div class="preview" aria-live="polite"><pre id="markdown">生成草稿后，这里会显示可导出的 Markdown。</pre></div>
+        <div class="preview-actions">
+          <button id="preview-button" class="button" type="button">重新生成两版</button>
+          <button id="copy" class="button" type="button">复制当前版本</button>
+          <button id="export" class="button export" type="button">下载当前版本</button>
+        </div>
+        <div class="preview"><textarea id="markdown" class="markdown-editor" aria-label="编辑当前版本 Markdown" spellcheck="false" placeholder="生成草稿后，可在此编辑用户版或开发者版 Markdown。"></textarea></div>
       </section>
     </section>
   </main>
 
   <script>
     const $ = (selector) => document.querySelector(selector);
-    const state = { commits: [], categories: [], markdown: "" };
+    const state = {
+      commits: [],
+      categories: [],
+      audience: "user",
+      markdowns: { user: "", developer: "" }
+    };
 
     function setStatus(message, type = "") {
       const element = $("#status");
@@ -255,10 +270,7 @@
     }
 
     async function loadTags() {
-      const repo = $("#repo").value.trim();
-      if (!repo) throw new Error("请填写本地仓库路径");
-      const query = new URLSearchParams({ repo });
-      const data = await requestJson(`/api/tags?${query}`);
+      const data = await requestJson("/api/tags");
       const tags = $("#tag-options");
       tags.replaceChildren(...data.tags.map((tag) => new Option(tag, tag)));
       if (data.tags.length >= 2) {
@@ -271,7 +283,6 @@
     async function loadCommits() {
       const rules = JSON.parse($("#rules").value || "[]");
       const payload = {
-        repo: $("#repo").value.trim(),
         from_tag: $("#from-tag").value.trim(),
         to_tag: $("#to-tag").value.trim(),
         rules
@@ -285,18 +296,30 @@
       state.categories = [...new Set(state.commits.map((commit) => commit.category).filter(Boolean))];
       if (!$("#categories").value.trim()) $("#categories").value = state.categories.join("\n");
       if (!$("#title").value.trim()) $("#title").value = `${payload.to_tag} 发布说明`;
+      if (!$("#release-date").value) {
+        const today = new Date();
+        $("#release-date").value = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, "0"), String(today.getDate()).padStart(2, "0")].join("-");
+      }
       renderFilters();
       renderCommits();
       await updatePreview();
       setStatus(`已加载 ${state.commits.length} 条提交`, "success");
     }
 
+    function renderAudience() {
+      $("#markdown").value = state.markdowns[state.audience];
+      $("#audience-user").setAttribute("aria-pressed", String(state.audience === "user"));
+      $("#audience-developer").setAttribute("aria-pressed", String(state.audience === "developer"));
+    }
+
     async function updatePreview() {
       const payload = {
         title: $("#title").value.trim() || "发布说明",
+        release_date: $("#release-date").value,
         notes: $("#notes").value,
         from_tag: $("#from-tag").value.trim(),
         to_tag: $("#to-tag").value.trim(),
+        audience: "both",
         include_other: $("#include-other").checked,
         commits: state.commits.filter((commit) => commit.included !== false)
       };
@@ -305,9 +328,13 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       });
-      state.markdown = data.markdown;
-      $("#markdown").textContent = state.markdown;
-      return state.markdown;
+      if (data.markdowns) {
+        state.markdowns = { ...state.markdowns, ...data.markdowns };
+      } else {
+        state.markdowns[state.audience] = data.markdown || "";
+      }
+      renderAudience();
+      return state.markdowns[state.audience];
     }
 
     $("#load-tags").addEventListener("click", async () => {
@@ -322,21 +349,39 @@
       catch (error) { setStatus(error.message, "error"); }
     });
     $("#preview-button").addEventListener("click", async () => {
-      try { await updatePreview(); setStatus("预览已更新", "success"); }
+      try { await updatePreview(); setStatus("两种视图已重新生成；可分别编辑、复制或下载。", "success"); }
       catch (error) { setStatus(error.message, "error"); }
+    });
+    $("#audience-user").addEventListener("click", () => {
+      state.audience = "user";
+      renderAudience();
+    });
+    $("#audience-developer").addEventListener("click", () => {
+      state.audience = "developer";
+      renderAudience();
+    });
+    $("#markdown").addEventListener("input", () => {
+      state.markdowns[state.audience] = $("#markdown").value;
+    });
+    $("#copy").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText($("#markdown").value);
+        setStatus(`${state.audience === "user" ? "用户版" : "开发者版"} Markdown 已复制`, "success");
+      } catch (_) { setStatus("无法访问剪贴板，请手动复制编辑框中的 Markdown。", "error"); }
     });
     $("#export").addEventListener("click", async () => {
       try {
-        const markdown = await updatePreview();
+        const markdown = $("#markdown").value;
         const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
         const safeName = $("#title").value.trim().replace(/[\/\\:*?"<>|\s]+/g, "-") || "release-notes";
-        link.download = `${safeName}.md`;
+        const audienceName = state.audience === "user" ? "用户版" : "开发者版";
+        link.download = `${safeName}-${audienceName}.md`;
         link.click();
         URL.revokeObjectURL(url);
-        setStatus("Markdown 已导出", "success");
+        setStatus(`${state.audience === "user" ? "用户版" : "开发者版"} Markdown 已导出`, "success");
       } catch (error) { setStatus(error.message, "error"); }
     });
     $("#search").addEventListener("input", renderCommits);
@@ -345,7 +390,7 @@
 
     requestJson("/api/config").then(async (config) => {
       $("#repo").value = config.repo || ".";
-      try { await loadTags(); } catch (_) { /* 用户可稍后切换仓库并手动读取标签 */ }
+      try { await loadTags(); } catch (_) { /* 用户可稍后重新读取标签 */ }
     });
   </script>
 </body>

@@ -13,9 +13,22 @@ _FEATURE_PATTERN = re.compile(r"^(?:feat|feature)(?:\([^)]+\))?\s*[:：]", re.IG
 _FIX_PATTERN = re.compile(r"^(?:fix|bugfix|hotfix)(?:\([^)]+\))?\s*[:：]", re.IGNORECASE)
 _FEATURE_WORDS = ("新增", "增加", "添加", "支持", "实现")
 _FIX_WORDS = ("修复", "纠正", "解决", "修正")
+_COMMIT_PREFIX = re.compile(
+    r"^(?:feat(?:ure)?|fix|bugfix|hotfix|docs?|chore|refactor|perf|style|test|build|ci)"
+    r"(?:\([^)]+\))?\s*[:：]\s*",
+    re.IGNORECASE,
+)
+_INTERNAL_COMMIT_PREFIX = re.compile(
+    r"^(?:docs?|chore|refactor|test|build|ci|style)(?:\([^)]+\))?\s*[:：]\s*",
+    re.IGNORECASE,
+)
+_UPGRADE_NOTE_PATTERN = re.compile(
+    r"兼容|不兼容|破坏性|breaking(?:\s+change)?|迁移|migration|升级|upgrade",
+    re.IGNORECASE,
+)
 
 
-def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[str, str]]:
+def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[str, Any]]:
     """按 Git 标签范围从旧到新读取提交。"""
     repo_path = Path(repo).expanduser().resolve()
     range_spec = f"{from_tag}..{to_tag}"
@@ -36,11 +49,32 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
     )
 
     fields = result.stdout.decode("utf-8", errors="replace").split("\0")
-    commits: list[dict[str, str]] = []
+    commits: list[dict[str, Any]] = []
     for index in range(0, len(fields) - 1, 5):
         commit_hash, author, date, subject, body = fields[index : index + 5]
         if not commit_hash:
             continue
+        changed_files_result = subprocess.run(
+            [
+                "git",
+                "diff-tree",
+                "--no-commit-id",
+                "--name-only",
+                "--root",
+                "-r",
+                "-m",
+                "-z",
+                commit_hash,
+            ],
+            cwd=repo_path,
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        changed_files = sorted(
+            set(changed_files_result.stdout.decode("utf-8", errors="replace").split("\0")) - {""}
+        )
+        modules = sorted({file_path.split("/", 1)[0] if "/" in file_path else "根目录" for file_path in changed_files})
         commits.append(
             {
                 "hash": commit_hash,
@@ -49,6 +83,8 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
                 "date": date,
                 "subject": subject,
                 "body": body.strip(),
+                "files": changed_files,
+                "module": "、".join(modules),
             }
         )
     return commits
@@ -119,6 +155,12 @@ def render_markdown(title: str, commits: Sequence[Mapping[str, Any]], include_ot
             short_hash = str(commit.get("short_hash") or str(commit.get("hash", ""))[:7])
             suffix = f" (`{short_hash}`)" if short_hash else ""
             lines.append(f"- {subject}{suffix}")
+            module = str(commit.get("module", "")).strip()
+            if module:
+                lines.append(f"  模块：{module}")
+            files = commit.get("files", ())
+            if isinstance(files, Sequence) and not isinstance(files, (str, bytes)):
+                lines.extend(f"  文件：`{file_path}`" for file_path in files if file_path)
             body = str(commit.get("body", "")).strip()
             if body:
                 lines.extend(f"  {line}" if line else "  " for line in body.splitlines())
@@ -127,3 +169,66 @@ def render_markdown(title: str, commits: Sequence[Mapping[str, Any]], include_ot
     if len(lines) == 2:
         lines.extend(("（此版本范围内没有已选变更。）", ""))
     return "\n".join(lines).rstrip() + "\n"
+
+
+def render_audience_views(
+    title: str,
+    commits: Sequence[Mapping[str, Any]],
+    release_date: str | None = None,
+    include_other: bool = True,
+) -> dict[str, str]:
+    """为同一批已分类提交生成用户版与开发者版 Markdown 草稿。"""
+    date = (release_date or "").strip()
+    if not date:
+        date = next(
+            (str(commit.get("date", ""))[:10] for commit in reversed(commits) if commit.get("date")),
+            "待填写",
+        )
+
+    developer_markdown = render_markdown(title, commits, include_other=include_other)
+    developer_lines = developer_markdown.splitlines()
+    if developer_lines and developer_lines[0].startswith("# "):
+        insert_at = 2 if len(developer_lines) > 1 and developer_lines[1] == "" else 1
+        developer_lines[insert_at:insert_at] = [f"发布日期：{date}", ""]
+        developer_markdown = "\n".join(developer_lines).rstrip() + "\n"
+
+    grouped: dict[str, list[str]] = {
+        "新功能": [],
+        "修复与体验优化": [],
+        "其他变更": [],
+    }
+    upgrade_notes: list[str] = []
+    category_map = {
+        "新增功能": "新功能",
+        "修复": "修复与体验优化",
+        "其他变更": "其他变更",
+    }
+    for commit in commits:
+        category = str(commit.get("category") or "其他变更")
+        if category == "其他变更" and not include_other:
+            continue
+        subject = str(commit.get("subject", "")).strip() or "（无提交说明）"
+        summary = _COMMIT_PREFIX.sub("", subject).strip() or subject
+        if not _INTERNAL_COMMIT_PREFIX.match(subject):
+            target = category_map.get(category, "其他变更")
+            grouped[target].append(summary)
+        body = str(commit.get("body", "")).strip()
+        if _UPGRADE_NOTE_PATTERN.search(f"{subject}\n{body}"):
+            upgrade_notes.append(f"{summary}：{body}" if body else summary)
+
+    user_lines = [f"# {title}", "", f"发布日期：{date}", ""]
+    for category, items in grouped.items():
+        user_lines.extend((f"## {category}", ""))
+        if items:
+            user_lines.extend(f"- {item}" for item in items)
+        else:
+            user_lines.append("（本版本暂无相关变更。）")
+        user_lines.append("")
+
+    user_lines.extend(("## 升级注意事项", ""))
+    if upgrade_notes:
+        user_lines.extend(f"- {item}" for item in upgrade_notes)
+    else:
+        user_lines.append("暂无特殊升级注意事项。")
+    user_markdown = "\n".join(user_lines).rstrip() + "\n"
+    return {"user": user_markdown, "developer": developer_markdown}

@@ -1,13 +1,15 @@
-"""Small local web interface for generating Chinese upgrade guides."""
+"""Local web interfaces for release notes and upgrade guides."""
 
 from __future__ import annotations
 
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import subprocess
 from urllib.parse import urlsplit
 
 from .changelog import parse_changelog, read_changelog, update_changelog, write_changelog
+from .core import classify_commits, collect_commits, render_audience_views
 from .upgrade_guide import generate_upgrade_guide, list_versions, render_markdown
 
 
@@ -60,6 +62,7 @@ _PAGE = r"""<!doctype html>
   <main>
     <h1>升级指南工作台</h1>
     <p class="intro">选择两个 Git 版本，为发布说明整理新增功能、变化内容和升级注意事项。</p>
+    <p class="intro"><a href="/">返回发布说明工作台</a></p>
     <section class="panel" aria-label="版本范围">
       <div class="fields">
         <label for="from-ref">起始版本
@@ -390,14 +393,41 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
             self.wfile.write(body)
 
         def do_GET(self) -> None:
-            path = urlsplit(self.path).path
+            parsed = urlsplit(self.path)
+            path = parsed.path
             if path == "/":
+                body = (Path(__file__).with_name("static") / "index.html").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if path == "/upgrade":
                 body = _PAGE.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
+                return
+            if path == "/api/config":
+                self._send_json(200, {"repo": str(repo_path)})
+                return
+            if path == "/api/tags":
+                try:
+                    result = subprocess.run(
+                        ["git", "tag", "--sort=-version:refname"],
+                        cwd=repo_path,
+                        check=True,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                    )
+                    self._send_json(200, {"tags": [tag for tag in result.stdout.splitlines() if tag]})
+                except (OSError, subprocess.CalledProcessError) as error:
+                    message = error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) else str(error)
+                    self._send_json(400, {"error": message or "无法读取 Git 标签。"})
                 return
             if path == "/api/versions":
                 try:
@@ -420,19 +450,74 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             path = urlsplit(self.path).path
-            if path not in ("/api/guide", "/api/changelog/preview", "/api/changelog/write"):
+            if path not in (
+                "/api/guide",
+                "/api/changelog/preview",
+                "/api/changelog/write",
+                "/api/commits",
+                "/api/preview",
+            ):
                 self._send_json(404, {"error": "未找到该页面。"})
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                if length < 1 or length > 65536:
+                if length < 1 or length > 1_048_576:
                     raise ValueError("请求内容无效。")
                 payload = json.loads(self.rfile.read(length))
+                if not isinstance(payload, dict):
+                    raise ValueError("请求内容必须是 JSON 对象。")
                 if path == "/api/guide":
                     from_ref = str(payload.get("from_ref", ""))
                     to_ref = str(payload.get("to_ref", ""))
                     guide = generate_upgrade_guide(str(repo_path), from_ref, to_ref)
                     self._send_json(200, {"guide": guide, "markdown": render_markdown(guide)})
+                    return
+                if path == "/api/commits":
+                    commits = collect_commits(
+                        repo_path,
+                        str(payload.get("from_tag", "")),
+                        str(payload.get("to_tag", "")),
+                    )
+                    commits = classify_commits(commits, payload.get("rules"))
+                    self._send_json(200, {"commits": commits})
+                    return
+                if path == "/api/preview":
+                    commits = payload.get("commits", [])
+                    if not isinstance(commits, list) or any(not isinstance(item, dict) for item in commits):
+                        raise ValueError("提交列表格式无效。")
+                    title = str(payload.get("title") or "发布说明")
+                    audience = str(payload.get("audience") or "developer")
+                    if audience not in {"user", "developer", "both"}:
+                        raise ValueError("audience 只能是 user、developer 或 both。")
+                    release_date = str(payload.get("release_date") or "")
+                    if not release_date:
+                        release_date = max(
+                            (str(commit.get("date", ""))[:10] for commit in commits),
+                            default="",
+                        )
+                    include_other = bool(payload.get("include_other", True))
+                    markdowns = render_audience_views(
+                        title,
+                        commits,
+                        release_date=release_date or None,
+                        include_other=include_other,
+                    )
+                    from_tag = str(payload.get("from_tag") or "")
+                    to_tag = str(payload.get("to_tag") or "")
+                    notes = str(payload.get("notes") or "").strip()
+                    metadata = []
+                    if from_tag or to_tag:
+                        metadata.append(f"版本范围：{from_tag or '…'} → {to_tag or '…'}")
+                    if notes:
+                        metadata.extend(("## 补充说明", "", notes))
+                    if metadata:
+                        addition = "\n".join(metadata)
+                        markdowns = {
+                            kind: markdown.rstrip() + "\n\n" + addition + "\n"
+                            for kind, markdown in markdowns.items()
+                        }
+                    selected = markdowns[audience if audience != "both" else "developer"]
+                    self._send_json(200, {"markdown": selected, "markdowns": markdowns})
                     return
                 version = str(payload.get("version", "")).strip()
                 release_date = str(payload.get("date", "")).strip()
@@ -446,8 +531,9 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     "entries": parse_changelog(markdown),
                 }
                 self._send_json(200, {"markdown": markdown, "changelog": changelog})
-            except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
-                self._send_json(400, {"error": str(error) or "无法生成升级指南。"})
+            except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.CalledProcessError) as error:
+                message = error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) else str(error)
+                self._send_json(400, {"error": message or "无法生成内容。"})
 
         def log_message(self, format: str, *args: object) -> None:
             # Keep the local terminal useful without logging every asset request.
