@@ -89,6 +89,8 @@ release-notes-studio publish v1.1.0 --repo . \
   --body-file Release-v1.1.0.md
 ```
 
+命令会先显示仓库、标签、标题、发布方式和正文预览，并等待交互确认。若仓库没有 GitHub `origin` 远端，可用 `--repository 所有者/仓库名` 指定发布仓库。自动化调用可在检查传入的内容后追加 `--yes` 确认执行。
+
 ### 发布前逐项核对
 
 网页的“发布核对”区域可在导出前逐条整理 Release 草稿：

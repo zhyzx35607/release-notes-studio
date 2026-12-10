@@ -516,6 +516,13 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
             if path not in {"/api/guide", "/api/commits", "/api/changed-files", "/api/preview", "/api/checklist/preview", "/api/releases"}:
                 self._send_json(404, {"error": "未找到该页面。"})
                 return
+            if path == "/api/releases":
+                origin = self.headers.get("Origin")
+                if origin:
+                    parsed_origin = urlsplit(origin)
+                    if parsed_origin.scheme not in {"http", "https"} or parsed_origin.netloc.lower() != self.headers.get("Host", "").lower():
+                        self._send_json(403, {"error": "跨站请求不能创建 GitHub Release。"})
+                        return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if length < 1 or length > 1_048_576:
@@ -697,6 +704,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         release_date=str(payload.get("release_date") or "").strip() or None,
                         summary=str(payload.get("summary") or "").strip() or None,
                         installation=str(payload.get("installation") or "").strip() or None,
+                        body=str(payload.get("body") or "").strip() or None,
                         download_url=str(payload.get("download_url") or "").strip() or None,
                         docs_url=str(payload.get("docs_url") or "").strip() or None,
                         acknowledgements=str(payload.get("acknowledgements") or "").strip() or None,

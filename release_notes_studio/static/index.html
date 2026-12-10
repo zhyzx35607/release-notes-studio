@@ -669,6 +669,7 @@
           release_date: $("#release-date").value,
           summary: state.manualDraftFields.summary ? $("#summary").value : "",
           installation: state.manualDraftFields.installation ? $("#installation").value : "",
+          body: $("#body").value,
           download_url: $("#download-url").value,
           docs_url: $("#docs-url").value,
           acknowledgements: $("#acknowledgements").value,
@@ -923,8 +924,7 @@
     });
     ["input", "change"].forEach((eventName) => {
       $("#body").addEventListener(eventName, () => {
-        state.previewIsFresh = false;
-        syncChecklistControls();
+        invalidateChecklistOutput({ previewChanged: true });
       });
     });
     ["summary", "installation"].forEach((field) => {

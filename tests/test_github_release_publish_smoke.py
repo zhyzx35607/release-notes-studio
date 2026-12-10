@@ -126,6 +126,27 @@ class GitHubReleasePublishSmokeTest(unittest.TestCase):
             thread = Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
+                cross_origin_request = Request(
+                    f"http://127.0.0.1:{server.server_port}/api/releases",
+                    data=json.dumps({
+                        "repository": "octo/demo",
+                        "tag": "v1.2.3",
+                        "title": "测试版本 1.2.3",
+                        "body": "新增示例功能",
+                        "draft": True,
+                    }).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Origin": "http://attacker.example",
+                    },
+                )
+                with patch.object(web, "create_release") as create_release_request:
+                    with self.assertRaises(HTTPError) as error:
+                        urlopen(cross_origin_request, timeout=5)
+                    self.assertEqual(error.exception.code, 403)
+                    self.assertIn("跨站请求不能创建", error.exception.read().decode("utf-8"))
+                    create_release_request.assert_not_called()
+
                 request = Request(
                     f"http://127.0.0.1:{server.server_port}/api/releases",
                     data=json.dumps({
