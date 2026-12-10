@@ -229,6 +229,18 @@ release-notes-studio changelog \
 
 版本参数可以使用 Git 标签、分支或提交。起始版本应早于目标版本，日期必须使用 `YYYY-MM-DD` 格式。
 
+如果手头已有多个版本说明草稿，可直接使用 `changelog-export` 批量转换。草稿可以是 Markdown 或 JSON 文件，也可以传入包含这些文件的目录；每个草稿需要提供版本号、发布日期以及新增、变更或修复条目。
+
+```bash
+# 先在终端预览两个版本的合并结果
+release-notes-studio changelog-export drafts/v1.1.0.md drafts/v1.0.0.json
+
+# 确认后保存为 CHANGELOG.md
+release-notes-studio changelog-export drafts/ --output CHANGELOG.md
+```
+
+生成器会按版本号和发布日期倒序排列条目，统一输出 `Added`、`Changed`、`Fixed` 等 Keep a Changelog 分类。`--output` 指定文件时会创建缺少的父目录；省略该选项只输出预览，不会写入文件。
+
 ## 命令帮助
 
 查看所有命令及参数：
