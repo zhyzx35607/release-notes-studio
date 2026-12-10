@@ -182,6 +182,53 @@ release-notes-studio changelog --repo . v1.0.0 v1.1.0 --write
 
 默认仅输出预览。使用 `--write` 才会写入 CHANGELOG 文件。
 
+### 将版本说明草稿整理为标准 CHANGELOG
+
+`changelog` 命令读取起始版本和目标版本之间的真实 Git 提交与文件变化，把当前版本整理成 Keep a Changelog 风格的 Markdown 条目。标题使用 `## [版本号] - YYYY-MM-DD`，正文按新增、变更和修复分类，历史版本会继续保留在同一个文件中。
+
+先预览生成结果，确认版本号、发布日期和分类内容：
+
+```bash
+release-notes-studio changelog \
+  --repo . \
+  --version 1.1.0 \
+  --date 2026-12-10 \
+  v1.0.0 v1.1.0
+```
+
+预览结果不会修改仓库文件。确认无误后加入 `--write`，默认写入仓库根目录的 `CHANGELOG.md`：
+
+```bash
+release-notes-studio changelog \
+  --repo . \
+  --version 1.1.0 \
+  --date 2026-12-10 \
+  --write \
+  v1.0.0 v1.1.0
+```
+
+也可以通过 `--file docs/CHANGELOG.md` 指定保存路径。重复生成同一版本时会更新该版本条目并保留其他版本，便于发布前反复预览和修订。
+
+生成条目的结构示例：
+
+```markdown
+## [1.1.0] - 2026-12-10
+
+### Added
+
+- 新增可供用户使用的功能。
+
+### Changed
+
+- 调整已有行为或使用方式。
+
+### Fixed
+
+- 修复影响用户的缺陷。
+```
+
+版本参数可以使用 Git 标签、分支或提交。起始版本应早于目标版本，日期必须使用 `YYYY-MM-DD` 格式。
+
 ## 命令帮助
 
 查看所有命令及参数：
