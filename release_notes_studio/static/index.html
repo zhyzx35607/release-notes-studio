@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>发布说明工作台</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17211d;
+      --muted: #66736d;
+      --line: #dbe3de;
+      --paper: #fff;
+      --canvas: #f3f6f3;
+      --green: #176b4b;
+      --green-dark: #0e5037;
+      --soft-green: #e7f3ec;
+      --amber: #9a6418;
+      --soft-amber: #fff4df;
+      --red: #9d3b35;
+      font-family: "Work Sans", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--canvas); }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    .topbar { background: #123f31; color: white; border-bottom: 4px solid #7db58f; }
+    .topbar-inner { max-width: 1440px; margin: auto; padding: 19px 28px; display: flex; align-items: center; gap: 14px; }
+    .mark { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid #74a28d; border-radius: 10px; color: #bce4c9; font-weight: 800; }
+    h1 { margin: 0; font-size: 18px; letter-spacing: .02em; }
+    .topbar p { margin: 3px 0 0; color: #c3d6cb; font-size: 13px; }
+    main { max-width: 1440px; padding: 28px; margin: auto; }
+    .panel { border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 8px 24px #23362d08; }
+    .setup { padding: 20px; }
+    .section-title { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+    h2 { margin: 0; font-size: 16px; }
+    .form-grid { display: grid; grid-template-columns: minmax(220px, 1.4fr) repeat(2, minmax(150px, 1fr)); gap: 14px; }
+    label { display: block; color: #34443b; font-size: 12px; font-weight: 700; }
+    input, select, textarea { width: 100%; border: 1px solid #cbd6cf; border-radius: 7px; padding: 10px 11px; margin-top: 7px; background: white; color: var(--ink); outline: none; }
+    input:focus, select:focus, textarea:focus { border-color: #4b9270; box-shadow: 0 0 0 3px #4b92701c; }
+    .actions { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; margin-top: 17px; }
+    .button { border: 1px solid #cbd6cf; border-radius: 7px; padding: 9px 13px; background: white; color: #263a30; font-weight: 700; font-size: 13px; }
+    .button:hover { background: #f4f8f5; }
+    .button.primary { background: var(--green); color: white; border-color: var(--green); }
+    .button.primary:hover { background: var(--green-dark); }
+    .button.export { background: #e9f3ed; color: #155c40; border-color: #c5dfce; }
+    .hint { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+    details { margin-top: 16px; border-top: 1px solid #e7ece8; padding-top: 13px; }
+    summary { font-size: 13px; font-weight: 700; color: #405148; cursor: pointer; }
+    .rules-grid { display: grid; grid-template-columns: minmax(220px, 1fr) 2fr; gap: 14px; margin-top: 13px; }
+    textarea { min-height: 86px; resize: vertical; line-height: 1.5; }
+    .workspace { display: grid; grid-template-columns: minmax(430px, 1.05fr) minmax(360px, .95fr); gap: 18px; margin-top: 18px; align-items: start; }
+    .commits-panel, .preview-panel { min-width: 0; overflow: hidden; }
+    .panel-head { padding: 17px 18px; border-bottom: 1px solid #e6ebe7; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .panel-head h2 { white-space: nowrap; }
+    .filters { display: flex; gap: 8px; flex: 1; justify-content: flex-end; }
+    .filters input { max-width: 220px; margin: 0; padding: 8px 10px; font-size: 12px; }
+    .filters select { max-width: 145px; margin: 0; padding: 8px 10px; font-size: 12px; }
+    .count { color: var(--muted); font-size: 12px; padding: 10px 18px; background: #fafcfa; border-bottom: 1px solid #edf0ed; }
+    .commit-list { max-height: 660px; overflow: auto; }
+    .commit { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; padding: 14px 18px; border-bottom: 1px solid #edf0ed; }
+    .commit:last-child { border-bottom: 0; }
+    .commit input[type="checkbox"] { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--green); }
+    .commit-main { min-width: 0; }
+    .subject-line { display: flex; gap: 8px; align-items: baseline; }
+    .subject-edit { min-width: 0; flex: 1; font-size: 13px; font-weight: 700; line-height: 1.45; padding: 5px 7px; margin: 0; }
+    .hash { flex: 0 0 auto; color: #698074; font-family: ui-monospace, monospace; font-size: 11px; }
+    .meta { color: #78857e; font-size: 11px; margin-top: 5px; }
+    .commit select { display: inline-block; width: auto; min-width: 120px; padding: 5px 8px; margin-top: 8px; font-size: 11px; }
+    .body-editor { margin-top: 8px; }
+    .body-editor summary { font-size: 11px; font-weight: 500; color: #758279; }
+    .body-edit { min-height: 56px; padding: 7px; font-size: 12px; }
+    .empty { padding: 44px 20px; text-align: center; color: #829087; font-size: 13px; }
+    .preview-fields { padding: 15px 18px 12px; display: grid; grid-template-columns: 1fr; gap: 12px; }
+    .preview-fields textarea { min-height: 72px; }
+    .preview-actions { display: flex; gap: 8px; padding: 0 18px 14px; }
+    .preview { border-top: 1px solid #e7ece8; background: #fbfcfb; padding: 16px 18px; min-height: 270px; max-height: 570px; overflow: auto; }
+    pre { margin: 0; color: #283a31; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 12px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .status { min-height: 20px; color: var(--muted); font-size: 12px; }
+    .status.error { color: var(--red); }
+    .status.success { color: var(--green); }
+    .other-toggle { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; margin-left: auto; }
+    .other-toggle input { width: auto; margin: 0; accent-color: var(--green); }
+    @media (max-width: 900px) {
+      main { padding: 18px; }
+      .workspace { grid-template-columns: 1fr; }
+      .commit-list { max-height: 480px; }
+    }
+    @media (max-width: 620px) {
+      .topbar-inner { padding: 16px 18px; }
+      .form-grid, .rules-grid { grid-template-columns: 1fr; }
+      .panel-head { align-items: flex-start; flex-direction: column; }
+      .filters { width: 100%; }
+      .filters input { max-width: none; }
+      .filters select { max-width: 140px; }
+      .other-toggle { margin-left: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="mark" aria-hidden="true">RN</div>
+      <div><h1>发布说明工作台</h1><p>从 Git 标签范围生成草稿，审阅后导出 Markdown</p></div>
+    </div>
+  </header>
+  <main>
+    <section class="panel setup" aria-labelledby="source-heading">
+      <div class="section-title"><h2 id="source-heading">选择提交范围</h2><span id="status" class="status" role="status"></span></div>
+      <div class="form-grid">
+        <label>本地仓库路径<input id="repo" type="text" value="." autocomplete="off" spellcheck="false"></label>
+        <label>起始标签<input id="from-tag" type="text" list="tag-options" placeholder="例如 v1.2.0" autocomplete="off"><datalist id="tag-options"></datalist></label>
+        <label>结束标签<input id="to-tag" type="text" list="tag-options" placeholder="例如 v1.3.0" autocomplete="off"></label>
+      </div>
+      <div class="actions">
+        <button id="load-tags" class="button" type="button">读取仓库标签</button>
+        <button id="generate" class="button primary" type="button">生成草稿</button>
+        <label class="other-toggle"><input id="include-other" type="checkbox" checked>导出其他变更</label>
+      </div>
+      <details>
+        <summary>自定义提交分类规则</summary>
+        <div class="rules-grid">
+          <label>分类名称（每行一个）<textarea id="categories" placeholder="新增功能&#10;修复&#10;其他变更"></textarea></label>
+          <label>规则 JSON<textarea id="rules" spellcheck="false">[]</textarea></label>
+        </div>
+        <p class="hint">规则按顺序匹配提交主题和正文，首个匹配项生效。格式示例：[{"pattern":"^feat","category":"新增功能"},{"pattern":"^fix","category":"修复"}]。分类名称应与左侧列表一致。</p>
+      </details>
+    </section>
+
+    <section class="workspace" aria-label="提交审阅与 Markdown 预览">
+      <section class="panel commits-panel" aria-labelledby="commits-heading">
+        <div class="panel-head">
+          <h2 id="commits-heading">提交记录</h2>
+          <div class="filters">
+            <input id="search" type="search" placeholder="筛选提交内容" aria-label="筛选提交内容">
+            <select id="category-filter" aria-label="按分类筛选"><option value="">全部分类</option></select>
+          </div>
+        </div>
+        <div class="count" id="count">尚未加载提交</div>
+        <div class="commit-list" id="commit-list"><div class="empty">选择起止标签后生成草稿</div></div>
+      </section>
+
+      <section class="panel preview-panel" aria-labelledby="preview-heading">
+        <div class="panel-head"><h2 id="preview-heading">编辑与预览</h2></div>
+        <div class="preview-fields">
+          <label>发布标题<input id="title" type="text" placeholder="例如 v1.3.0 发布说明"></label>
+          <label>补充说明<textarea id="notes" placeholder="可填写升级提示、已知问题或致谢"></textarea></label>
+        </div>
+        <div class="preview-actions">
+          <button id="preview-button" class="button" type="button">更新预览</button>
+          <button id="export" class="button export" type="button">下载 Markdown</button>
+        </div>
+        <div class="preview" aria-live="polite"><pre id="markdown">生成草稿后，这里会显示可导出的 Markdown。</pre></div>
+      </section>
+    </section>
+  </main>
+
+  <script>
+    const $ = (selector) => document.querySelector(selector);
+    const state = { commits: [], categories: [], markdown: "" };
+
+    function setStatus(message, type = "") {
+      const element = $("#status");
+      element.textContent = message;
+      element.className = `status ${type}`;
+    }
+
+    async function requestJson(url, options = {}) {
+      const response = await fetch(url, options);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `请求失败（${response.status}）`);
+      return data;
+    }
+
+    function selectedCategories() {
+      const custom = $("#categories").value.split("\n").map((value) => value.trim()).filter(Boolean);
+      return [...new Set([...state.categories, ...custom])];
+    }
+
+    function renderFilters() {
+      const filter = $("#category-filter");
+      const value = filter.value;
+      filter.replaceChildren(new Option("全部分类", ""));
+      selectedCategories().forEach((category) => filter.add(new Option(category, category)));
+      filter.value = selectedCategories().includes(value) ? value : "";
+    }
+
+    function visibleCommits() {
+      const search = $("#search").value.trim().toLocaleLowerCase();
+      const category = $("#category-filter").value;
+      return state.commits.filter((commit) => {
+        const matchesSearch = !search || `${commit.subject} ${commit.body || ""} ${commit.short_hash}`.toLocaleLowerCase().includes(search);
+        return matchesSearch && (!category || commit.category === category);
+      });
+    }
+
+    function renderCommits() {
+      const list = $("#commit-list");
+      const visible = visibleCommits();
+      const included = state.commits.filter((commit) => commit.included !== false).length;
+      $("#count").textContent = `共 ${state.commits.length} 条提交，当前显示 ${visible.length} 条，已纳入 ${included} 条`;
+      if (!visible.length) {
+        list.innerHTML = `<div class="empty">${state.commits.length ? "没有符合筛选条件的提交" : "选择起止标签后生成草稿"}</div>`;
+        return;
+      }
+      list.replaceChildren(...visible.map((commit) => {
+        const row = document.createElement("article");
+        row.className = "commit";
+        const check = document.createElement("input");
+        check.type = "checkbox";
+        check.checked = commit.included !== false;
+        check.setAttribute("aria-label", `纳入提交 ${commit.subject}`);
+        check.addEventListener("change", () => { commit.included = check.checked; renderCommits(); });
+        const main = document.createElement("div");
+        main.className = "commit-main";
+        const line = document.createElement("div");
+        line.className = "subject-line";
+        const subject = document.createElement("input");
+        subject.className = "subject-edit";
+        subject.type = "text";
+        subject.value = commit.subject;
+        subject.setAttribute("aria-label", "编辑提交说明");
+        subject.addEventListener("change", () => { commit.subject = subject.value; renderCommits(); });
+        const hash = document.createElement("code");
+        hash.className = "hash";
+        hash.textContent = commit.short_hash;
+        line.append(subject, hash);
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = [commit.author, commit.date].filter(Boolean).join(" · ");
+        const category = document.createElement("select");
+        category.setAttribute("aria-label", `调整提交分类：${commit.subject}`);
+        selectedCategories().forEach((name) => category.add(new Option(name, name)));
+        if (!selectedCategories().includes(commit.category)) category.add(new Option(commit.category || "其他变更", commit.category || "其他变更"));
+        category.value = commit.category || "其他变更";
+        category.addEventListener("change", () => {
+          commit.category = category.value;
+          state.categories = [...new Set([...state.categories, category.value])];
+          renderFilters();
+        });
+        const bodyDetails = document.createElement("details");
+        bodyDetails.className = "body-editor";
+        const bodySummary = document.createElement("summary");
+        bodySummary.textContent = commit.body ? "编辑提交补充说明" : "添加提交补充说明";
+        const body = document.createElement("textarea");
+        body.className = "body-edit";
+        body.value = commit.body || "";
+        body.setAttribute("aria-label", "编辑提交补充说明");
+        body.addEventListener("change", () => { commit.body = body.value; });
+        bodyDetails.append(bodySummary, body);
+        main.append(line, meta, category, bodyDetails);
+        row.append(check, main);
+        return row;
+      }));
+    }
+
+    async function loadTags() {
+      const repo = $("#repo").value.trim();
+      if (!repo) throw new Error("请填写本地仓库路径");
+      const query = new URLSearchParams({ repo });
+      const data = await requestJson(`/api/tags?${query}`);
+      const tags = $("#tag-options");
+      tags.replaceChildren(...data.tags.map((tag) => new Option(tag, tag)));
+      if (data.tags.length >= 2) {
+        if (!$("#to-tag").value) $("#to-tag").value = data.tags[0];
+        if (!$("#from-tag").value) $("#from-tag").value = data.tags[1];
+      }
+      return data.tags.length;
+    }
+
+    async function loadCommits() {
+      const rules = JSON.parse($("#rules").value || "[]");
+      const payload = {
+        repo: $("#repo").value.trim(),
+        from_tag: $("#from-tag").value.trim(),
+        to_tag: $("#to-tag").value.trim(),
+        rules
+      };
+      const data = await requestJson("/api/commits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      state.commits = data.commits.map((commit) => ({ ...commit, included: true }));
+      state.categories = [...new Set(state.commits.map((commit) => commit.category).filter(Boolean))];
+      if (!$("#categories").value.trim()) $("#categories").value = state.categories.join("\n");
+      if (!$("#title").value.trim()) $("#title").value = `${payload.to_tag} 发布说明`;
+      renderFilters();
+      renderCommits();
+      await updatePreview();
+      setStatus(`已加载 ${state.commits.length} 条提交`, "success");
+    }
+
+    async function updatePreview() {
+      const payload = {
+        title: $("#title").value.trim() || "发布说明",
+        notes: $("#notes").value,
+        from_tag: $("#from-tag").value.trim(),
+        to_tag: $("#to-tag").value.trim(),
+        include_other: $("#include-other").checked,
+        commits: state.commits.filter((commit) => commit.included !== false)
+      };
+      const data = await requestJson("/api/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      state.markdown = data.markdown;
+      $("#markdown").textContent = state.markdown;
+      return state.markdown;
+    }
+
+    $("#load-tags").addEventListener("click", async () => {
+      try {
+        const count = await loadTags();
+        setStatus(`读取到 ${count} 个标签`, "success");
+      } catch (error) { setStatus(error.message, "error"); }
+    });
+    $("#generate").addEventListener("click", async () => {
+      setStatus("正在读取提交…");
+      try { await loadCommits(); }
+      catch (error) { setStatus(error.message, "error"); }
+    });
+    $("#preview-button").addEventListener("click", async () => {
+      try { await updatePreview(); setStatus("预览已更新", "success"); }
+      catch (error) { setStatus(error.message, "error"); }
+    });
+    $("#export").addEventListener("click", async () => {
+      try {
+        const markdown = await updatePreview();
+        const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        const safeName = $("#title").value.trim().replace(/[\/\\:*?"<>|\s]+/g, "-") || "release-notes";
+        link.download = `${safeName}.md`;
+        link.click();
+        URL.revokeObjectURL(url);
+        setStatus("Markdown 已导出", "success");
+      } catch (error) { setStatus(error.message, "error"); }
+    });
+    $("#search").addEventListener("input", renderCommits);
+    $("#category-filter").addEventListener("change", renderCommits);
+    $("#categories").addEventListener("input", () => { renderFilters(); renderCommits(); });
+
+    requestJson("/api/config").then(async (config) => {
+      $("#repo").value = config.repo || ".";
+      try { await loadTags(); } catch (_) { /* 用户可稍后切换仓库并手动读取标签 */ }
+    });
+  </script>
+</body>
+</html>
