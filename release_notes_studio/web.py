@@ -18,6 +18,7 @@ from .core import (
     render_markdown as render_changes_markdown,
 )
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
+from .release_checklist import pending_count, preview_items, render_checklist_markdown
 from .upgrade_guide import generate_upgrade_guide, list_versions, render_markdown
 
 
@@ -500,7 +501,13 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             path = urlsplit(self.path).path
-            if path not in {"/api/guide", "/api/commits", "/api/changed-files", "/api/preview"}:
+            if path not in {
+                "/api/guide",
+                "/api/commits",
+                "/api/changed-files",
+                "/api/preview",
+                "/api/checklist/export",
+            }:
                 self._send_json(404, {"error": "未找到该页面。"})
                 return
             try:
@@ -536,6 +543,38 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     self._send_json(200, {
                         "entry": {key: entry[key] for key in ("version", "date", "heading")} if entry else None,
                         "groups": group_changed_files(annotated_commits),
+                    })
+                    return
+                if path == "/api/checklist/export":
+                    repository = self._repo_for()
+                    items = payload.get("items")
+                    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+                        raise ValueError("发布条目列表格式无效。")
+                    final_items = preview_items(items)
+                    commits = [
+                        {**item, "subject": str(item.get("summary") or item.get("subject") or "").strip()}
+                        for item in final_items
+                    ]
+                    checklist = render_checklist_markdown("变更内容", items)
+                    body = "\n".join(checklist.splitlines()[2:]).strip()
+                    draft = generate_release_draft(
+                        repository,
+                        str(payload.get("from_tag", "")),
+                        str(payload.get("to_tag", "")),
+                        title=str(payload.get("title") or "").strip() or None,
+                        release_date=str(payload.get("release_date") or "").strip() or None,
+                        summary=str(payload.get("summary") or "").strip() or None,
+                        installation=str(payload.get("installation") or "").strip() or None,
+                        body=body,
+                        download_url=str(payload.get("download_url") or "").strip() or None,
+                        docs_url=str(payload.get("docs_url") or "").strip() or None,
+                        acknowledgements=str(payload.get("acknowledgements") or "").strip() or None,
+                        selected_commits=commits,
+                    )
+                    self._send_json(200, {
+                        "markdown": render_release_markdown(draft),
+                        "pending_count": pending_count(items),
+                        "included_count": len(final_items),
                     })
                     return
                 if path == "/api/preview":
