@@ -22,15 +22,29 @@ class ChangelogExportSmokeTest(unittest.TestCase):
             drafts = workdir / "草稿"
             drafts.mkdir()
             (drafts / "v1.0.0.md").write_text(
-                """# v1.0.0 - 2026-01-15\n\n"
-                """## 新增\n\n- feat: 支持批量导入\n\n"
-                """## 修复\n\n- fix: 修复导入编码\n""",
+                """# v1.0.0 - 2026-01-15
+
+## 新增
+
+- feat: 支持批量导入
+
+## 修复
+
+- fix: 修复导入编码
+""",
                 encoding="utf-8",
             )
             (drafts / "v1.2.0.md").write_text(
-                """# v1.2.0 - 2026-03-20\n\n"
-                """## Added\n\n- 新增离线预览\n\n"
-                """## Changed\n\n- 改进导出速度\n""",
+                """# v1.2.0 - 2026-03-20
+
+## Added
+
+- 新增离线预览
+
+## Changed
+
+- 改进导出速度
+""",
                 encoding="utf-8",
             )
             output = workdir / "CHANGELOG.md"
