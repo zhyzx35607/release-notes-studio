@@ -44,6 +44,13 @@ class UpgradeGuideSmokeTest(unittest.TestCase):
                 'def report(rows):\n    return "CSV 报表"\n', encoding="utf-8"
             )
             git("commit", "-qam", "新增 CSV 报表导出功能")
+
+            (repo / "config").mkdir()
+            (repo / "config" / "settings.toml").write_text(
+                'format = "csv"\n', encoding="utf-8"
+            )
+            git("add", "config/settings.toml")
+            git("commit", "-qm", "修复报表格式兼容问题")
             git("tag", "v2.0")
 
             env = os.environ.copy()
@@ -138,6 +145,10 @@ class UpgradeGuideSmokeTest(unittest.TestCase):
                 with urlopen(request) as response:
                     web_result = json.load(response)
                 self.assertIn("CSV", web_result["markdown"])
+                sections = web_result["guide"]["sections"]
+                self.assertTrue(any("CSV" in item for item in sections["新增功能"]))
+                self.assertTrue(any("格式兼容" in item for item in sections["变化内容"]))
+                self.assertTrue(any("settings.toml" in item for item in sections["升级注意事项"]))
                 for heading in ("新增功能", "变化内容", "升级注意事项"):
                     self.assertIn(heading, web_result["markdown"])
             finally:

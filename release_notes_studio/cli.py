@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Sequence
 
@@ -69,6 +70,31 @@ def _run_upgrade(args: argparse.Namespace) -> int:
             print(f"升级指南已导出：{args.output}")
         else:
             sys.stdout.write(markdown)
+        return 0
+    except (OSError, ValueError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_changelog(args: argparse.Namespace) -> int:
+    try:
+        guide = generate_upgrade_guide(args.repo, args.from_ref, args.to_ref)
+        lines = []
+        for heading, entries in guide["sections"].items():
+            lines.extend((f"## {heading}", ""))
+            lines.extend(f"- {entry}" for entry in entries)
+            lines.append("")
+        body = "\n".join(lines).rstrip() + "\n"
+
+        path = args.file if args.file.is_absolute() else args.repo / args.file
+        current = read_changelog(path)
+        version = args.version or args.to_ref.removeprefix("refs/tags/").removeprefix("refs/heads/")
+        preview = update_changelog(current, version, args.date, body)
+        if args.write:
+            write_changelog(path, preview)
+            print(f"CHANGELOG 已更新：{path}")
+        else:
+            sys.stdout.write(preview)
         return 0
     except (OSError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
