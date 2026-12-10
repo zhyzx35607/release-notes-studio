@@ -202,6 +202,9 @@ def _run_release(args: argparse.Namespace) -> int:
             docs_url=args.docs_url,
             acknowledgements=acknowledgements,
         )
+        if args.include_contributors:
+            commits = collect_commits(args.repo, args.from_ref, args.to_ref)
+            draft["acknowledgements"] = render_acknowledgements(summarize_contributors(commits))
         markdown = render_release_markdown(draft).rstrip() + "\n"
         if args.output:
             args.output.write_text(markdown, encoding="utf-8")

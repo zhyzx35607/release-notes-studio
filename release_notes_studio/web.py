@@ -12,10 +12,12 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from .changelog import parse_changelog, read_changelog
 from .commit_picker import list_candidates, resolve_selected_commits
 from .core import (
+    collect_commits,
     group_changed_files,
     render_audience_views,
     render_markdown as render_changes_markdown,
 )
+from .contributor_credits import render_acknowledgements, summarize_contributors
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
 from .release_checklist import initialize_items, pending_count, preview_items
 from .github_release_publish import create_release, local_tags, repository_from_remote
@@ -634,7 +636,45 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         str(payload.get("to_tag", "")),
                         payload.get("rules") or [],
                     )
-                    self._send_json(200, {"commits": commits, "candidate_count": len(commits)})
+                    public_commits = [
+                        {key: value for key, value in commit.items() if key != "author_email"}
+                        for commit in commits
+                    ]
+                    self._send_json(200, {"commits": public_commits, "candidate_count": len(commits)})
+                    return
+                if path == "/api/contributors":
+                    repository = self._repo_for()
+                    from_tag = str(payload.get("from_tag", "")).strip()
+                    to_tag = str(payload.get("to_tag", "")).strip()
+                    if not from_tag or not to_tag:
+                        raise ValueError("请先选择起始版本和目标版本。")
+                    candidates = summarize_contributors(collect_commits(repository, from_tag, to_tag))
+                    for contributor in candidates:
+                        contributor["display_name"] = contributor["name"]
+                        contributor["selected"] = True
+
+                    submitted = payload.get("contributors")
+                    if submitted is not None:
+                        if not isinstance(submitted, list) or any(not isinstance(item, dict) for item in submitted):
+                            raise ValueError("贡献者列表格式无效。")
+                        submitted_by_id = {str(item.get("id", "")): item for item in submitted}
+                        known_ids = {str(item["id"]) for item in candidates}
+                        if set(submitted_by_id) - known_ids:
+                            raise ValueError("贡献者已不在当前版本范围内，请重新读取。")
+                        for contributor in candidates:
+                            item = submitted_by_id.get(str(contributor["id"]))
+                            contributor["selected"] = False
+                            if item is None:
+                                continue
+                            selected = item.get("selected", False)
+                            display_name = item.get("display_name", contributor["name"])
+                            if not isinstance(selected, bool) or not isinstance(display_name, str):
+                                raise ValueError("贡献者勾选状态或展示名称格式无效。")
+                            contributor["selected"] = selected
+                            contributor["display_name"] = display_name.strip() or contributor["name"]
+
+                    markdown = render_acknowledgements(candidates)
+                    self._send_json(200, {"contributors": candidates, "markdown": markdown})
                     return
                 if path == "/api/contributors":
                     repository = self._repo_for()
@@ -677,7 +717,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     for commit in commits:
                         covered = bool(entry and _entry_covers_commit(entry_body, commit))
                         annotated_commits.append({
-                            **commit,
+                            **{key: value for key, value in commit.items() if key != "author_email"},
                             "covered": covered,
                             "covered_by": entry["heading"] if covered and entry else "",
                         })

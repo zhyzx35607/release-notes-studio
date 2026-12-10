@@ -297,6 +297,20 @@
             <button id="generate-acknowledgements" class="button" type="button" disabled>生成致谢区</button>
           </section>
         </div>
+        <section class="contributor-editor" aria-labelledby="contributors-heading">
+          <div class="contributor-toolbar">
+            <div>
+              <h3 id="contributors-heading">本次版本贡献者</h3>
+              <p>根据所选标签间的 Git 提交整理作者、提交数量和变更文件。可调整展示名称与勾选范围，再生成致谢 Markdown。</p>
+            </div>
+            <button id="load-contributors" class="button" type="button" disabled>读取当前范围贡献者</button>
+          </div>
+          <div id="contributors-status" class="contributor-status" role="status">确认版本范围后会读取真实提交作者。</div>
+          <div id="contributor-list" class="contributor-list"><div class="contributor-empty">尚未读取贡献者</div></div>
+          <div class="contributor-actions">
+            <button id="generate-acknowledgements" class="button primary" type="button" disabled>生成并插入致谢</button>
+          </div>
+        </section>
         <div class="preview-actions">
           <button id="preview-button" class="button" type="button">重新生成两版</button>
           <button id="copy" class="button" type="button">复制当前版本</button>
@@ -422,6 +436,186 @@
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || `请求失败（${response.status}）`);
       return data;
+    }
+
+    function setContributorStatus(message, type = "") {
+      const element = $("#contributors-status");
+      element.textContent = message;
+      element.className = `contributor-status ${type}`;
+    }
+
+    function syncContributorControls() {
+      const rangeReady = Boolean(currentMarkdownRange().from_tag && currentMarkdownRange().to_tag);
+      const currentRange = sameMarkdownRange(state.contributorRange, currentMarkdownRange());
+      const selectedCount = state.contributors.filter((contributor) => contributor.selected !== false).length;
+      $("#load-contributors").disabled = !rangeReady || state.contributorsLoading;
+      $("#generate-acknowledgements").disabled = !state.contributorsLoaded || !currentRange || !state.contributors.length || state.contributorsLoading;
+      $("#generate-acknowledgements").textContent = `生成并插入致谢（${selectedCount} 位）`;
+    }
+
+    function resetContributors(message = "版本范围已更改，请重新读取贡献者。") {
+      state.contributorRequestId += 1;
+      state.contributors = [];
+      state.contributorRange = null;
+      state.contributorsLoaded = false;
+      state.contributorsLoading = false;
+      $("#contributor-list").replaceChildren(Object.assign(document.createElement("div"), {
+        className: "contributor-empty",
+        textContent: "尚未读取贡献者"
+      }));
+      setContributorStatus(message);
+      syncContributorControls();
+    }
+
+    function renderContributors() {
+      const root = $("#contributor-list");
+      if (!state.contributors.length) {
+        const empty = document.createElement("div");
+        empty.className = "contributor-empty";
+        empty.textContent = state.contributorsLoaded ? "当前范围没有可展示的 Git 提交作者" : "尚未读取贡献者";
+        root.replaceChildren(empty);
+        syncContributorControls();
+        return;
+      }
+
+      root.replaceChildren(...state.contributors.map((contributor, index) => {
+        const row = document.createElement("article");
+        row.className = "contributor-row";
+        const head = document.createElement("div");
+        head.className = "contributor-row-head";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = contributor.selected !== false;
+        checkbox.setAttribute("aria-label", `在致谢中展示 ${contributor.name || "未命名贡献者"}`);
+        checkbox.addEventListener("change", () => {
+          state.contributors[index].selected = checkbox.checked;
+          syncContributorControls();
+        });
+
+        const name = document.createElement("span");
+        name.className = "contributor-name";
+        name.textContent = contributor.name || "未命名贡献者";
+
+        const displayName = document.createElement("input");
+        displayName.type = "text";
+        displayName.value = contributor.display_name || contributor.name || "";
+        displayName.setAttribute("aria-label", `贡献者 ${contributor.name || "未命名"} 的展示名称`);
+        displayName.addEventListener("input", () => {
+          state.contributors[index].display_name = displayName.value;
+        });
+        head.append(checkbox, name, displayName);
+
+        const files = Array.isArray(contributor.files) ? contributor.files : [];
+        const commits = Array.isArray(contributor.commits) ? contributor.commits : [];
+        const meta = document.createElement("div");
+        meta.className = "contributor-meta";
+        meta.textContent = `${Number(contributor.commit_count) || commits.length} 次提交 · ${files.length} 个变更文件`;
+        row.append(head, meta);
+
+        if (files.length) {
+          const details = document.createElement("details");
+          const summary = document.createElement("summary");
+          summary.textContent = "查看涉及变更文件";
+          const fileList = document.createElement("ul");
+          fileList.className = "contributor-files";
+          files.forEach((file) => {
+            const item = document.createElement("li");
+            item.textContent = String(file);
+            fileList.append(item);
+          });
+          details.append(summary, fileList);
+          row.append(details);
+        }
+        return row;
+      }));
+      syncContributorControls();
+    }
+
+    async function loadContributors() {
+      const range = currentMarkdownRange();
+      if (!range.from_tag || !range.to_tag) {
+        setContributorStatus("请先填写起始和结束标签。", "error");
+        return;
+      }
+      const requestId = ++state.contributorRequestId;
+      state.contributors = [];
+      state.contributorRange = null;
+      state.contributorsLoaded = false;
+      state.contributorsLoading = true;
+      renderContributors();
+      setContributorStatus("正在读取此版本范围的 Git 作者…");
+      try {
+        const data = await requestJson("/api/contributors", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(range)
+        });
+        if (requestId !== state.contributorRequestId || !sameMarkdownRange(range, currentMarkdownRange())) return;
+        state.contributors = (Array.isArray(data.contributors) ? data.contributors : []).map((contributor) => ({
+          ...contributor,
+          display_name: contributor.display_name || contributor.name || "",
+          selected: contributor.selected !== false
+        }));
+        state.contributorRange = range;
+        state.contributorsLoaded = true;
+        renderContributors();
+        setContributorStatus(`已读取 ${state.contributors.length} 位作者及其提交和变更文件。`, "success");
+      } catch (error) {
+        if (requestId === state.contributorRequestId) {
+          renderContributors();
+          setContributorStatus(`读取贡献者失败：${error.message}`, "error");
+        }
+      } finally {
+        if (requestId === state.contributorRequestId) {
+          state.contributorsLoading = false;
+          syncContributorControls();
+        }
+      }
+    }
+
+    async function generateAcknowledgements() {
+      const range = currentMarkdownRange();
+      if (!state.contributorsLoaded || !sameMarkdownRange(state.contributorRange, range)) {
+        setContributorStatus("请先读取当前版本范围的贡献者。", "error");
+        return;
+      }
+      const requestId = ++state.contributorRequestId;
+      state.contributorsLoading = true;
+      syncContributorControls();
+      try {
+        const data = await requestJson("/api/contributors", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...range,
+            contributors: state.contributors.map(({ id, display_name, selected }) => ({ id, display_name, selected }))
+          })
+        });
+        if (requestId !== state.contributorRequestId) return;
+        if (!sameMarkdownRange(range, currentMarkdownRange())) {
+          throw new Error("标签范围已更改，请重新读取贡献者后再生成。");
+        }
+        if (Array.isArray(data.contributors)) {
+          state.contributors = data.contributors.map((contributor) => ({
+            ...contributor,
+            display_name: contributor.display_name || contributor.name || "",
+            selected: contributor.selected !== false
+          }));
+          renderContributors();
+        }
+        $("#acknowledgements").value = typeof data.markdown === "string" ? data.markdown : "";
+        invalidateChecklistOutput({ previewChanged: true });
+        await updatePreview();
+        setContributorStatus("致谢已插入，并已刷新用户版和开发者版预览。", "success");
+      } catch (error) {
+        if (requestId === state.contributorRequestId) setContributorStatus(`生成致谢失败：${error.message}`, "error");
+      } finally {
+        if (requestId === state.contributorRequestId) {
+          state.contributorsLoading = false;
+          syncContributorControls();
+        }
+      }
     }
 
     function setIllustratedStatus(message, type = "") {
@@ -957,6 +1151,7 @@
 
     async function loadCommits() {
       await illustratedDraftReady;
+      resetContributors("读取版本范围后会整理真实提交作者。");
       const rules = JSON.parse($("#rules").value || "[]");
       const payload = {
         from_tag: $("#from-tag").value.trim(),
@@ -1037,11 +1232,14 @@
       $("#commit-selection").hidden = true;
       $("#workspace").hidden = false;
       renderSelectionSummary();
+      loadContributors();
       await updatePreview();
       setStatus(`已采用 ${selected.length} 条提交，排除 ${state.selectionCounts.excluded} 条，草稿已生成`, "success");
     }
 
     $("#candidate-search").addEventListener("input", renderCandidates);
+    $("#load-contributors").addEventListener("click", loadContributors);
+    $("#generate-acknowledgements").addEventListener("click", generateAcknowledgements);
     $("#select-all-candidates").addEventListener("click", () => {
       state.selectedCandidateHashes = new Set(state.candidates.map((commit) => commit.hash));
       renderCandidates();
@@ -1788,6 +1986,7 @@
     $("#categories").addEventListener("input", () => { renderFilters(); renderCommits(); });
     ["#from-tag", "#to-tag", "#title", "#release-date", "#summary", "#installation", "#download-url", "#docs-url", "#acknowledgements"].forEach((selector) => {
       const invalidate = () => {
+        if (["#from-tag", "#to-tag"].includes(selector)) resetContributors();
         invalidateChecklistOutput({ previewChanged: true });
         if (["#from-tag", "#to-tag"].includes(selector)) clearContributorsForChangedRange();
         if (["#from-tag", "#to-tag", "#title"].includes(selector)) scheduleIllustratedDraftSave();
