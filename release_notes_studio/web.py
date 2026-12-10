@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .changelog import parse_changelog, read_changelog, update_changelog, write_changelog
 from .upgrade_guide import generate_upgrade_guide, list_versions, render_markdown
 
 
@@ -20,7 +21,7 @@ _PAGE = r"""<!doctype html>
     :root { color-scheme: light; font: 16px/1.6 system-ui, -apple-system, "Microsoft YaHei", sans-serif; color: #18212b; background: #f4f6f8; }
     * { box-sizing: border-box; }
     body { margin: 0; }
-    main { width: min(920px, calc(100% - 32px)); margin: 48px auto; }
+    main { width: min(1040px, calc(100% - 32px)); margin: 48px auto; }
     h1 { margin: 0 0 6px; font-size: 30px; }
     .intro { margin: 0 0 24px; color: #536170; }
     .panel, .result { background: white; border: 1px solid #dce2e8; border-radius: 12px; padding: 22px; box-shadow: 0 4px 18px #15202b0a; }
@@ -38,6 +39,16 @@ _PAGE = r"""<!doctype html>
     .result h3 { margin: 22px 0 6px; font-size: 18px; }
     .result ul { margin: 0; padding-left: 22px; }
     .result li + li { margin-top: 6px; }
+    .editor { margin-top: 20px; }
+    .editor label { margin-top: 12px; }
+    .editor textarea { width: 100%; min-height: 250px; margin-top: 6px; padding: 12px; border: 1px solid #b9c3ce; border-radius: 7px; color: inherit; background: white; font: 14px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .sortable { padding-left: 22px; }
+    .sortable li { padding: 5px 8px; border: 1px solid #e2e7ec; border-radius: 6px; cursor: grab; background: #fff; }
+    .sortable li.dragging { opacity: .45; }
+    .history { margin-top: 20px; }
+    .history-entry { border-top: 1px solid #e2e7ec; padding: 12px 0; }
+    .history-entry h3 { margin: 0 0 4px; }
+    .history-entry pre { margin: 6px 0 0; }
     details { margin-top: 24px; border-top: 1px solid #e2e7ec; padding-top: 12px; }
     summary { cursor: pointer; font-weight: 650; }
     pre { overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
@@ -71,6 +82,30 @@ _PAGE = r"""<!doctype html>
         <button id="download" class="secondary">导出 Markdown</button>
       </div>
       <details><summary>预览 Markdown 源文</summary><pre id="markdown"></pre></details>
+      <section class="editor" aria-label="整理并更新 CHANGELOG">
+        <h2>整理到 CHANGELOG.md</h2>
+        <div class="fields">
+          <label for="release-version">版本号
+            <input id="release-version" placeholder="例如 v1.2.0">
+          </label>
+          <label for="release-date">发布日期
+            <input id="release-date" type="date">
+          </label>
+        </div>
+        <label for="release-body">本版本正文（可直接编辑 Markdown）</label>
+        <textarea id="release-body" spellcheck="false"></textarea>
+        <div id="sortable-sections"></div>
+        <div class="actions">
+          <button id="preview-changelog" class="secondary">预览 CHANGELOG 更新</button>
+          <button id="write-changelog">写入 CHANGELOG.md</button>
+        </div>
+        <details id="changelog-preview" hidden><summary>更新后的完整文件</summary><pre id="changelog-markdown"></pre></details>
+      </section>
+    </section>
+    <section class="result history" aria-label="现有 CHANGELOG">
+      <h2>现有 CHANGELOG.md</h2>
+      <p id="changelog-path"></p>
+      <div id="changelog-history"></div>
     </section>
   </main>
   <script>
@@ -78,6 +113,9 @@ _PAGE = r"""<!doctype html>
     const toSelect = document.querySelector('#to-ref');
     const generateButton = document.querySelector('#generate');
     const status = document.querySelector('#status');
+    const releaseVersion = document.querySelector('#release-version');
+    const releaseDate = document.querySelector('#release-date');
+    const releaseBody = document.querySelector('#release-body');
     let currentMarkdown = '';
     let currentTitle = '升级指南';
 
@@ -118,6 +156,83 @@ _PAGE = r"""<!doctype html>
       }
     }
 
+    function renderChangelog(data) {
+      document.querySelector('#changelog-path').textContent = `文件：${data.path}`;
+      const root = document.querySelector('#changelog-history');
+      root.replaceChildren();
+      if (!data.entries?.length) {
+        const empty = document.createElement('p');
+        empty.textContent = '尚无可识别的历史版本记录。';
+        root.append(empty);
+        return;
+      }
+      for (const entry of data.entries) {
+        const section = document.createElement('details');
+        section.className = 'history-entry';
+        const summary = document.createElement('summary');
+        summary.textContent = [entry.version || entry.heading, entry.date].filter(Boolean).join(' · ');
+        const body = document.createElement('pre');
+        body.textContent = entry.body || '';
+        section.append(summary, body);
+        root.append(section);
+      }
+    }
+
+    function renderSortableEntries() {
+      const root = document.querySelector('#sortable-sections');
+      root.replaceChildren();
+      const lines = releaseBody.value.split('\n');
+      const headings = [];
+      lines.forEach((line, index) => {
+        if (/^##\s+/.test(line)) headings.push({ title: line.replace(/^##\s+/, ''), start: index });
+      });
+      for (let sectionIndex = 0; sectionIndex < headings.length; sectionIndex += 1) {
+        const heading = headings[sectionIndex];
+        const end = headings[sectionIndex + 1]?.start ?? lines.length;
+        const bulletStarts = [];
+        for (let index = heading.start + 1; index < end; index += 1) {
+          if (/^-\s+/.test(lines[index])) bulletStarts.push(index);
+        }
+        if (bulletStarts.length < 2) continue;
+        const title = document.createElement('h3');
+        title.textContent = `拖动条目调整「${heading.title}」顺序`;
+        const list = document.createElement('ul');
+        list.className = 'sortable';
+        const blocks = bulletStarts.map((start, index) => {
+          const blockEnd = bulletStarts[index + 1] ?? end;
+          return lines.slice(start, blockEnd);
+        });
+        function syncBlocks() {
+          const first = bulletStarts[0];
+          const replacement = Array.from(list.children).map(item => JSON.parse(item.dataset.block));
+          const next = [...lines.slice(0, first), ...replacement.flat(), ...lines.slice(end)];
+          releaseBody.value = next.join('\n');
+          renderSortableEntries();
+        }
+        blocks.forEach((block, index) => {
+          const item = document.createElement('li');
+          item.draggable = true;
+          item.dataset.block = JSON.stringify(block);
+          item.textContent = block[0].replace(/^\s*-\s+/, '').trim();
+          item.addEventListener('dragstart', () => item.classList.add('dragging'));
+          item.addEventListener('dragend', () => item.classList.remove('dragging'));
+          item.addEventListener('dragover', event => event.preventDefault());
+          item.addEventListener('drop', event => {
+            event.preventDefault();
+            const dragging = list.querySelector('.dragging');
+            if (!dragging || dragging === item) return;
+            const ordered = Array.from(list.children);
+            const from = ordered.indexOf(dragging);
+            const to = ordered.indexOf(item);
+            list.insertBefore(dragging, from < to ? item.nextSibling : item);
+            syncBlocks();
+          });
+          list.append(item);
+        });
+        root.append(title, list);
+      }
+    }
+
     function renderGuide(guide, markdown) {
       document.querySelector('#guide-title').textContent = guide.title || `${guide.project || '项目'}升级指南`;
       const sectionRoot = document.querySelector('#sections');
@@ -145,6 +260,10 @@ _PAGE = r"""<!doctype html>
       currentTitle = (guide.title || '升级指南').replace(/[\\/:*?"<>|\s]+/g, '-') || '升级指南';
       document.querySelector('#markdown').textContent = markdown;
       document.querySelector('#result').hidden = false;
+      releaseVersion.value = toSelect.value.replace(/^refs\/(?:tags|heads)\//, '');
+      releaseDate.value = new Date().toISOString().slice(0, 10);
+      releaseBody.value = markdown.split('\n').slice(4).join('\n').trim() + '\n';
+      renderSortableEntries();
     }
 
     generateButton.addEventListener('click', async () => {
@@ -186,7 +305,50 @@ _PAGE = r"""<!doctype html>
       URL.revokeObjectURL(url);
     });
 
+    releaseBody.addEventListener('input', renderSortableEntries);
+
+    async function updateChangelog(write) {
+      const button = document.querySelector(write ? '#write-changelog' : '#preview-changelog');
+      button.disabled = true;
+      setStatus(write ? '正在写入 CHANGELOG.md…' : '正在生成 CHANGELOG 更新预览…');
+      try {
+        const response = await fetch(write ? '/api/changelog/write' : '/api/changelog/preview', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ version: releaseVersion.value, date: releaseDate.value, body: releaseBody.value })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '更新 CHANGELOG 失败');
+        document.querySelector('#changelog-markdown').textContent = data.markdown;
+        document.querySelector('#changelog-preview').hidden = false;
+        if (write) {
+          renderChangelog(data.changelog);
+          setStatus('CHANGELOG.md 已更新。');
+        } else {
+          setStatus('CHANGELOG 更新预览已生成，请检查完整文件后再写入。');
+        }
+      } catch (error) {
+        setStatus(error.message || '更新 CHANGELOG 失败。', true);
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    document.querySelector('#preview-changelog').addEventListener('click', () => updateChangelog(false));
+    document.querySelector('#write-changelog').addEventListener('click', () => updateChangelog(true));
+
+    async function loadChangelog() {
+      try {
+        const response = await fetch('/api/changelog');
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '读取 CHANGELOG.md 失败');
+        renderChangelog(data);
+      } catch (error) {
+        document.querySelector('#changelog-history').textContent = error.message || '读取 CHANGELOG.md 失败。';
+      }
+    }
+
     loadVersions();
+    loadChangelog();
   </script>
 </body>
 </html>
@@ -243,10 +405,22 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 except (OSError, ValueError) as error:
                     self._send_json(400, {"error": str(error)})
                 return
+            if path == "/api/changelog":
+                try:
+                    markdown = read_changelog(repo_path / "CHANGELOG.md")
+                    self._send_json(200, {
+                        "path": "CHANGELOG.md",
+                        "markdown": markdown,
+                        "entries": parse_changelog(markdown),
+                    })
+                except (OSError, ValueError) as error:
+                    self._send_json(400, {"error": str(error)})
+                return
             self._send_json(404, {"error": "未找到该页面。"})
 
         def do_POST(self) -> None:
-            if urlsplit(self.path).path != "/api/guide":
+            path = urlsplit(self.path).path
+            if path not in ("/api/guide", "/api/changelog/preview", "/api/changelog/write"):
                 self._send_json(404, {"error": "未找到该页面。"})
                 return
             try:
@@ -254,10 +428,24 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 if length < 1 or length > 65536:
                     raise ValueError("请求内容无效。")
                 payload = json.loads(self.rfile.read(length))
-                from_ref = str(payload.get("from_ref", ""))
-                to_ref = str(payload.get("to_ref", ""))
-                guide = generate_upgrade_guide(str(repo_path), from_ref, to_ref)
-                self._send_json(200, {"guide": guide, "markdown": render_markdown(guide)})
+                if path == "/api/guide":
+                    from_ref = str(payload.get("from_ref", ""))
+                    to_ref = str(payload.get("to_ref", ""))
+                    guide = generate_upgrade_guide(str(repo_path), from_ref, to_ref)
+                    self._send_json(200, {"guide": guide, "markdown": render_markdown(guide)})
+                    return
+                version = str(payload.get("version", "")).strip()
+                release_date = str(payload.get("date", "")).strip()
+                body = str(payload.get("body", ""))
+                markdown = update_changelog(read_changelog(repo_path / "CHANGELOG.md"), version, release_date, body)
+                if path == "/api/changelog/write":
+                    write_changelog(repo_path / "CHANGELOG.md", markdown)
+                changelog = {
+                    "path": "CHANGELOG.md",
+                    "markdown": markdown,
+                    "entries": parse_changelog(markdown),
+                }
+                self._send_json(200, {"markdown": markdown, "changelog": changelog})
             except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
                 self._send_json(400, {"error": str(error) or "无法生成升级指南。"})
 
