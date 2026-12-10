@@ -119,7 +119,7 @@
     .github-release { margin: 0 18px 14px; padding: 13px; border: 1px solid #dce9df; border-radius: 8px; background: #fbfdfb; }
     .github-release h3 { margin: 0; font-size: 13px; }
     .github-release p { margin: 6px 0 10px; color: var(--muted); font-size: 12px; line-height: 1.5; }
-    .github-release-grid { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(150px, .8fr) minmax(150px, .8fr); gap: 10px; }
+    .github-release-grid { display: grid; grid-template-columns: minmax(180px, 1fr) repeat(3, minmax(130px, .8fr)); gap: 10px; }
     .github-release-grid input, .github-release-grid select { margin-top: 5px; padding: 8px 9px; font-size: 12px; }
     .github-release-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .github-release-status { min-height: 18px; margin-top: 8px; color: var(--muted); font-size: 12px; }
@@ -298,11 +298,12 @@
         </div>
         <section id="github-release" class="github-release" aria-labelledby="github-release-heading" hidden>
           <h3 id="github-release-heading">发布到 GitHub</h3>
-          <p>使用当前标题和已核对的 Markdown。凭据来自 gh 登录或 GH_TOKEN、GITHUB_TOKEN、GITHUB_ACCESS_TOKEN、RELEASE_NOTES_GITHUB_TOKEN 环境变量。</p>
+          <p>使用当前标题、已核对的变更项和所选受众版本正文。凭据来自 gh 登录或 GH_TOKEN、GITHUB_TOKEN、GITHUB_ACCESS_TOKEN、RELEASE_NOTES_GITHUB_TOKEN 环境变量。</p>
           <div class="github-release-grid">
             <label>GitHub 仓库<input id="github-repository" type="text" placeholder="所有者/仓库名" autocomplete="off"></label>
             <label>本地 Git 标签<select id="github-release-tag"><option value="">请选择标签</option></select></label>
             <label>发布方式<select id="github-release-draft"><option value="true">创建草稿 Release</option><option value="false">正式发布</option></select></label>
+            <label>Release 正文版本<select id="github-release-audience"><option value="user">用户版</option><option value="developer">开发者版</option></select></label>
           </div>
           <div class="github-release-actions">
             <button id="github-release-load" class="button" type="button">读取仓库与本地标签</button>
@@ -314,6 +315,7 @@
               <dt>仓库</dt><dd id="github-release-preview-repository"></dd>
               <dt>标签</dt><dd id="github-release-preview-tag"></dd>
               <dt>标题</dt><dd id="github-release-preview-title"></dd>
+              <dt>受众版本</dt><dd id="github-release-preview-audience"></dd>
               <dt>发布方式</dt><dd id="github-release-preview-mode"></dd>
             </dl>
             <label for="github-release-preview-body">Release 正文（Markdown）<textarea id="github-release-preview-body" readonly spellcheck="false"></textarea></label>
@@ -328,7 +330,7 @@
           <button id="audience-user" class="button audience-button" type="button" data-audience="user" aria-pressed="true">用户版</button>
           <button id="audience-developer" class="button audience-button" type="button" data-audience="developer" aria-pressed="false">开发者版</button>
         </div>
-        <div class="preview"><textarea id="markdown" class="markdown-editor" aria-label="编辑当前版本 Markdown" spellcheck="false" placeholder="生成草稿后，可在此编辑用户版或开发者版 Markdown。"></textarea></div>
+        <div class="preview"><label id="markdown-label" for="markdown">用户版 Markdown</label><textarea id="markdown" class="markdown-editor" aria-label="编辑当前版本 Markdown" spellcheck="false" placeholder="生成草稿后，可在此编辑用户版或开发者版 Markdown。"></textarea></div>
         <section class="illustrated-tools" aria-labelledby="illustrated-tools-heading">
           <h3 id="illustrated-tools-heading">添加效果截图</h3>
           <div class="illustrated-tools-grid">
@@ -362,7 +364,10 @@
       audience: "user",
       reviewView: "commits",
       markdowns: { user: "", developer: "" },
+      markdownRange: null,
+      legacyMarkdownAudience: null,
       checklistMarkdown: "",
+      checklistAudience: null,
       releasePreview: null,
       releaseCreated: false,
       manualDraftFields: { summary: false, installation: false },
@@ -375,6 +380,14 @@
     const illustratedImagePattern = /!\[((?:\\.|[^\]])*)\]\((images\/[A-Za-z0-9_-]+\.[A-Za-z0-9]{1,8})\)/g;
     let illustratedDraftTimer = null;
     let illustratedSaveChain = Promise.resolve();
+
+    function currentMarkdownRange() {
+      return { from_tag: $("#from-tag").value.trim(), to_tag: $("#to-tag").value.trim() };
+    }
+
+    function sameMarkdownRange(left, right) {
+      return Boolean(left && right && left.from_tag === right.from_tag && left.to_tag === right.to_tag);
+    }
 
     function setStatus(message, type = "") {
       const element = $("#status");
@@ -396,12 +409,13 @@
     }
 
     function illustratedDraftPayload(audience = state.audience, markdown = state.markdowns[audience]) {
+      const range = state.markdownRange || currentMarkdownRange();
       return {
         markdown: markdown || "",
         markdowns: { ...state.markdowns, [audience]: markdown || "" },
         title: $("#title").value.trim(),
-        from_tag: $("#from-tag").value.trim(),
-        to_tag: $("#to-tag").value.trim(),
+        from_tag: range.from_tag,
+        to_tag: range.to_tag,
         audience
       };
     }
@@ -423,6 +437,7 @@
 
     function scheduleIllustratedDraftSave(audience = state.audience, markdown = state.markdowns[audience]) {
       if (!state.illustratedDraftLoaded) return;
+      if (state.markdownRange && !sameMarkdownRange(state.markdownRange, currentMarkdownRange())) return;
       clearTimeout(illustratedDraftTimer);
       const payload = illustratedDraftPayload(audience, markdown);
       illustratedDraftTimer = setTimeout(() => {
@@ -432,6 +447,7 @@
 
     function saveIllustratedDraftNow(audience = state.audience, markdown = state.markdowns[audience]) {
       if (!state.illustratedDraftLoaded) return Promise.resolve();
+      if (state.markdownRange && !sameMarkdownRange(state.markdownRange, currentMarkdownRange())) return Promise.resolve();
       clearTimeout(illustratedDraftTimer);
       return saveIllustratedDraft(illustratedDraftPayload(audience, markdown));
     }
@@ -449,9 +465,15 @@
         state.markdowns[state.audience] = typeof draft.markdown === "string"
           ? draft.markdown
           : state.markdowns[state.audience];
+        const otherAudience = state.audience === "user" ? "developer" : "user";
+        const hasLegacySingleBody = Boolean(state.markdowns[state.audience].trim())
+          && !state.markdowns[otherAudience].trim();
         if (draft.title) $("#title").value = draft.title;
         if (draft.from_tag) $("#from-tag").value = draft.from_tag;
         if (draft.to_tag) $("#to-tag").value = draft.to_tag;
+        state.markdownRange = { from_tag: draft.from_tag || "", to_tag: draft.to_tag || "" };
+        state.legacyMarkdownAudience = hasLegacySingleBody ? state.audience : null;
+        $("#github-release-audience").value = state.audience;
         state.illustratedDraftLoaded = true;
         renderAudience();
         setIllustratedStatus(state.markdowns[state.audience] ? "已恢复上次保存的图文草稿。" : "截图和说明会保存在当前版本草稿中。");
@@ -817,6 +839,7 @@
     }
 
     async function loadCommits() {
+      await illustratedDraftReady;
       const rules = JSON.parse($("#rules").value || "[]");
       const payload = {
         from_tag: $("#from-tag").value.trim(),
@@ -900,6 +923,9 @@
 
     function renderAudience() {
       $("#markdown").value = state.markdowns[state.audience];
+      const audienceName = state.audience === "user" ? "用户版" : "开发者版";
+      $("#markdown-label").textContent = `${audienceName} Markdown`;
+      $("#markdown").setAttribute("aria-label", `编辑${audienceName} Markdown`);
       $("#audience-user").setAttribute("aria-pressed", String(state.audience === "user"));
       $("#audience-developer").setAttribute("aria-pressed", String(state.audience === "developer"));
       renderIllustratedPreview();
@@ -1213,7 +1239,12 @@
       }
     }
 
-    async function updatePreview() {
+    async function updatePreview({ force = false } = {}) {
+      await illustratedDraftReady;
+      const range = currentMarkdownRange();
+      if (sameMarkdownRange(state.markdownRange, range)) {
+        state.markdowns[state.audience] = $("#markdown").value;
+      }
       const payload = {
         title: $("#title").value.trim(),
         release_date: $("#release-date").value,
@@ -1258,6 +1289,8 @@
     }
 
     async function generateChecklistMarkdown() {
+      const markdown = $("#markdown").value;
+      state.markdowns[state.audience] = markdown;
       const data = await requestJson("/api/checklist/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1266,6 +1299,8 @@
           to_tag: $("#to-tag").value.trim(),
           title: $("#title").value.trim(),
           release_date: $("#release-date").value,
+          audience: state.audience,
+          markdown,
           summary: state.manualDraftFields.summary ? $("#summary").value : "",
           installation: state.manualDraftFields.installation ? $("#installation").value : "",
           body: $("#body").value,
@@ -1284,6 +1319,7 @@
         throw new Error(`还有 ${data.pending_count} 项待核对，暂不能生成最终 Markdown。`);
       }
       state.checklistMarkdown = data.markdown || "";
+      state.checklistAudience = state.audience;
       $("#checklist-markdown").value = state.checklistMarkdown;
       $("#checklist-result").hidden = !state.checklistMarkdown;
       syncChecklistControls();
@@ -1306,8 +1342,13 @@
       return { repository: data.repository, tagCount: data.tags.length };
     }
 
-    function showGitHubReleasePreview() {
-      if (!state.checklistMarkdown || state.commits.some((commit) => !commit.checked)) {
+    async function showGitHubReleasePreview() {
+      const currentMarkdown = $("#markdown").value;
+      state.markdowns[state.audience] = currentMarkdown;
+      await saveIllustratedDraftNow(state.audience, currentMarkdown);
+      const audience = $("#github-release-audience").value;
+      const markdown = state.markdowns[audience];
+      if (!state.checklistMarkdown || !markdown || state.commits.some((commit) => !commit.checked)) {
         throw new Error("请先确认所有核对条目并生成核对版 Markdown。");
       }
       const repository = $("#github-repository").value.trim();
@@ -1318,12 +1359,14 @@
         repository,
         tag,
         title,
-        body: state.checklistMarkdown,
+        audience,
+        body: markdown,
         draft: $("#github-release-draft").value === "true"
       };
       $("#github-release-preview-repository").textContent = repository;
       $("#github-release-preview-tag").textContent = tag;
       $("#github-release-preview-title").textContent = title;
+      $("#github-release-preview-audience").textContent = audience === "user" ? "用户版" : "开发者版";
       $("#github-release-preview-mode").textContent = state.releasePreview.draft ? "创建草稿 Release" : "正式发布";
       $("#github-release-preview-body").value = state.releasePreview.body;
       $("#github-release-confirm").checked = false;
@@ -1345,7 +1388,7 @@
           body: JSON.stringify(state.releasePreview)
         });
         state.releaseCreated = true;
-        for (const selector of ["#github-repository", "#github-release-tag", "#github-release-draft", "#github-release-load", "#github-release-preview-button"]) {
+        for (const selector of ["#github-repository", "#github-release-tag", "#github-release-draft", "#github-release-audience", "#github-release-load", "#github-release-preview-button"]) {
           $(selector).disabled = true;
         }
         const link = document.createElement("a");
@@ -1374,7 +1417,8 @@
       const link = document.createElement("a");
       link.href = url;
       const safeName = $("#title").value.trim().replace(/[\/\\:*?"<>|\s]+/g, "-") || "release-notes";
-      link.download = `${safeName}-核对版.md`;
+      const audienceName = state.checklistAudience === "developer" ? "开发者版" : "用户版";
+      link.download = `${safeName}-${audienceName}-核对版.md`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setStatus("核对版 Markdown 已下载", "success");
@@ -1439,14 +1483,15 @@
         setReleaseStatus(`已读取 ${data.repository} 和 ${data.tagCount} 个本地标签。`, "success");
       } catch (error) { setReleaseStatus(error.message, "error"); }
     });
-    $("#github-release-preview-button").addEventListener("click", () => {
-      try { showGitHubReleasePreview(); }
+    $("#github-release-preview-button").addEventListener("click", async () => {
+      try { await showGitHubReleasePreview(); }
       catch (error) { setReleaseStatus(error.message, "error"); }
     });
     $("#github-release-confirm").addEventListener("change", (event) => {
       $("#github-release-create").disabled = !event.target.checked || !state.releasePreview || state.releaseCreated;
     });
     $("#github-release-create").addEventListener("click", createGitHubRelease);
+    $("#github-release-audience").addEventListener("change", clearGitHubReleasePreview);
     $("#view-commits").addEventListener("click", () => {
       state.reviewView = "commits";
       renderReviewView();
@@ -1456,7 +1501,7 @@
       renderReviewView();
     });
     $("#preview-button").addEventListener("click", async () => {
-      try { await updatePreview(); setStatus("两种视图已重新生成；可分别编辑、复制或下载。", "success"); }
+      try { await updatePreview({ force: true }); setStatus("两种视图已重新生成；可分别编辑、复制或下载。", "success"); }
       catch (error) { setStatus(error.message, "error"); }
     });
     async function changeAudience(audience) {
@@ -1465,7 +1510,9 @@
       state.markdowns[previousAudience] = $("#markdown").value;
       try {
         await saveIllustratedDraftNow(previousAudience, state.markdowns[previousAudience]);
+        invalidateChecklistOutput();
         state.audience = audience;
+        $("#github-release-audience").value = audience;
         renderAudience();
         await saveIllustratedDraftNow(audience, state.markdowns[audience]);
       } catch (error) {
@@ -1478,6 +1525,7 @@
       state.markdowns[state.audience] = $("#markdown").value;
       rememberIllustratedSelection();
       renderIllustratedPreview();
+      invalidateChecklistOutput();
       scheduleIllustratedDraftSave(state.audience, state.markdowns[state.audience]);
     });
     ["select", "keyup", "click"].forEach((eventName) => {
@@ -1519,6 +1567,9 @@
     });
     $("#export").addEventListener("click", async () => {
       try {
+        const sourceMarkdown = $("#markdown").value;
+        state.markdowns[state.audience] = sourceMarkdown;
+        await saveIllustratedDraftNow(state.audience, sourceMarkdown);
         const data = await requestJson("/api/checklist/export", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1527,6 +1578,8 @@
             to_tag: $("#to-tag").value.trim(),
             title: $("#title").value.trim(),
             release_date: $("#release-date").value,
+            audience: state.audience,
+            markdown: sourceMarkdown,
             summary: $("#summary").value,
             installation: $("#installation").value,
             download_url: $("#download-url").value,
@@ -1585,7 +1638,7 @@
       try { await loadTags(); } catch (_) { /* 用户可稍后重新读取标签 */ }
       try { await loadReleaseConfig(); } catch (error) { setReleaseStatus(error.message, "error"); }
     });
-    loadIllustratedDraft();
+    const illustratedDraftReady = loadIllustratedDraft();
   </script>
 </body>
 </html>

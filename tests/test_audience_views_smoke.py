@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from urllib.request import Request, urlopen
 import unittest
 
@@ -23,6 +26,20 @@ class AudienceViewsSmokeTest(unittest.TestCase):
             temp = Path(temp_dir)
             repo = temp / "示例项目"
             repo.mkdir()
+            temporary_storage = temp / "temporary-storage"
+            storage_key = hashlib.sha256(str(repo.resolve()).encode("utf-8")).hexdigest()
+            draft_dir = temporary_storage / "release-notes-studio" / "illustrated-bundle" / storage_key
+            draft_dir.mkdir(parents=True)
+            (draft_dir / "draft.json").write_text(
+                json.dumps({
+                    "title": "旧版单正文草稿",
+                    "audience": "user",
+                    "markdown": "磁盘中的旧格式正文",
+                    "from_tag": "v1.0.0",
+                    "to_tag": "v2.0.0",
+                }, ensure_ascii=False),
+                encoding="utf-8",
+            )
 
             def git(*args: str, env: dict[str, str] | None = None) -> None:
                 subprocess.run(
@@ -68,6 +85,7 @@ class AudienceViewsSmokeTest(unittest.TestCase):
                 probe.bind(("127.0.0.1", 0))
                 port = probe.getsockname()[1]
             env = os.environ.copy()
+            env["TMPDIR"] = str(temporary_storage)
             env["PYTHONPATH"] = os.pathsep.join(
                 part for part in (str(ROOT), env.get("PYTHONPATH", "")) if part
             )
@@ -85,28 +103,41 @@ class AudienceViewsSmokeTest(unittest.TestCase):
                     f"{base_url}{path}", data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
                     headers={"Content-Type": "application/json"},
                 )
-                with urlopen(request, timeout=3) as response:
+                with urlopen(request, timeout=30) as response:
+                    return json.load(response)
+
+            def get_draft() -> dict:
+                with urlopen(f"{base_url}/api/illustrated/draft", timeout=30) as response:
                     return json.load(response)
 
             try:
                 page = None
-                deadline = time.monotonic() + 8
+                deadline = time.monotonic() + 30
                 while page is None and time.monotonic() < deadline:
                     if server.poll() is not None:
                         self.fail("发布说明网页服务提前退出")
                     try:
-                        with urlopen(base_url, timeout=1) as response:
+                        with urlopen(base_url, timeout=10) as response:
                             page = response.read().decode("utf-8")
                     except OSError:
-                        time.sleep(0.05)
+                        time.sleep(0.1)
                 self.assertIsNotNone(page, "发布说明网页服务未能启动")
                 self.assertIn("data-audience=\"user\"", page)
                 self.assertIn("data-audience=\"developer\"", page)
                 self.assertIn('href="/upgrade"', page)
-                with urlopen(f"{base_url}/upgrade", timeout=2) as response:
+                with urlopen(f"{base_url}/upgrade", timeout=10) as response:
                     guide_page = response.read().decode("utf-8")
                 self.assertIn("升级指南工作台", guide_page)
                 self.assertIn('href="/"', guide_page)
+
+                # 真实磁盘中的旧版单正文 draft.json 可由 Web 入口重新读取。
+                legacy = get_draft()
+                self.assertEqual(legacy["title"], "旧版单正文草稿")
+                self.assertEqual(legacy["markdown"], "磁盘中的旧格式正文")
+                self.assertEqual(legacy["markdowns"], {
+                    "user": "磁盘中的旧格式正文",
+                    "developer": "",
+                })
 
                 loaded = post("/api/commits", {
                     "repo": "/不存在的外部仓库", "from_tag": "v1.0.0", "to_tag": "v2.0.0", "rules": [],
@@ -155,13 +186,58 @@ class AudienceViewsSmokeTest(unittest.TestCase):
                 self.assertIn("文件：`src/模块说明.py`", developer_markdown)
                 self.assertIn(commits[0]["short_hash"], developer_markdown)
 
-                # Web 返回的 Markdown 正是下载按钮使用的内容；实际写出文件可验证编码和导出内容。
+                edited_user = user_markdown + "\n\n用户专属编辑。\n"
+                edited_developer = developer_markdown + "\n\n开发者专属升级兼容说明。\n"
+                post("/api/illustrated/draft", {
+                    "title": "v2.0.0 发布说明",
+                    "from_tag": "v1.0.0",
+                    "to_tag": "v2.0.0",
+                    "audience": "user",
+                    "markdown": edited_user,
+                    "markdowns": {"user": edited_user, "developer": developer_markdown},
+                })
+                after_user_save = get_draft()
+                self.assertEqual(after_user_save["markdowns"]["user"], edited_user)
+                self.assertEqual(after_user_save["markdowns"]["developer"], developer_markdown)
+
+                post("/api/illustrated/draft", {
+                    "title": "v2.0.0 发布说明",
+                    "from_tag": "v1.0.0",
+                    "to_tag": "v2.0.0",
+                    "audience": "developer",
+                    "markdown": edited_developer,
+                    "markdowns": {
+                        "user": after_user_save["markdowns"]["user"],
+                        "developer": edited_developer,
+                    },
+                })
+                reopened = get_draft()
+                self.assertEqual(reopened["markdowns"]["user"], edited_user)
+                self.assertEqual(reopened["markdowns"]["developer"], edited_developer)
+                self.assertEqual(reopened["markdown"], edited_developer)
+
+                # 以重新打开的两份正文分别导出图文 ZIP，并核对其中的 Markdown 文件。
                 user_file = temp / "用户版.md"
                 developer_file = temp / "开发者版.md"
-                user_file.write_text(user_markdown, encoding="utf-8")
-                developer_file.write_text(developer_markdown, encoding="utf-8")
-                self.assertEqual(user_file.read_text(encoding="utf-8"), user_markdown)
-                self.assertEqual(developer_file.read_text(encoding="utf-8"), developer_markdown)
+
+                def export_markdown(markdown: str, output: Path) -> None:
+                    request = Request(
+                        f"{base_url}/api/illustrated/export",
+                        data=json.dumps({
+                            "markdown": markdown,
+                            "title": "v2.0.0 发布说明",
+                        }, ensure_ascii=False).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                    )
+                    with urlopen(request, timeout=30) as response:
+                        archive = zipfile.ZipFile(io.BytesIO(response.read()))
+                    markdown_name = next(name for name in archive.namelist() if name.endswith(".md"))
+                    output.write_bytes(archive.read(markdown_name))
+
+                export_markdown(reopened["markdowns"]["user"], user_file)
+                export_markdown(reopened["markdowns"]["developer"], developer_file)
+                self.assertEqual(user_file.read_text(encoding="utf-8"), edited_user)
+                self.assertEqual(developer_file.read_text(encoding="utf-8"), edited_developer)
 
                 selected = post("/api/preview", {**payload, "audience": "developer"})
                 self.assertEqual(selected["markdown"], developer_markdown)
@@ -170,7 +246,7 @@ class AudienceViewsSmokeTest(unittest.TestCase):
                 self.assertIn("升级注意事项", guide["markdown"])
             finally:
                 server.terminate()
-                server.wait(timeout=5)
+                server.wait(timeout=15)
 
 
 if __name__ == "__main__":

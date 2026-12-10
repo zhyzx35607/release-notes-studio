@@ -13,8 +13,37 @@ from .release_draft import generate_release_draft, render_markdown as render_rel
 from .upgrade_guide import generate_upgrade_guide, render_markdown
 
 
+class _ChineseHelpFormatter(argparse.HelpFormatter):
+    def _format_usage(
+        self,
+        usage: str | None,
+        actions: list[argparse.Action],
+        groups: list[argparse._MutuallyExclusiveGroup],
+        prefix: str | None,
+    ) -> str:
+        formatted = super()._format_usage(usage, actions, groups, prefix)
+        return formatted.replace("usage:", "用法：", 1)
+
+
+class _ChineseArgumentParser(argparse.ArgumentParser):
+    _help_labels = {
+        "positional arguments": "位置参数",
+        "options": "选项",
+        "optional arguments": "选项",
+    }
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        kwargs["add_help"] = False
+        kwargs.setdefault("formatter_class", _ChineseHelpFormatter)
+        super().__init__(*args, **kwargs)
+        for group in self._action_groups:
+            group.title = self._help_labels.get(group.title, group.title)
+        self.add_argument(
+            "-h", "--help", action="help", help="显示此帮助信息并退出"
+        )
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _ChineseArgumentParser(
         prog="release-notes-studio",
         description="比较 Git 版本，生成中文升级指南和可直接发布的 Release 草稿。",
     )
