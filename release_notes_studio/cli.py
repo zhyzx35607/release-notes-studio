@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Sequence
 
 from .changelog import read_changelog, update_changelog, write_changelog
+from .changelog_export import convert_drafts
 from .contributor_credits import list_contributors, render_markdown as render_contributor_credits
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
 from .upgrade_guide import generate_upgrade_guide, render_markdown
@@ -124,6 +125,31 @@ def build_parser() -> argparse.ArgumentParser:
     changelog.add_argument("--write", action="store_true", help="写入 CHANGELOG 文件（默认仅预览）")
     changelog.set_defaults(handler=_run_changelog)
 
+    changelog_export = commands.add_parser(
+        "changelog-export",
+        help="将版本说明草稿转换为标准 CHANGELOG.md",
+        description="读取一个或多个版本说明草稿，按版本日期整理新增、修复和变更条目。",
+    )
+    changelog_export.add_argument(
+        "sources",
+        nargs="+",
+        type=Path,
+        metavar="版本草稿",
+        help="Markdown 或 JSON 版本草稿文件，可一次指定多个文件",
+    )
+    changelog_export.add_argument(
+        "--title",
+        default="更新日志",
+        help="CHANGELOG 标题（默认：更新日志）",
+    )
+    changelog_export.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        help="将生成的 CHANGELOG.md 保存到指定路径（默认输出到终端预览）",
+    )
+    changelog_export.set_defaults(handler=_run_changelog_export)
+
     web = commands.add_parser("web", help="启动本地网页预览和导出界面")
     web.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
     web.add_argument("--host", default="localhost", help="监听地址（默认 localhost）")
@@ -181,6 +207,20 @@ def _run_changelog(args: argparse.Namespace) -> int:
             sys.stdout.write(preview)
         return 0
     except (OSError, ValueError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_changelog_export(args: argparse.Namespace) -> int:
+    try:
+        markdown = convert_drafts(args.sources, title=args.title).rstrip() + "\n"
+        if args.output:
+            args.output.write_text(markdown, encoding="utf-8")
+            print(f"CHANGELOG 已导出：{args.output}")
+        else:
+            sys.stdout.write(markdown)
+        return 0
+    except (OSError, TypeError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
 
