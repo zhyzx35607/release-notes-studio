@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 
+from release_notes_studio.changelog_export import parse_draft
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -83,6 +85,20 @@ class ChangelogExportSmokeTest(unittest.TestCase):
             self.assertIn("### Added\n\n- 支持批量导入", markdown)
             self.assertNotIn("feat:", markdown)
             self.assertNotIn("fix:", markdown)
+
+    def test_indented_metadata_after_bullet_is_not_exported_as_an_item(self) -> None:
+        draft = parse_draft(
+            """# v2.0.0 - 2026-04-01
+
+## Added
+
+- 支持导入
+  模块：导入
+  文件：`src/importer.py`
+"""
+        )
+
+        self.assertEqual(draft.sections["Added"], ("支持导入",))
 
 
 if __name__ == "__main__":

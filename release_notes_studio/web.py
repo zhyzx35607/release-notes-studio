@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from .changelog import parse_changelog, read_changelog
+from .changelog import parse_changelog, read_changelog, update_changelog, write_changelog
 from .commit_picker import list_candidates, resolve_selected_commits
 from .core import (
     classify_commits,
@@ -531,7 +531,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 "/api/guide", "/api/commits", "/api/contributors", "/api/changed-files", "/api/preview",
                 "/api/checklist/preview", "/api/checklist/export", "/api/releases",
                 "/api/illustrated/draft", "/api/illustrated/assets", "/api/illustrated/export",
-                "/api/timeline/detail",
+                "/api/timeline/detail", "/api/changelog/preview", "/api/changelog/write",
             }:
                 self._send_json(404, {"error": "未找到该页面。"})
                 return
@@ -602,6 +602,28 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         "tag": entry["tag_name"] or entry["tag_ref"],
                     }
                     self._send_json(200, {"entry": public_entry, "markdowns": markdowns})
+                    return
+                if path in {"/api/changelog/preview", "/api/changelog/write"}:
+                    version = payload.get("version")
+                    release_date = payload.get("date")
+                    body = payload.get("body")
+                    if not isinstance(version, str) or not version.strip():
+                        raise ValueError("请提供版本号。")
+                    if not isinstance(release_date, str) or not release_date.strip():
+                        raise ValueError("请提供发布日期。")
+                    if not isinstance(body, str):
+                        raise ValueError("版本说明必须是 Markdown 文本。")
+                    changelog_path = repo_path / "CHANGELOG.md"
+                    current = read_changelog(changelog_path)
+                    markdown = update_changelog(current, version, release_date, body)
+                    if path == "/api/changelog/write":
+                        write_changelog(changelog_path, markdown)
+                    changelog = {
+                        "path": "CHANGELOG.md",
+                        "markdown": markdown,
+                        "entries": parse_changelog(markdown),
+                    }
+                    self._send_json(200, {"markdown": markdown, "changelog": changelog})
                     return
                 if path == "/api/illustrated/draft":
                     if not isinstance(payload.get("markdown", ""), str):
