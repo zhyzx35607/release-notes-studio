@@ -61,9 +61,11 @@
     .view-switch .button[aria-pressed="true"] { color: white; background: var(--green); border-color: var(--green); }
     .count { color: var(--muted); font-size: 12px; padding: 10px 18px; background: #fafcfa; border-bottom: 1px solid #edf0ed; }
     .commit-list { max-height: 660px; overflow: auto; }
-    .commit { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; padding: 14px 18px; border-bottom: 1px solid #edf0ed; }
+    .commit { display: grid; grid-template-columns: 86px minmax(0, 1fr); gap: 10px; padding: 14px 18px; border-bottom: 1px solid #edf0ed; }
     .commit:last-child { border-bottom: 0; }
-    .commit input[type="checkbox"] { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--green); }
+    .commit-controls { display: grid; align-content: start; gap: 9px; }
+    .commit-control { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; font-weight: 500; }
+    .commit-control input[type="checkbox"] { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; accent-color: var(--green); }
     .commit-main { min-width: 0; }
     .subject-line { display: flex; gap: 8px; align-items: baseline; }
     .subject-edit { min-width: 0; flex: 1; font-size: 13px; font-weight: 700; line-height: 1.45; padding: 5px 7px; margin: 0; }
@@ -91,6 +93,17 @@
     .preview-fields { padding: 15px 18px 12px; display: grid; grid-template-columns: 1fr; gap: 12px; }
     .preview-fields textarea { min-height: 72px; }
     .preview-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 18px 14px; }
+    .button:disabled { cursor: not-allowed; opacity: .5; }
+    .checklist-export { margin: 0 18px 14px; padding: 13px; border: 1px solid #dce9df; border-radius: 8px; background: #f7faf7; }
+    .checklist-export h3 { margin: 0; font-size: 13px; }
+    .checklist-export p { margin: 6px 0 10px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .checklist-export-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .checklist-result { padding: 0 18px 14px; }
+    .checklist-result textarea { min-height: 180px; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 12px; }
+    .manual-item-form { display: flex; align-items: end; gap: 9px; padding: 12px 18px; border-bottom: 1px solid #edf0ed; background: #fcfdfc; }
+    .manual-item-field { flex: 1; min-width: 0; }
+    .manual-item-form input { margin-top: 5px; padding: 8px 10px; font-size: 12px; }
+    .manual-item-form .button { flex: 0 0 auto; padding: 8px 10px; font-size: 12px; }
     .audiences { display: flex; gap: 8px; padding: 0 18px 12px; }
     .audience-button[aria-pressed="true"] { color: white; background: var(--green); border-color: var(--green); }
     .preview { border-top: 1px solid #e7ece8; background: #fbfcfb; padding: 16px 18px; min-height: 270px; max-height: 570px; overflow: auto; }
@@ -113,6 +126,9 @@
       .filters input { max-width: none; }
       .filters select { max-width: 140px; }
       .other-toggle { margin-left: 0; }
+      .commit { grid-template-columns: 72px minmax(0, 1fr); padding-right: 12px; padding-left: 12px; }
+      .manual-item-form { align-items: stretch; flex-direction: column; }
+      .manual-item-form .button { align-self: flex-start; }
     }
   </style>
 </head>
@@ -154,6 +170,11 @@
           <div class="filters" id="commit-filters">
             <input id="search" type="search" placeholder="筛选提交内容" aria-label="筛选提交内容">
             <select id="category-filter" aria-label="按分类筛选"><option value="">全部分类</option></select>
+            <select id="checklist-filter" aria-label="按核对状态筛选">
+              <option value="">全部核对状态</option>
+              <option value="pending">待核对</option>
+              <option value="checked">已核对</option>
+            </select>
           </div>
         </div>
         <div class="view-switch" role="group" aria-label="版本内容视图">
@@ -161,6 +182,10 @@
           <button id="view-files" class="button" type="button" aria-pressed="false">变更文件</button>
         </div>
         <div class="count" id="count">尚未加载提交</div>
+        <div class="manual-item-form">
+          <label class="manual-item-field" for="manual-summary">补充发布条目<input id="manual-summary" type="text" placeholder="例如：更新部署文档中的回滚步骤" autocomplete="off"></label>
+          <button id="add-manual-item" class="button" type="button">添加待核对条目</button>
+        </div>
         <div id="commit-view"><div class="commit-list" id="commit-list"><div class="empty">选择起止标签后生成草稿</div></div></div>
         <div id="file-view" hidden>
           <div class="files-intro" id="files-intro">生成草稿后，可按目录检查版本间变更文件。</div>
@@ -183,7 +208,18 @@
         <div class="preview-actions">
           <button id="preview-button" class="button" type="button">重新生成两版</button>
           <button id="copy" class="button" type="button">复制当前版本</button>
-          <button id="export" class="button export" type="button">下载当前版本</button>
+          <button id="export" class="button export" type="button" disabled>下载当前版本</button>
+        </div>
+    <section class="checklist-export" aria-labelledby="checklist-heading">
+          <h3 id="checklist-heading">发布核对</h3>
+          <p id="checklist-progress" role="status">生成草稿后，逐项确认后即可导出干净的 Markdown。隐藏条目仍需核对。</p>
+          <div class="checklist-export-actions">
+            <button id="checklist-generate" class="button primary" type="button" disabled>生成核对版 Markdown</button>
+            <button id="checklist-download" class="button export" type="button" disabled>下载核对版 Markdown</button>
+          </div>
+        </section>
+        <div id="checklist-result" class="checklist-result" hidden>
+          <label for="checklist-markdown">已核对的发布 Markdown<textarea id="checklist-markdown" readonly spellcheck="false"></textarea></label>
         </div>
         <div class="audiences" role="group" aria-label="Markdown 发布对象">
           <button id="audience-user" class="button audience-button" type="button" data-audience="user" aria-pressed="true">用户版</button>
@@ -202,7 +238,10 @@
       categories: [],
       audience: "user",
       reviewView: "commits",
-      markdowns: { user: "", developer: "" }
+      markdowns: { user: "", developer: "" },
+      checklistMarkdown: "",
+      manualDraftFields: { summary: false, installation: false },
+      previewIsFresh: false
     };
 
     function setStatus(message, type = "") {
@@ -234,17 +273,45 @@
     function visibleCommits() {
       const search = $("#search").value.trim().toLocaleLowerCase();
       const category = $("#category-filter").value;
+      const reviewStatus = $("#checklist-filter").value;
       return state.commits.filter((commit) => {
         const matchesSearch = !search || `${commit.subject} ${commit.body || ""} ${commit.short_hash}`.toLocaleLowerCase().includes(search);
-        return matchesSearch && (!category || commit.category === category);
+        const matchesReview = !reviewStatus || (reviewStatus === "checked" ? Boolean(commit.checked) : !commit.checked);
+        return matchesSearch && matchesReview && (!category || commit.category === category);
       });
+    }
+
+    function syncChecklistControls() {
+      const pending = state.commits.filter((commit) => !commit.checked).length;
+      const ready = state.commits.length > 0 && pending === 0;
+      const progress = $("#checklist-progress");
+      if (!state.commits.length) {
+        progress.textContent = "生成草稿后，逐项确认后即可导出干净的 Markdown。隐藏条目仍需核对。";
+      } else if (pending) {
+        progress.textContent = `还有 ${pending} 项待核对；隐藏条目也计入待核数量。全部确认后可生成最终 Markdown。`;
+      } else {
+        progress.textContent = `全部 ${state.commits.length} 项均已核对，可以生成最终 Markdown。`;
+      }
+      $("#checklist-generate").disabled = !ready;
+      $("#checklist-download").disabled = !ready || !state.checklistMarkdown;
+      $("#export").disabled = !ready || !state.previewIsFresh;
+    }
+
+    function invalidateChecklistOutput({ previewChanged = false } = {}) {
+      state.checklistMarkdown = "";
+      $("#checklist-markdown").value = "";
+      $("#checklist-result").hidden = true;
+      if (previewChanged) state.previewIsFresh = false;
+      syncChecklistControls();
     }
 
     function renderCommits() {
       const list = $("#commit-list");
       const visible = visibleCommits();
       const included = state.commits.filter((commit) => commit.included !== false).length;
-      $("#count").textContent = `共 ${state.commits.length} 条提交，当前显示 ${visible.length} 条，已纳入 ${included} 条`;
+      const pending = state.commits.filter((commit) => !commit.checked).length;
+      $("#count").textContent = `共 ${state.commits.length} 条，当前显示 ${visible.length} 条，待核对 ${pending} 条（含隐藏项），已纳入 ${included} 条`;
+      syncChecklistControls();
       if (!visible.length) {
         list.innerHTML = `<div class="empty">${state.commits.length ? "没有符合筛选条件的提交" : "选择起止标签后生成草稿"}</div>`;
         return;
@@ -252,15 +319,34 @@
       list.replaceChildren(...visible.map((commit) => {
         const row = document.createElement("article");
         row.className = "commit";
-        const check = document.createElement("input");
-        check.type = "checkbox";
-        check.checked = commit.included !== false;
-        check.setAttribute("aria-label", `纳入提交 ${commit.subject}`);
-        check.addEventListener("change", () => {
-          commit.included = check.checked;
+        const controls = document.createElement("div");
+        controls.className = "commit-controls";
+        const includeLabel = document.createElement("label");
+        includeLabel.className = "commit-control";
+        const hiddenCheck = document.createElement("input");
+        hiddenCheck.type = "checkbox";
+        hiddenCheck.checked = commit.included === false;
+        hiddenCheck.setAttribute("aria-label", `隐藏条目 ${commit.subject}`);
+        hiddenCheck.addEventListener("change", () => {
+          commit.included = !hiddenCheck.checked;
+          invalidateChecklistOutput({ previewChanged: true });
           renderCommits();
           renderChangedFiles();
         });
+        includeLabel.append(hiddenCheck, document.createTextNode("隐藏"));
+        const checkedLabel = document.createElement("label");
+        checkedLabel.className = "commit-control";
+        const checked = document.createElement("input");
+        checked.type = "checkbox";
+        checked.checked = Boolean(commit.checked);
+        checked.setAttribute("aria-label", `确认已核对 ${commit.subject}`);
+        checked.addEventListener("change", () => {
+          commit.checked = checked.checked;
+          invalidateChecklistOutput();
+          renderCommits();
+        });
+        checkedLabel.append(checked, document.createTextNode("已核对"));
+        controls.append(includeLabel, checkedLabel);
         const main = document.createElement("div");
         main.className = "commit-main";
         const line = document.createElement("div");
@@ -269,8 +355,12 @@
         subject.className = "subject-edit";
         subject.type = "text";
         subject.value = commit.subject;
-        subject.setAttribute("aria-label", "编辑提交说明");
-        subject.addEventListener("change", () => { commit.subject = subject.value; renderCommits(); });
+        subject.setAttribute("aria-label", "编辑发布摘要");
+        subject.addEventListener("change", () => {
+          commit.subject = subject.value;
+          invalidateChecklistOutput({ previewChanged: true });
+          renderCommits();
+        });
         const hash = document.createElement("code");
         hash.className = "hash";
         hash.textContent = commit.short_hash;
@@ -286,6 +376,7 @@
         category.addEventListener("change", () => {
           commit.category = category.value;
           state.categories = [...new Set([...state.categories, category.value])];
+          invalidateChecklistOutput({ previewChanged: true });
           renderFilters();
         });
         const bodyDetails = document.createElement("details");
@@ -296,10 +387,13 @@
         body.className = "body-edit";
         body.value = commit.body || "";
         body.setAttribute("aria-label", "编辑提交补充说明");
-        body.addEventListener("change", () => { commit.body = body.value; });
+        body.addEventListener("change", () => {
+          commit.body = body.value;
+          invalidateChecklistOutput({ previewChanged: true });
+        });
         bodyDetails.append(bodySummary, body);
         main.append(line, meta, category, bodyDetails);
-        row.append(check, main);
+        row.append(controls, main);
         return row;
       }));
     }
@@ -369,6 +463,7 @@
                 addButton.textContent = "一键加入草稿";
                 addButton.addEventListener("click", async () => {
                   commit.included = true;
+                  invalidateChecklistOutput({ previewChanged: true });
                   renderCommits();
                   renderChangedFiles();
                   try {
@@ -426,7 +521,9 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       });
-      state.commits = data.commits.map((commit) => ({ ...commit, included: true }));
+      invalidateChecklistOutput({ previewChanged: true });
+      state.commits = data.commits.map((commit) => ({ ...commit, checked: false, included: true }));
+      syncChecklistControls();
       state.changedFiles = await requestJson("/api/changed-files", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -452,8 +549,8 @@
       const payload = {
         title: $("#title").value.trim(),
         release_date: $("#release-date").value,
-        summary: $("#summary").value,
-        installation: $("#installation").value,
+        summary: state.manualDraftFields.summary ? $("#summary").value : "",
+        installation: state.manualDraftFields.installation ? $("#installation").value : "",
         body: $("#body").value,
         download_url: $("#download-url").value,
         docs_url: $("#docs-url").value,
@@ -474,10 +571,59 @@
       const draft = data.draft || {};
       if (!$("#title").value.trim()) $("#title").value = draft.title || "";
       if (!$("#release-date").value) $("#release-date").value = draft.date || "";
-      if (!$("#summary").value.trim()) $("#summary").value = draft.summary || "";
-      if (!$("#installation").value.trim()) $("#installation").value = draft.installation || "";
+      if (!state.manualDraftFields.summary) $("#summary").value = draft.summary || "";
+      if (!state.manualDraftFields.installation) $("#installation").value = draft.installation || "";
+      state.previewIsFresh = true;
       renderAudience();
+      syncChecklistControls();
       return state.markdowns[state.audience];
+    }
+
+    async function generateChecklistMarkdown() {
+      const data = await requestJson("/api/checklist/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from_tag: $("#from-tag").value.trim(),
+          to_tag: $("#to-tag").value.trim(),
+          title: $("#title").value.trim(),
+          release_date: $("#release-date").value,
+          summary: state.manualDraftFields.summary ? $("#summary").value : "",
+          installation: state.manualDraftFields.installation ? $("#installation").value : "",
+          download_url: $("#download-url").value,
+          docs_url: $("#docs-url").value,
+          acknowledgements: $("#acknowledgements").value,
+          items: state.commits.map((commit) => ({
+            ...commit,
+            checked: Boolean(commit.checked),
+            included: commit.included !== false
+          }))
+        })
+      });
+      if (data.pending_count) {
+        invalidateChecklistOutput();
+        throw new Error(`还有 ${data.pending_count} 项待核对，暂不能生成最终 Markdown。`);
+      }
+      state.checklistMarkdown = data.markdown || "";
+      $("#checklist-markdown").value = state.checklistMarkdown;
+      $("#checklist-result").hidden = !state.checklistMarkdown;
+      syncChecklistControls();
+      if (!state.checklistMarkdown) throw new Error("核对清单没有生成内容。");
+      return state.checklistMarkdown;
+    }
+
+    function downloadChecklistMarkdown() {
+      const markdown = state.checklistMarkdown;
+      if (!markdown || state.commits.some((commit) => !commit.checked)) return;
+      const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      const safeName = $("#title").value.trim().replace(/[\/\\:*?"<>|\s]+/g, "-") || "release-notes";
+      link.download = `${safeName}-核对版.md`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setStatus("核对版 Markdown 已下载", "success");
     }
 
     $("#load-tags").addEventListener("click", async () => {
@@ -491,6 +637,48 @@
       try { await loadCommits(); }
       catch (error) { setStatus(error.message, "error"); }
     });
+    $("#add-manual-item").addEventListener("click", () => {
+      const summary = $("#manual-summary").value.trim();
+      if (!summary) {
+        setStatus("请填写要补充的发布条目摘要。", "error");
+        return;
+      }
+      const category = "其他变更";
+      state.commits.push({
+        hash: `manual-${Date.now()}-${state.commits.length}`,
+        short_hash: "手工",
+        subject: summary,
+        body: "",
+        category,
+        checked: false,
+        included: true,
+        manual: true,
+        author: "手工补充",
+        date: ""
+      });
+      state.categories = [...new Set([...state.categories, category])];
+      $("#manual-summary").value = "";
+      invalidateChecklistOutput({ previewChanged: true });
+      renderFilters();
+      renderCommits();
+      setStatus("已添加待核对条目", "success");
+    });
+    $("#manual-summary").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") $("#add-manual-item").click();
+    });
+    $("#checklist-generate").addEventListener("click", async () => {
+      $("#checklist-generate").disabled = true;
+      setStatus("正在生成核对版 Markdown…");
+      try {
+        await generateChecklistMarkdown();
+        setStatus("核对版 Markdown 已生成，可先检查内容再下载。", "success");
+      } catch (error) {
+        setStatus(error.message, "error");
+      } finally {
+        syncChecklistControls();
+      }
+    });
+    $("#checklist-download").addEventListener("click", downloadChecklistMarkdown);
     $("#view-commits").addEventListener("click", () => {
       state.reviewView = "commits";
       renderReviewView();
@@ -537,7 +725,23 @@
     });
     $("#search").addEventListener("input", renderCommits);
     $("#category-filter").addEventListener("change", renderCommits);
+    $("#checklist-filter").addEventListener("change", renderCommits);
     $("#categories").addEventListener("input", () => { renderFilters(); renderCommits(); });
+    ["#from-tag", "#to-tag", "#title", "#release-date", "#summary", "#installation", "#download-url", "#docs-url", "#acknowledgements"].forEach((selector) => {
+      const invalidate = () => invalidateChecklistOutput({ previewChanged: true });
+      $(selector).addEventListener("input", invalidate);
+      $(selector).addEventListener("change", invalidate);
+    });
+    ["input", "change"].forEach((eventName) => {
+      $("#body").addEventListener(eventName, () => {
+        state.previewIsFresh = false;
+        syncChecklistControls();
+      });
+    });
+    ["summary", "installation"].forEach((field) => {
+      $(`#${field}`).addEventListener("input", () => { state.manualDraftFields[field] = true; });
+    });
+    $("#include-other").addEventListener("change", () => invalidateChecklistOutput({ previewChanged: true }));
 
     requestJson("/api/config").then(async (config) => {
       $("#repo").value = config.repo || ".";

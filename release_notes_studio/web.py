@@ -18,6 +18,7 @@ from .core import (
     render_markdown as render_changes_markdown,
 )
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
+from .release_checklist import initialize_items, pending_count, preview_items
 from .upgrade_guide import generate_upgrade_guide, list_versions, render_markdown
 
 
@@ -500,7 +501,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             path = urlsplit(self.path).path
-            if path not in {"/api/guide", "/api/commits", "/api/changed-files", "/api/preview"}:
+            if path not in {"/api/guide", "/api/commits", "/api/changed-files", "/api/preview", "/api/checklist/preview"}:
                 self._send_json(404, {"error": "未找到该页面。"})
                 return
             try:
@@ -605,6 +606,33 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         "draft": draft,
                         "markdown": markdowns[audience],
                         "markdowns": markdowns,
+                    })
+                    return
+                if path == "/api/checklist/preview":
+                    repository = self._repo_for()
+                    items = payload.get("items") or []
+                    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+                        raise ValueError("发布条目列表格式无效。")
+                    checked_items = initialize_items(items)
+                    included_items = preview_items(checked_items)
+                    from_tag = str(payload.get("from_tag", ""))
+                    to_tag = str(payload.get("to_tag", ""))
+                    draft = generate_release_draft(
+                        repository,
+                        from_tag,
+                        to_tag,
+                        title=str(payload.get("title") or "").strip() or None,
+                        release_date=str(payload.get("release_date") or "").strip() or None,
+                        summary=str(payload.get("summary") or "").strip() or None,
+                        installation=str(payload.get("installation") or "").strip() or None,
+                        download_url=str(payload.get("download_url") or "").strip() or None,
+                        docs_url=str(payload.get("docs_url") or "").strip() or None,
+                        acknowledgements=str(payload.get("acknowledgements") or "").strip() or None,
+                        selected_commits=included_items,
+                    )
+                    self._send_json(200, {
+                        "pending_count": pending_count(checked_items),
+                        "markdown": render_release_markdown(draft),
                     })
                     return
                 from_ref = str(payload.get("from_ref", ""))
