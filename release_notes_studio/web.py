@@ -10,9 +10,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .changelog import parse_changelog, read_changelog
+from .commit_picker import list_candidates, resolve_selected_commits
 from .core import (
-    classify_commits,
-    collect_commits,
     group_changed_files,
     render_audience_views,
     render_markdown as render_changes_markdown,
@@ -624,13 +623,28 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     return
                 if path == "/api/commits":
                     repository = self._repo_for()
-                    commits = collect_commits(repository, str(payload.get("from_tag", "")), str(payload.get("to_tag", "")))
-                    self._send_json(200, {"commits": classify_commits(commits, payload.get("rules") or [])})
+                    commits = list_candidates(
+                        repository,
+                        str(payload.get("from_tag", "")),
+                        str(payload.get("to_tag", "")),
+                        payload.get("rules") or [],
+                    )
+                    self._send_json(200, {"commits": commits, "candidate_count": len(commits)})
                     return
                 if path == "/api/changed-files":
                     repository = self._repo_for()
+                    from_tag = str(payload.get("from_tag", ""))
                     to_tag = str(payload.get("to_tag", ""))
-                    commits = collect_commits(repository, str(payload.get("from_tag", "")), to_tag)
+                    if "commits" in payload:
+                        submitted_commits = payload["commits"]
+                        if not isinstance(submitted_commits, list) or any(
+                            not isinstance(item, dict) for item in submitted_commits
+                        ):
+                            raise ValueError("提交列表格式无效。")
+                        candidates = list_candidates(repository, from_tag, to_tag)
+                        commits = resolve_selected_commits(candidates, submitted_commits)
+                    else:
+                        commits = list_candidates(repository, from_tag, to_tag)
                     entries = parse_changelog(read_changelog(repository / "CHANGELOG.md"))
                     entry = next(
                         (item for item in entries if _normalize_version(item["version"]) == _normalize_version(to_tag)),
@@ -684,6 +698,11 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     commits = payload.get("commits") or []
                     if not isinstance(commits, list) or any(not isinstance(item, dict) for item in commits):
                         raise ValueError("提交列表格式无效。")
+                    from_ref = str(payload.get("from_tag", ""))
+                    to_ref = str(payload.get("to_tag", ""))
+                    candidates = list_candidates(repository, from_ref, to_ref)
+                    commits = resolve_selected_commits(candidates, commits)
+                    included_commit_count = sum(1 for commit in commits if not commit.get("manual"))
                     change_markdown = render_changes_markdown(
                         str(payload.get("to_tag") or "发布说明"),
                         commits,
@@ -697,8 +716,8 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         body = f"{body}\n\n{notes}".strip()
                     draft = generate_release_draft(
                         repository,
-                        str(payload.get("from_tag", "")),
-                        str(payload.get("to_tag", "")),
+                        from_ref,
+                        to_ref,
                         title=str(payload.get("title") or "").strip() or None,
                         release_date=str(payload.get("release_date") or "").strip() or None,
                         summary=str(payload.get("summary") or "").strip() or None,
@@ -746,6 +765,8 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         "draft": draft,
                         "markdown": markdowns[audience],
                         "markdowns": markdowns,
+                        "included_commit_count": included_commit_count,
+                        "excluded_commit_count": len(candidates) - included_commit_count,
                     })
                     return
                 if path == "/api/checklist/preview":

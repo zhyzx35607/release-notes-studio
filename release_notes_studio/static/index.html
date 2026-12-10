@@ -54,6 +54,18 @@
     .commits-panel, .preview-panel { min-width: 0; overflow: hidden; }
     .panel-head { padding: 17px 18px; border-bottom: 1px solid #e6ebe7; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .panel-head h2 { white-space: nowrap; }
+    .selection-panel { margin-top: 18px; overflow: hidden; }
+    .selection-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding: 14px 18px; border-bottom: 1px solid #edf0ed; }
+    .selection-toolbar input { flex: 1 1 240px; max-width: 420px; margin: 0; padding: 8px 10px; font-size: 12px; }
+    .selection-count { margin-left: auto; color: var(--muted); font-size: 12px; }
+    .candidate-list { max-height: 520px; overflow: auto; }
+    .candidate { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; padding: 13px 18px; border-bottom: 1px solid #edf0ed; }
+    .candidate:last-child { border-bottom: 0; }
+    .candidate input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--green); }
+    .candidate-summary { font-size: 13px; font-weight: 700; line-height: 1.45; overflow-wrap: anywhere; }
+    .candidate-meta { margin-top: 5px; color: #78857e; font-size: 11px; }
+    .selection-confirm { padding: 13px 18px; border-top: 1px solid #e6ebe7; }
+    .selection-note { margin: 0; padding: 0 18px 13px; color: var(--muted); font-size: 12px; line-height: 1.5; }
     .filters { display: flex; gap: 8px; flex: 1; justify-content: flex-end; }
     .filters input { max-width: 220px; margin: 0; padding: 8px 10px; font-size: 12px; }
     .filters select { max-width: 145px; margin: 0; padding: 8px 10px; font-size: 12px; }
@@ -94,6 +106,7 @@
     .file-commit-body { margin: 6px 0 0; color: #536259; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
     .empty { padding: 44px 20px; text-align: center; color: #829087; font-size: 13px; }
     .preview-fields { padding: 15px 18px 12px; display: grid; grid-template-columns: 1fr; gap: 12px; }
+    .selection-summary { margin: 14px 18px 0; padding: 10px 12px; border: 1px solid #dce9df; border-radius: 7px; background: #f7faf7; color: #155c40; font-size: 12px; }
     .preview-fields textarea { min-height: 72px; }
     .preview-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 18px 14px; }
     .button:disabled { cursor: not-allowed; opacity: .5; }
@@ -181,7 +194,7 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="mark" aria-hidden="true">RN</div>
-      <div><h1>发布说明工作台</h1><p>从 Git 标签范围生成 Release 草稿，审阅后导出 Markdown</p></div>
+      <div><h1>发布说明工作台</h1><p>先筛选本次发布的提交，再生成并审阅 Release 草稿</p></div>
       <a href="/upgrade" style="margin-left:auto;color:#d7eadc;font-size:13px">打开升级指南</a>
     </div>
   </header>
@@ -195,7 +208,7 @@
       </div>
       <div class="actions">
         <button id="load-tags" class="button" type="button">读取仓库标签</button>
-        <button id="generate" class="button primary" type="button">生成草稿</button>
+        <button id="generate" class="button primary" type="button">读取候选提交</button>
         <label class="other-toggle"><input id="include-other" type="checkbox" checked>导出其他变更</label>
       </div>
       <details>
@@ -208,7 +221,22 @@
       </details>
     </section>
 
-    <section class="workspace" aria-label="提交审阅与 Markdown 预览">
+    <section id="commit-selection" class="panel selection-panel" aria-labelledby="selection-heading" hidden>
+      <div class="panel-head">
+        <h2 id="selection-heading">选择本次发布的提交</h2>
+        <span id="selection-count" class="selection-count" aria-live="polite"></span>
+      </div>
+      <div class="selection-toolbar">
+        <input id="candidate-search" type="search" placeholder="按摘要、作者、时间、哈希或文件筛选" aria-label="筛选候选提交">
+        <button id="select-all-candidates" class="button" type="button">全选</button>
+        <button id="invert-candidates" class="button" type="button">反选</button>
+      </div>
+      <p class="selection-note">默认全选当前版本范围内的提交。取消勾选临时提交、内部维护或下一版本内容后，再确认生成草稿。</p>
+      <div id="candidate-list" class="candidate-list"><div class="empty">读取版本范围后显示候选提交</div></div>
+      <div class="selection-confirm"><button id="confirm-selection" class="button primary" type="button" disabled>确认选择并生成草稿</button></div>
+    </section>
+
+    <section id="workspace" class="workspace" aria-label="提交审阅与 Markdown 预览" hidden>
       <section class="panel commits-panel" aria-labelledby="commits-heading">
         <div class="panel-head">
           <h2 id="commits-heading">版本内容</h2>
@@ -240,6 +268,7 @@
 
       <section class="panel preview-panel" aria-labelledby="preview-heading">
         <div class="panel-head"><h2 id="preview-heading">编辑与预览</h2></div>
+        <p id="selection-summary" class="selection-summary" role="status" hidden></p>
         <div class="preview-fields">
           <label>发布标题<input id="title" type="text" placeholder="例如 v1.3.0 发布说明"></label>
           <label>发布日期<input id="release-date" type="date"></label>
@@ -324,6 +353,9 @@
   <script>
     const $ = (selector) => document.querySelector(selector);
     const state = {
+      candidates: [],
+      selectedCandidateHashes: new Set(),
+      selectionCounts: null,
       commits: [],
       changedFiles: null,
       categories: [],
@@ -442,6 +474,74 @@
       filter.value = selectedCategories().includes(value) ? value : "";
     }
 
+    function visibleCandidates() {
+      const query = $("#candidate-search").value.trim().toLocaleLowerCase();
+      if (!query) return state.candidates;
+      return state.candidates.filter((commit) => {
+        const files = Array.isArray(commit.files) ? commit.files.join(" ") : "";
+        const searchable = [commit.subject, commit.author, commit.date, commit.hash, commit.short_hash, commit.body, files]
+          .filter(Boolean).join(" ").toLocaleLowerCase();
+        return searchable.includes(query);
+      });
+    }
+
+    function renderCandidates() {
+      const selectedCount = state.selectedCandidateHashes.size;
+      const candidateCount = state.candidates.length;
+      $("#selection-count").textContent = `已选择 ${selectedCount} / ${candidateCount} 条候选提交`;
+      $("#confirm-selection").disabled = false;
+      $("#confirm-selection").textContent = `确认选择并生成草稿（${selectedCount} 条）`;
+
+      const root = $("#candidate-list");
+      const candidates = visibleCandidates();
+      if (!candidates.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = state.candidates.length ? "没有符合筛选条件的候选提交" : "此版本范围没有提交";
+        root.replaceChildren(empty);
+        return;
+      }
+
+      root.replaceChildren(...candidates.map((commit) => {
+        const row = document.createElement("article");
+        row.className = "candidate";
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = state.selectedCandidateHashes.has(commit.hash);
+        checkbox.setAttribute("aria-label", `选择提交 ${commit.subject}`);
+        checkbox.addEventListener("change", () => {
+          if (checkbox.checked) state.selectedCandidateHashes.add(commit.hash);
+          else state.selectedCandidateHashes.delete(commit.hash);
+          renderCandidates();
+        });
+
+        const details = document.createElement("div");
+        const subject = document.createElement("div");
+        subject.className = "candidate-summary";
+        subject.textContent = commit.subject || "（无提交摘要）";
+        const meta = document.createElement("div");
+        meta.className = "candidate-meta";
+        const fileCount = Number.isFinite(commit.changed_file_count)
+          ? commit.changed_file_count
+          : (Array.isArray(commit.files) ? commit.files.length : 0);
+        meta.textContent = [commit.short_hash, commit.date, commit.author, `${fileCount} 个变更文件`].filter(Boolean).join(" · ");
+        details.append(subject, meta);
+        row.append(checkbox, details);
+        return row;
+      }));
+    }
+
+    function renderSelectionSummary() {
+      const summary = $("#selection-summary");
+      if (!state.selectionCounts) {
+        summary.hidden = true;
+        summary.textContent = "";
+        return;
+      }
+      summary.textContent = `本次版本采用 ${state.selectionCounts.included} 条提交，排除 ${state.selectionCounts.excluded} 条提交。`;
+      summary.hidden = false;
+    }
+
     function visibleCommits() {
       const search = $("#search").value.trim().toLocaleLowerCase();
       const category = $("#category-filter").value;
@@ -509,6 +609,14 @@
       const visible = visibleCommits();
       const included = state.commits.filter((commit) => commit.included !== false).length;
       const pending = state.commits.filter((commit) => !commit.checked).length;
+      if (state.selectionCounts) {
+        const selectedIncluded = state.commits.filter((commit) => commit.included !== false && !commit.manual).length;
+        state.selectionCounts = {
+          included: selectedIncluded,
+          excluded: Math.max(0, state.candidates.length - selectedIncluded)
+        };
+        renderSelectionSummary();
+      }
       $("#count").textContent = `共 ${state.commits.length} 条，当前显示 ${visible.length} 条，待核对 ${pending} 条（含隐藏项），已纳入 ${included} 条`;
       syncChecklistControls();
       if (!visible.length) {
@@ -720,23 +828,75 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       });
+      state.candidates = data.commits;
+      state.selectedCandidateHashes = new Set(state.candidates.map((commit) => commit.hash));
+      state.commits = [];
+      state.changedFiles = null;
+      state.selectionCounts = null;
       invalidateChecklistOutput({ previewChanged: true });
-      state.commits = data.commits.map((commit) => ({ ...commit, checked: false, included: true }));
-      syncChecklistControls();
+      state.categories = [...new Set(state.candidates.map((commit) => commit.category).filter(Boolean))];
+      if (!$("#categories").value.trim()) $("#categories").value = state.categories.join("\n");
+      $("#workspace").hidden = true;
+      $("#commit-selection").hidden = false;
+      renderCandidates();
+      setStatus(`已读取 ${state.candidates.length} 条候选提交，请筛选本次发布内容`, "success");
+    }
+
+    async function confirmCommitSelection() {
+      const selected = state.candidates
+        .filter((commit) => state.selectedCandidateHashes.has(commit.hash))
+        .map((commit) => ({ ...commit, checked: false, included: true, selected_for_release: true }));
+      state.commits = selected;
+      state.selectionCounts = {
+        included: selected.length,
+        excluded: state.candidates.length - selected.length
+      };
       state.changedFiles = await requestJson("/api/changed-files", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ from_tag: payload.from_tag, to_tag: payload.to_tag })
+        body: JSON.stringify({
+          from_tag: $("#from-tag").value.trim(),
+          to_tag: $("#to-tag").value.trim(),
+          commits: selected
+        })
       });
-      state.categories = [...new Set(state.commits.map((commit) => commit.category).filter(Boolean))];
-      if (!$("#categories").value.trim()) $("#categories").value = state.categories.join("\n");
+      state.categories = [...new Set(selected.map((commit) => commit.category).filter(Boolean))];
       renderFilters();
       renderCommits();
       renderChangedFiles();
       renderReviewView();
+      $("#commit-selection").hidden = true;
+      $("#workspace").hidden = false;
+      renderSelectionSummary();
       await updatePreview();
-      setStatus(`已加载 ${state.commits.length} 条提交`, "success");
+      setStatus(`已采用 ${selected.length} 条提交，排除 ${state.selectionCounts.excluded} 条，草稿已生成`, "success");
     }
+
+    $("#candidate-search").addEventListener("input", renderCandidates);
+    $("#select-all-candidates").addEventListener("click", () => {
+      state.selectedCandidateHashes = new Set(state.candidates.map((commit) => commit.hash));
+      renderCandidates();
+    });
+    $("#invert-candidates").addEventListener("click", () => {
+      state.selectedCandidateHashes = new Set(
+        state.candidates
+          .filter((commit) => !state.selectedCandidateHashes.has(commit.hash))
+          .map((commit) => commit.hash)
+      );
+      renderCandidates();
+    });
+    $("#confirm-selection").addEventListener("click", async () => {
+      const button = $("#confirm-selection");
+      button.disabled = true;
+      button.textContent = "正在生成草稿…";
+      setStatus("正在按所选提交生成版本说明…");
+      try {
+        await confirmCommitSelection();
+      } catch (error) {
+        setStatus(error.message, "error");
+        renderCandidates();
+      }
+    });
 
     function renderAudience() {
       $("#markdown").value = state.markdowns[state.audience];
@@ -1068,13 +1228,22 @@
         repo: $("#repo").value.trim(),
         include_other: $("#include-other").checked,
         audience: state.audience,
-        commits: state.commits.filter((commit) => commit.checked && commit.included !== false)
+        commits: state.commits.filter((commit) => commit.included !== false)
       };
       const data = await requestJson("/api/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       });
+      state.selectionCounts = {
+        included: Number.isFinite(data.included_commit_count)
+          ? data.included_commit_count
+          : state.commits.filter((commit) => commit.included !== false && !commit.manual).length,
+        excluded: Number.isFinite(data.excluded_commit_count)
+          ? data.excluded_commit_count
+          : state.candidates.length - state.commits.filter((commit) => commit.included !== false && !commit.manual).length
+      };
+      renderSelectionSummary();
       state.markdowns = data.markdowns || { user: data.markdown, developer: data.markdown };
       state.previewDirty = false;
       const draft = data.draft || {};

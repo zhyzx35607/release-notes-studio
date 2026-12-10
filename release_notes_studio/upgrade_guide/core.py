@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
-import subprocess
 from collections import Counter
+from collections.abc import Mapping, Sequence
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -185,15 +186,33 @@ def generate_upgrade_guide(
     from_ref: str,
     to_ref: str,
     project_name: str | None = None,
+    selected_commits: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """读取两个有效 Git 版本间的提交和文件差异，整理三段式中文升级指南。"""
+    """读取 Git 版本范围或指定提交集，整理三段式中文升级指南。"""
     from_commit = _resolve(repo_path, from_ref)
     to_commit = _resolve(repo_path, to_ref)
     if from_commit == to_commit:
         raise ValueError("起始版本和目标版本指向同一个提交，无法生成升级指南")
 
-    commits = _read_commits(repo_path, f"{from_commit}..{to_commit}")
-    changes = _read_changes(repo_path, from_commit, to_commit)
+    if selected_commits is None:
+        commits = _read_commits(repo_path, f"{from_commit}..{to_commit}")
+        changes = _read_changes(repo_path, from_commit, to_commit)
+    else:
+        commits = [
+            {
+                "hash": str(commit.get("hash", "")),
+                "subject": str(commit.get("subject", "")).strip(),
+                "body": str(commit.get("body", "")).strip(),
+            }
+            for commit in selected_commits
+        ]
+        selected_paths: set[str] = set()
+        for commit in selected_commits:
+            files = commit.get("files", ())
+            if not isinstance(files, Sequence) or isinstance(files, (str, bytes)):
+                continue
+            selected_paths.update(str(file_path) for file_path in files if isinstance(file_path, str) and file_path)
+        changes = [("M", path) for path in sorted(selected_paths)]
     features: list[str] = []
     updates: list[str] = []
     for commit in commits:

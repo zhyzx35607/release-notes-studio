@@ -63,11 +63,17 @@ def generate_release_draft(
 
     project = project_name.strip() if project_name and project_name.strip() else path.name
     version = _display_ref(to_ref)
-    guide = generate_upgrade_guide(path, from_commit, to_commit, project_name=project)
     commits = (
         list(selected_commits)
         if selected_commits is not None
         else classify_commits(collect_commits(path, from_commit, to_commit))
+    )
+    guide = generate_upgrade_guide(
+        path,
+        from_commit,
+        to_commit,
+        project_name=project,
+        selected_commits=commits if selected_commits is not None else None,
     )
 
     generated_notes = render_change_markdown(f"{project} {version}", commits)

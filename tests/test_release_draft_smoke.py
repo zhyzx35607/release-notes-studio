@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 from release_notes_studio.release_draft import generate_release_draft
+from release_notes_studio.commit_picker import list_candidates, select_commits
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +38,10 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
             git("commit", "-qam", "feat: 新增批量导出")
             (repo / "app.py").write_text("支持批量导出\n修复文件名\n", encoding="utf-8")
             git("commit", "-qam", "修复导出文件名")
+            (repo / "migrations").mkdir()
+            (repo / "migrations" / "2026.sql").write_text("ALTER TABLE items ADD COLUMN status TEXT;\n", encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-qm", "feat!: 更新数据库结构", "-m", "BREAKING CHANGE: 需要执行数据库迁移。")
             git("tag", "v2.0")
 
             output_path = temp_path / "Release.md"
@@ -77,11 +82,14 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
             for expected in (
                 "# 示例项目 v2.0 发布说明",
                 "**发布日期：** 2026-12-10",
-                "本次版本包含 2 项变更",
+                "本次版本包含 3 项变更",
                 "## 安装与升级提示",
                 "## 变更内容",
                 "新增批量导出",
                 "修复导出文件名",
+                "更新数据库结构",
+                "migrations/2026.sql",
+                "不兼容变更",
                 "## 下载与文档",
                 "https://example.invalid/download/v2.0",
                 "https://example.invalid/docs/v2.0",
@@ -89,14 +97,20 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
             ):
                 self.assertIn(expected, markdown)
 
+            candidates = list_candidates(repo, "v1.0", "v2.0")
+            selected_commits = select_commits(candidates, [candidates[0]["hash"]])
             selected = generate_release_draft(
                 repo,
                 "v1.0",
                 "v2.0",
-                selected_commits=[{"subject": "feat: 新增批量导出"}],
+                selected_commits=selected_commits,
             )
             self.assertIn("本次版本包含 1 项变更", selected["summary"])
             self.assertNotIn("修复导出文件名", selected["summary"])
+            self.assertNotIn("更新数据库结构", selected["body"])
+            self.assertNotIn("2026.sql", selected["installation"])
+            self.assertNotIn("不兼容变更", selected["installation"])
+            self.assertFalse(any("更新数据库结构" in note for values in selected["sections"].values() for note in values))
 
 
 if __name__ == "__main__":
