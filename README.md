@@ -1,4 +1,4 @@
-# Release Notes Studio
+# Release Notes Studio（版本说明工作台）
 
 Release Notes Studio 是一款本地运行的 Git 版本说明工具。选择起始版本和目标版本后，它会读取两者之间的提交与文件变更，整理中文升级指南和 Release 草稿，供维护者审阅、核对并发布。
 
@@ -42,6 +42,12 @@ release-notes-studio web --repo .
 
 生成后，审阅区会显示本次采用和排除的提交数量，便于发布前复核范围。之后仍可编辑两种版本的 Markdown、逐项核对变更，并导出正文或继续创建 GitHub Release 草稿。
 
+### 生成贡献者致谢
+
+选择起止版本后，工作台会根据两个版本之间的真实 Git 提交整理作者、提交数量和涉及文件。维护者可在版本编辑页勾选需要致谢的贡献者，并编辑 Release 中显示的名称；未勾选的作者不会出现在致谢区。工作台会把已选作者整理成简洁的 Markdown「致谢」区，可在用户版或开发者版中预览、编辑和导出，也会随所选版本出现在 GitHub Release 发布前预览中。
+
+致谢名单来自 Git 提交作者信息，反映的是提交范围，不会根据提交内容推测贡献者。需要感谢未出现在本次提交范围内的测试者或反馈者时，可继续在致谢编辑区手动补充。
+
 ### 生成升级指南
 
 比较两个 Git 标签并在终端查看指南：
@@ -68,10 +74,11 @@ release-notes-studio release --repo . v1.0.0 v1.1.0 \
   --date 2026-12-10 \
   --download-url https://example.com/releases/v1.1.0 \
   --docs-url https://example.com/docs \
+  --contributor-credits \
   --acknowledgements "感谢所有参与测试和反馈的用户。"
 ```
 
-命令默认把最终 Markdown 输出到终端，方便复制。使用 `-o` 保存为文件：
+`--contributor-credits` 会按这两个 Git 版本之间的真实提交作者生成致谢；可与 `--acknowledgements`（别名 `--thanks`）同时使用，以补充其他致谢文案。命令默认把最终 Markdown 输出到终端，方便复制。使用 `-o` 保存为文件：
 
 ```bash
 release-notes-studio release --repo . v1.0.0 v1.1.0 -o Release-v1.1.0.md

@@ -21,6 +21,11 @@ from .release_checklist import initialize_items, pending_count, preview_items
 from .github_release_publish import create_release, local_tags, repository_from_remote
 from .upgrade_guide import generate_upgrade_guide, list_versions, render_markdown
 from .illustrated_bundle import build_bundle, load_draft, read_asset, remove_asset, save_asset, save_draft
+from .contributor_credits.core import (
+    list_contributors,
+    render_markdown as render_contributor_credits,
+    resolve_selected_contributors,
+)
 
 
 _PAGE = r"""<!doctype html>
@@ -533,7 +538,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
         def do_POST(self) -> None:
             path = urlsplit(self.path).path
             if path not in {
-                "/api/guide", "/api/commits", "/api/changed-files", "/api/preview",
+                "/api/guide", "/api/commits", "/api/contributors", "/api/changed-files", "/api/preview",
                 "/api/checklist/preview", "/api/checklist/export", "/api/releases",
                 "/api/illustrated/draft", "/api/illustrated/assets", "/api/illustrated/export",
             }:
@@ -630,6 +635,23 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         payload.get("rules") or [],
                     )
                     self._send_json(200, {"commits": commits, "candidate_count": len(commits)})
+                    return
+                if path == "/api/contributors":
+                    repository = self._repo_for()
+                    contributors = list_contributors(
+                        repository,
+                        str(payload.get("from_tag", "")),
+                        str(payload.get("to_tag", "")),
+                    )
+                    selected = payload.get("contributors")
+                    if selected is not None:
+                        if not isinstance(selected, list) or any(not isinstance(item, dict) for item in selected):
+                            raise ValueError("贡献者列表格式无效。")
+                        contributors = resolve_selected_contributors(contributors, selected)
+                    self._send_json(200, {
+                        "contributors": contributors,
+                        "acknowledgements": render_contributor_credits(contributors) if selected is not None else "",
+                    })
                     return
                 if path == "/api/changed-files":
                     repository = self._repo_for()
