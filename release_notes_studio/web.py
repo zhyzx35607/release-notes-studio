@@ -656,6 +656,9 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
                         raise ValueError("发布条目列表格式无效。")
                     final_items = preview_items(items)
+                    markdown = payload.get("markdown")
+                    if markdown is not None and not isinstance(markdown, str):
+                        raise ValueError("版本说明必须是 Markdown 文本。")
                     commits = [
                         {**item, "subject": str(item.get("summary") or item.get("subject") or "").strip()}
                         for item in final_items
@@ -674,7 +677,8 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         selected_commits=commits,
                     )
                     self._send_json(200, {
-                        "markdown": render_release_markdown(draft),
+                        "markdown": markdown if markdown is not None else render_release_markdown(draft),
+                        "audience": str(payload.get("audience") or "user"),
                         "pending_count": pending_count(items),
                         "included_count": len(final_items),
                     })
@@ -771,9 +775,13 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         acknowledgements=str(payload.get("acknowledgements") or "").strip() or None,
                         selected_commits=included_items,
                     )
+                    markdown = payload.get("markdown")
+                    if markdown is not None and not isinstance(markdown, str):
+                        raise ValueError("版本说明必须是 Markdown 文本。")
                     self._send_json(200, {
                         "pending_count": pending_count(checked_items),
-                        "markdown": render_release_markdown(draft),
+                        "markdown": markdown if markdown is not None else render_release_markdown(draft),
+                        "audience": str(payload.get("audience") or "user"),
                     })
                     return
                 from_ref = str(payload.get("from_ref", ""))

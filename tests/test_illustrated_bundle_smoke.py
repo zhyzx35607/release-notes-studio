@@ -116,7 +116,12 @@ class IllustratedBundleSmokeTest(unittest.TestCase):
                 )
                 with urllib.request.urlopen(f"{base_url}/api/illustrated/draft", timeout=5) as response:
                     refreshed = json.loads(response.read())
-                self.assertEqual(refreshed, draft)
+                self.assertEqual(refreshed["title"], draft["title"])
+                self.assertEqual(refreshed["audience"], "user")
+                self.assertEqual(refreshed["markdowns"], {
+                    "user": draft["markdown"],
+                    "developer": "",
+                })
                 self.assertIn("![修改后的截图说明]", refreshed["markdown"])
                 self.assertIn("![第二张截图说明]", refreshed["markdown"])
                 self.assertNotIn("待修改的截图说明", refreshed["markdown"])

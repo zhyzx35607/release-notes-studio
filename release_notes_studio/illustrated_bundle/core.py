@@ -88,22 +88,53 @@ def remove_asset(repo_path: Path, asset_id: str) -> None:
     _asset_path(repo_path, asset_id).unlink()
 
 
+def _normalize_draft(draft: dict) -> dict:
+    """保留旧版单正文字段，同时规范化两种受众正文。"""
+    normalized = dict(draft)
+    audience = "developer" if normalized.get("audience") == "developer" else "user"
+    markdown = normalized.get("markdown", "")
+    if not isinstance(markdown, str):
+        raise ValueError("版本说明必须是 Markdown 文本。")
+
+    source_markdowns = normalized.get("markdowns")
+    if source_markdowns is None:
+        markdowns = {"user": "", "developer": ""}
+        markdowns[audience] = markdown
+    else:
+        if not isinstance(source_markdowns, dict):
+            raise ValueError("双受众版本说明格式无效。")
+        markdowns = {}
+        for name in ("user", "developer"):
+            value = source_markdowns.get(name, "")
+            if not isinstance(value, str):
+                raise ValueError("版本说明必须是 Markdown 文本。")
+            markdowns[name] = value
+        if audience not in source_markdowns:
+            markdowns[audience] = markdown
+
+    normalized["audience"] = audience
+    normalized["markdowns"] = markdowns
+    normalized["markdown"] = markdowns[audience]
+    return normalized
+
+
 def load_draft(repo_path: Path) -> dict:
     path = _storage_dir(repo_path) / "draft.json"
     if not path.exists():
         return {}
     payload = json.loads(path.read_text(encoding="utf-8"))
-    return payload if isinstance(payload, dict) else {}
+    return _normalize_draft(payload) if isinstance(payload, dict) else {}
 
 
 def save_draft(repo_path: Path, draft: dict) -> None:
     if not isinstance(draft, dict):
         raise ValueError("图文草稿格式无效。")
+    normalized = _normalize_draft(draft)
     storage_dir = _storage_dir(repo_path)
     storage_dir.mkdir(parents=True, exist_ok=True)
     target = storage_dir / "draft.json"
     temporary = storage_dir / f"draft-{uuid.uuid4().hex}.tmp"
-    temporary.write_text(json.dumps(draft, ensure_ascii=False), encoding="utf-8")
+    temporary.write_text(json.dumps(normalized, ensure_ascii=False), encoding="utf-8")
     temporary.replace(target)
 
 
