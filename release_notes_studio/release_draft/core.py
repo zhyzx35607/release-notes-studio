@@ -1,0 +1,138 @@
+"""从现有 Git 版本说明整理可直接发布的 Release 草稿。"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from datetime import date
+from pathlib import Path
+from typing import Any, Sequence
+
+from ..core import classify_commits, collect_commits, render_markdown as render_change_markdown
+from ..upgrade_guide import generate_upgrade_guide
+
+
+def _resolve_commit(repo_path: Path, ref: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(repo_path), "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if result.returncode:
+        raise ValueError(f"无法在仓库中解析版本“{ref}”：{result.stderr.strip() or 'Git 命令执行失败'}")
+    return result.stdout.strip()
+
+
+def _display_ref(ref: str) -> str:
+    return ref.removeprefix("refs/tags/").removeprefix("refs/heads/")
+
+
+def _display_subject(subject: str) -> str:
+    match = re.match(
+        r"^(?:feat|feature|fix|bugfix|hotfix|perf|refactor|docs|chore|test|build|ci|style)(?:\([^)]*\))?!?:\s*",
+        subject,
+        re.IGNORECASE,
+    )
+    return subject[match.end() :].strip() if match else subject.strip()
+
+
+def generate_release_draft(
+    repo_path: str | Path,
+    from_ref: str,
+    to_ref: str,
+    project_name: str | None = None,
+    release_date: str | None = None,
+    title: str | None = None,
+    summary: str | None = None,
+    body: str | None = None,
+    installation: str | None = None,
+    download_url: str | None = None,
+    docs_url: str | None = None,
+    acknowledgements: str | None = None,
+    selected_commits: Sequence[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """基于两个真实 Git 版本生成包含正文与升级提示的发布草稿。"""
+    path = Path(repo_path).expanduser().resolve()
+    from_commit = _resolve_commit(path, from_ref)
+    to_commit = _resolve_commit(path, to_ref)
+    if from_commit == to_commit:
+        raise ValueError("起始版本和目标版本指向同一个提交，无法生成 Release 草稿")
+
+    project = project_name.strip() if project_name and project_name.strip() else path.name
+    version = _display_ref(to_ref)
+    guide = generate_upgrade_guide(path, from_commit, to_commit, project_name=project)
+    commits = (
+        list(selected_commits)
+        if selected_commits is not None
+        else classify_commits(collect_commits(path, from_commit, to_commit))
+    )
+
+    generated_notes = render_change_markdown(f"{project} {version}", commits)
+    generated_notes = generated_notes.split("\n", 2)[2] if "\n" in generated_notes else ""
+    final_summary = (summary or "").strip()
+    if not final_summary:
+        notable = [_display_subject(str(item.get("subject", ""))) for item in commits]
+        notable = [item for item in notable if item]
+        if notable:
+            lead = "、".join(notable[:2])
+            final_summary = f"本次版本包含 {len(commits)} 项变更，重点包括：{lead}。"
+        elif selected_commits is not None:
+            final_summary = "本次发布草稿未纳入变更提交。"
+        else:
+            final_summary = f"{project} 从 {_display_ref(from_ref)} 更新至 {version}。"
+
+    final_title = (title or "").strip() or f"{project} {version} 发布说明"
+    sections = guide["sections"]
+    generated_installation = "\n".join(f"- {item}" for item in sections["升级注意事项"])
+    return {
+        "project": project,
+        "from_ref": _display_ref(from_ref),
+        "to_ref": version,
+        "version": version,
+        "title": final_title,
+        "date": (release_date or "").strip() or date.today().isoformat(),
+        "summary": final_summary,
+        "sections": sections,
+        "installation": (installation or "").strip() or generated_installation,
+        "body": body.strip() if body and body.strip() else generated_notes.rstrip(),
+        "download_url": (download_url or "").strip(),
+        "docs_url": (docs_url or "").strip(),
+        "acknowledgements": (acknowledgements or "").strip(),
+    }
+
+
+def render_markdown(draft: dict[str, Any]) -> str:
+    """渲染完整 Release Markdown，未填写的链接保留醒目的编辑占位。"""
+    lines = [
+        f"# {draft['title']}",
+        "",
+        f"**发布日期：** {draft['date']}",
+        "",
+        str(draft["summary"]).strip(),
+        "",
+        "## 安装与升级提示",
+        "",
+    ]
+    installation = str(draft.get("installation", "")).strip()
+    if installation:
+        lines.extend(installation.splitlines())
+    else:
+        lines.append("- 发布前请在预发布环境完成关键流程验证。")
+
+    lines.extend(("", "## 变更内容", ""))
+    body = str(draft.get("body", "")).strip()
+    lines.append(body or "（此版本范围内没有已选变更。）")
+
+    download = str(draft.get("download_url", "")).strip()
+    docs = str(draft.get("docs_url", "")).strip()
+    lines.extend(("", "## 下载与文档", ""))
+    lines.append(f"- 下载地址：{f'[下载版本]({download})' if download else '待填写'}")
+    lines.append(f"- 文档地址：{f'[查看文档]({docs})' if docs else '待填写'}")
+
+    acknowledgements = str(draft.get("acknowledgements", "")).strip()
+    if acknowledgements:
+        lines.extend(("", "## 致谢", "", acknowledgements))
+    return "\n".join(lines).rstrip() + "\n"

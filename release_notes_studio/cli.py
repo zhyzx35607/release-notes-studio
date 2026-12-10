@@ -7,13 +7,14 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
+from .release_draft import generate_release_draft, render_markdown as render_release_markdown
 from .upgrade_guide import generate_upgrade_guide, render_markdown
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="release-notes-studio",
-        description="比较两个 Git 版本，生成可直接审阅和分享的中文升级指南。",
+        description="比较 Git 版本，生成中文升级指南和可直接发布的 Release 草稿。",
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -26,6 +27,29 @@ def build_parser() -> argparse.ArgumentParser:
     upgrade.add_argument("-o", "--output", type=Path, help="将 Markdown 指南写入文件（默认输出到终端）")
     upgrade.add_argument("--project", help="在指南标题中使用的项目名称")
     upgrade.set_defaults(handler=_run_upgrade)
+
+    release = commands.add_parser(
+        "release",
+        help="生成包含安装、变更和下载信息的完整 Release 草稿",
+        description="从版本变更或已整理的 Markdown 正文生成可直接发布的 Release 草稿。",
+    )
+    release.add_argument("from_ref", metavar="起始版本", help="较早的 Git 标签、分支或提交")
+    release.add_argument("to_ref", metavar="目标版本", help="要发布的 Git 标签、分支或提交")
+    release.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
+    release.add_argument("--project", help="发布项目名称（默认使用仓库目录名）")
+    release.add_argument("--title", help="自定义发布标题（默认使用项目名和目标版本）")
+    release.add_argument("--date", help="发布日期，格式 YYYY-MM-DD（默认今天）")
+    release.add_argument("--summary", help="自定义发布摘要（默认根据版本变更生成）")
+    release.add_argument(
+        "--body-file", "--notes-file", dest="body_file", type=Path,
+        help="使用已整理的 Markdown 文件作为变更正文",
+    )
+    release.add_argument("--installation", help="自定义安装或升级提示（默认根据 Git 差异生成）")
+    release.add_argument("--download-url", help="版本下载地址（未填写时保留占位）")
+    release.add_argument("--docs-url", help="文档地址（未填写时保留占位）")
+    release.add_argument("--acknowledgements", "--thanks", dest="acknowledgements", help="致谢信息")
+    release.add_argument("-o", "--output", type=Path, help="将最终 Markdown 写入文件（默认输出到终端供复制）")
+    release.set_defaults(handler=_run_release)
 
     web = commands.add_parser("web", help="启动本地网页预览和导出界面")
     web.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
@@ -56,6 +80,35 @@ def _run_web(args: argparse.Namespace) -> int:
         from .web import serve
 
         serve(args.repo, host=args.host, port=args.port)
+        return 0
+    except (OSError, ValueError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_release(args: argparse.Namespace) -> int:
+    try:
+        body = args.body_file.read_text(encoding="utf-8") if args.body_file else None
+        draft = generate_release_draft(
+            args.repo,
+            args.from_ref,
+            args.to_ref,
+            project_name=args.project,
+            title=args.title,
+            release_date=args.date,
+            summary=args.summary,
+            body=body,
+            installation=args.installation,
+            download_url=args.download_url,
+            docs_url=args.docs_url,
+            acknowledgements=args.acknowledgements,
+        )
+        markdown = render_release_markdown(draft).rstrip() + "\n"
+        if args.output:
+            args.output.write_text(markdown, encoding="utf-8")
+            print(f"Release 草稿已导出：{args.output}")
+        else:
+            sys.stdout.write(markdown)
         return 0
     except (OSError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)

@@ -101,7 +101,8 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="mark" aria-hidden="true">RN</div>
-      <div><h1>发布说明工作台</h1><p>从 Git 标签范围生成草稿，审阅后导出 Markdown</p></div>
+      <div><h1>发布说明工作台</h1><p>从 Git 标签范围生成 Release 草稿，审阅后导出 Markdown</p></div>
+      <a href="/upgrade" style="margin-left:auto;color:#d7eadc;font-size:13px">打开升级指南</a>
     </div>
   </header>
   <main>
@@ -144,10 +145,17 @@
         <div class="panel-head"><h2 id="preview-heading">编辑与预览</h2></div>
         <div class="preview-fields">
           <label>发布标题<input id="title" type="text" placeholder="例如 v1.3.0 发布说明"></label>
-          <label>补充说明<textarea id="notes" placeholder="可填写升级提示、已知问题或致谢"></textarea></label>
+          <label>发布日期<input id="release-date" type="date"></label>
+          <label>发布摘要<textarea id="summary" placeholder="留空时根据本次版本变更自动生成"></textarea></label>
+          <label>安装与升级提示<textarea id="installation" placeholder="留空时根据版本变更自动整理"></textarea></label>
+          <label>变更正文（Markdown）<textarea id="body" placeholder="留空时自动整理左侧已纳入的提交；也可粘贴或编辑已有变更说明"></textarea></label>
+          <label>下载地址<input id="download-url" type="url" placeholder="https://…（可留空，导出时会保留待填写占位）"></label>
+          <label>文档地址<input id="docs-url" type="url" placeholder="https://…（可留空，导出时会保留待填写占位）"></label>
+          <label>致谢<textarea id="acknowledgements" placeholder="可填写贡献者或协作团队"></textarea></label>
         </div>
         <div class="preview-actions">
           <button id="preview-button" class="button" type="button">更新预览</button>
+          <button id="copy" class="button" type="button">复制 Markdown</button>
           <button id="export" class="button export" type="button">下载 Markdown</button>
         </div>
         <div class="preview" aria-live="polite"><pre id="markdown">生成草稿后，这里会显示可导出的 Markdown。</pre></div>
@@ -284,7 +292,6 @@
       state.commits = data.commits.map((commit) => ({ ...commit, included: true }));
       state.categories = [...new Set(state.commits.map((commit) => commit.category).filter(Boolean))];
       if (!$("#categories").value.trim()) $("#categories").value = state.categories.join("\n");
-      if (!$("#title").value.trim()) $("#title").value = `${payload.to_tag} 发布说明`;
       renderFilters();
       renderCommits();
       await updatePreview();
@@ -293,10 +300,17 @@
 
     async function updatePreview() {
       const payload = {
-        title: $("#title").value.trim() || "发布说明",
-        notes: $("#notes").value,
+        title: $("#title").value.trim(),
+        release_date: $("#release-date").value,
+        summary: $("#summary").value,
+        installation: $("#installation").value,
+        body: $("#body").value,
+        download_url: $("#download-url").value,
+        docs_url: $("#docs-url").value,
+        acknowledgements: $("#acknowledgements").value,
         from_tag: $("#from-tag").value.trim(),
         to_tag: $("#to-tag").value.trim(),
+        repo: $("#repo").value.trim(),
         include_other: $("#include-other").checked,
         commits: state.commits.filter((commit) => commit.included !== false)
       };
@@ -306,6 +320,11 @@
         body: JSON.stringify(payload)
       });
       state.markdown = data.markdown;
+      const draft = data.draft || {};
+      if (!$("#title").value.trim()) $("#title").value = draft.title || "";
+      if (!$("#release-date").value) $("#release-date").value = draft.date || "";
+      if (!$("#summary").value.trim()) $("#summary").value = draft.summary || "";
+      if (!$("#installation").value.trim()) $("#installation").value = draft.installation || "";
       $("#markdown").textContent = state.markdown;
       return state.markdown;
     }
@@ -335,9 +354,18 @@
         const safeName = $("#title").value.trim().replace(/[\/\\:*?"<>|\s]+/g, "-") || "release-notes";
         link.download = `${safeName}.md`;
         link.click();
-        URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
         setStatus("Markdown 已导出", "success");
       } catch (error) { setStatus(error.message, "error"); }
+    });
+    $("#copy").addEventListener("click", async () => {
+      try {
+        const markdown = await updatePreview();
+        await navigator.clipboard.writeText(markdown);
+        setStatus("Markdown 已复制到剪贴板", "success");
+      } catch (error) {
+        setStatus(error.message || "复制失败，请从预览中手动复制", "error");
+      }
     });
     $("#search").addEventListener("input", renderCommits);
     $("#category-filter").addEventListener("change", renderCommits);

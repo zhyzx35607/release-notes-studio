@@ -1,59 +1,88 @@
-# Release Notes Studio：Git 版本升级指南
+# Release Notes Studio：Git 版本说明与发布草稿
 
-Release Notes Studio 是一款本地优先的 Git 发布说明工具。选择较早版本和较新版本后，它会读取两者之间的提交与文件变更，生成面向软件使用者的中文升级指南，并按「新增功能」「变化内容」「升级注意事项」分组，方便发布者审阅、复制或导出 Markdown。
+Release Notes Studio 是一款本地运行的 Git 发布说明工具。选择起始版本和目标版本后，它会读取两者之间的提交与文件变更，整理中文升级指南；也可以把变更内容组装成可直接审阅和发布的 Release 草稿。
 
-## 功能亮点
+## 功能
 
-- 比较 Git 标签、分支或提交，整理两个版本之间的变化。
-- 生成中文升级指南，而非只输出提交记录列表。
-- 通过命令行打印或导出 Markdown，也可在本地网页中预览、复制和导出。
+- 比较 Git 标签、分支或提交，按时间顺序查看版本间的变更。
+- 生成分为「新增功能」「变化内容」「升级注意事项」的中文升级指南。
+- 根据版本变更生成 Release 标题、发布日期、摘要、变更正文和升级提示。
+- 填写下载地址、文档地址和致谢信息，预览、复制或导出完整 Markdown。
+- 在本地网页中选择版本、审阅内容；也可通过命令行输出到终端或保存为文件。
 - 直接读取本地 Git 仓库，无需上传代码或配置外部服务。
 
-## 环境要求
+## 环境与安装
 
-- Python 3.10 或更高版本
-- Git
-
-本项目运行时仅使用 Python 标准库。克隆项目后安装命令行入口：
+需要 Python 3.10 或更高版本以及 Git。项目运行时仅依赖 Python 标准库。在项目目录执行：
 
 ```bash
 python3 -m pip install -e .
 ```
 
-之后可在目标 Git 仓库目录中运行以下命令；也可以通过 `--repo` 指定仓库路径。
+安装后可在目标 Git 仓库目录中使用命令；也可以通过 `--repo` 指定仓库路径。
 
 ## 快速开始
 
-在本地 Git 仓库中比较两个标签并生成指南：
+### 生成升级指南
+
+比较两个 Git 标签并在终端查看指南：
 
 ```bash
-python3 -m release_notes_studio upgrade --repo . v1.0.0 v1.1.0
+release-notes-studio upgrade --repo . v1.0.0 v1.1.0
 ```
 
-命令会将中文 Markdown 输出到终端。也可以将结果保存到文件：
+也可以导出为 Markdown 文件：
 
 ```bash
-python3 -m release_notes_studio upgrade --repo . v1.0.0 v1.1.0 -o 升级指南.md
+release-notes-studio upgrade --repo . v1.0.0 v1.1.0 -o 升级指南.md
 ```
 
-起始版本应早于目标版本；版本参数可以是仓库可解析的 Git 修订，例如标签名或提交哈希。
+起始版本应早于目标版本。版本参数可以是仓库可解析的 Git 标签、分支或提交。
 
-## 网页预览
+### 生成 Release 草稿
 
-在目标仓库中启动本地网页：
+使用版本间的提交自动生成完整草稿，并填写发布所需链接和致谢：
 
 ```bash
-python3 -m release_notes_studio web --repo .
+release-notes-studio release --repo . v1.0.0 v1.1.0 \
+  --project "示例项目" \
+  --date 2026-12-10 \
+  --download-url https://example.com/releases/v1.1.0 \
+  --docs-url https://example.com/docs \
+  --acknowledgements "感谢所有参与测试和反馈的用户。"
 ```
 
-打开终端显示的本地地址，在页面中选择起始和目标版本并生成指南。页面按三个主题展示结果，可复制指南内容，或下载为 Markdown 文件。
+命令默认把最终 Markdown 输出到终端，方便复制。使用 `-o` 保存为文件：
+
+```bash
+release-notes-studio release --repo . v1.0.0 v1.1.0 -o Release-v1.1.0.md
+```
+
+草稿默认根据版本变更生成标题、摘要、正文和升级提示；未填写下载或文档地址时会保留「待填写」占位。可用 `--title`、`--summary` 和 `--installation` 自定义发布标题、摘要及升级提示，也可用 `--body-file 已整理的变更.md` 将已有 Markdown 作为变更正文。省略 `--date` 时使用当天日期。
+
+### 网页审阅与导出
+
+在目标 Git 仓库启动本地网页：
+
+```bash
+release-notes-studio web --repo .
+```
+
+打开终端显示的本地地址，在页面中选择起始版本与目标版本，生成并审阅升级指南或 Release 草稿。Release 草稿支持编辑发布信息与链接，页面会显示最终 Markdown，可复制到剪贴板或导出为 `.md` 文件。
 
 ## 命令帮助
 
-查看可用命令及参数：
+查看所有命令及参数：
 
 ```bash
-python3 -m release_notes_studio --help
-python3 -m release_notes_studio upgrade --help
-python3 -m release_notes_studio web --help
+release-notes-studio --help
+release-notes-studio upgrade --help
+release-notes-studio release --help
+release-notes-studio web --help
+```
+
+也可以不安装入口命令，改用 Python 模块形式运行，例如：
+
+```bash
+python3 -m release_notes_studio release --repo . v1.0.0 v1.1.0
 ```

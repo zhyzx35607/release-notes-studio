@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
+from .core import classify_commits, collect_commits, render_markdown as render_changes_markdown
+from .release_draft import generate_release_draft, render_markdown as render_release_markdown
 from .upgrade_guide import generate_upgrade_guide, list_versions, render_markdown
 
 
@@ -218,7 +221,13 @@ def _version_options(repo_path: Path) -> list[dict[str, str]]:
 
 
 def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
-    class UpgradeGuideHandler(BaseHTTPRequestHandler):
+    class ReleaseNotesHandler(BaseHTTPRequestHandler):
+        def _repo_for(self, supplied: object = None) -> Path:
+            path = Path(str(supplied or repo_path)).expanduser().resolve()
+            if not path.is_dir():
+                raise ValueError(f"仓库目录不存在：{path}")
+            return path
+
         def _send_json(self, status_code: int, payload: dict) -> None:
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(status_code)
@@ -230,12 +239,41 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
         def do_GET(self) -> None:
             path = urlsplit(self.path).path
             if path == "/":
+                body = (Path(__file__).parent / "static" / "index.html").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if path == "/upgrade":
                 body = _PAGE.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
+                return
+            if path == "/api/config":
+                self._send_json(200, {"repo": str(repo_path)})
+                return
+            if path == "/api/tags":
+                try:
+                    query = parse_qs(urlsplit(self.path).query)
+                    repository = self._repo_for(query.get("repo", [None])[0])
+                    tags = subprocess.run(
+                        ["git", "tag", "--sort=-version:refname"],
+                        cwd=repository,
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                    ).stdout.splitlines()
+                    self._send_json(200, {"tags": tags})
+                except (OSError, subprocess.CalledProcessError, ValueError) as error:
+                    detail = error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) and error.stderr else str(error)
+                    self._send_json(400, {"error": detail or "读取 Git 标签失败。"})
                 return
             if path == "/api/versions":
                 try:
@@ -246,7 +284,8 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
             self._send_json(404, {"error": "未找到该页面。"})
 
         def do_POST(self) -> None:
-            if urlsplit(self.path).path != "/api/guide":
+            path = urlsplit(self.path).path
+            if path not in {"/api/guide", "/api/commits", "/api/preview"}:
                 self._send_json(404, {"error": "未找到该页面。"})
                 return
             try:
@@ -254,26 +293,66 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 if length < 1 or length > 65536:
                     raise ValueError("请求内容无效。")
                 payload = json.loads(self.rfile.read(length))
+                if not isinstance(payload, dict):
+                    raise ValueError("请求内容必须是 JSON 对象。")
+                if path == "/api/commits":
+                    repository = self._repo_for(payload.get("repo"))
+                    commits = collect_commits(repository, str(payload.get("from_tag", "")), str(payload.get("to_tag", "")))
+                    self._send_json(200, {"commits": classify_commits(commits, payload.get("rules") or [])})
+                    return
+                if path == "/api/preview":
+                    repository = self._repo_for(payload.get("repo"))
+                    commits = payload.get("commits") or []
+                    if not isinstance(commits, list) or any(not isinstance(item, dict) for item in commits):
+                        raise ValueError("提交列表格式无效。")
+                    change_markdown = render_changes_markdown(
+                        str(payload.get("to_tag") or "发布说明"),
+                        commits,
+                        include_other=bool(payload.get("include_other", True)),
+                    )
+                    body = str(payload.get("body") or "").strip()
+                    if not body:
+                        body = "\n".join(change_markdown.splitlines()[2:]).strip()
+                    draft = generate_release_draft(
+                        repository,
+                        str(payload.get("from_tag", "")),
+                        str(payload.get("to_tag", "")),
+                        title=str(payload.get("title") or "").strip() or None,
+                        release_date=str(payload.get("release_date") or "").strip() or None,
+                        summary=str(payload.get("summary") or "").strip() or None,
+                        body=body,
+                        installation=str(payload.get("installation") or "").strip() or None,
+                        download_url=str(payload.get("download_url") or "").strip() or None,
+                        docs_url=str(payload.get("docs_url") or "").strip() or None,
+                        acknowledgements=str(payload.get("acknowledgements") or "").strip() or None,
+                        selected_commits=commits,
+                    )
+                    markdown = render_release_markdown(draft)
+                    self._send_json(200, {"draft": draft, "markdown": markdown})
+                    return
                 from_ref = str(payload.get("from_ref", ""))
                 to_ref = str(payload.get("to_ref", ""))
                 guide = generate_upgrade_guide(str(repo_path), from_ref, to_ref)
                 self._send_json(200, {"guide": guide, "markdown": render_markdown(guide)})
-            except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
-                self._send_json(400, {"error": str(error) or "无法生成升级指南。"})
+            except (OSError, subprocess.CalledProcessError, ValueError, TypeError, json.JSONDecodeError) as error:
+                detail = str(error)
+                if isinstance(error, subprocess.CalledProcessError) and error.stderr:
+                    detail = error.stderr.decode("utf-8", errors="replace").strip() if isinstance(error.stderr, bytes) else error.stderr.strip()
+                self._send_json(400, {"error": detail or "无法生成发布草稿。"})
 
         def log_message(self, format: str, *args: object) -> None:
             # Keep the local terminal useful without logging every asset request.
             if self.path != "/":
                 super().log_message(format, *args)
 
-    return UpgradeGuideHandler
+    return ReleaseNotesHandler
 
 
 def serve(repo_path: str | Path, host: str = "localhost", port: int = 8000) -> None:
-    """Serve the local upgrade-guide UI for ``repo_path`` until interrupted."""
+    """Serve the local release-notes and upgrade-guide UIs for ``repo_path``."""
     path = Path(repo_path).expanduser().resolve()
     server = ThreadingHTTPServer((host, port), _handler(path))
-    print(f"升级指南工作台已启动：http://{host}:{server.server_port}")
+    print(f"发布说明工作台已启动：http://{host}:{server.server_port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
