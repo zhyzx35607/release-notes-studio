@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .core import classify_commits, collect_commits, render_markdown as render_changes_markdown
+from .changelog import parse_changelog, read_changelog
+from .core import (
+    classify_commits,
+    collect_commits,
+    group_changed_files,
+    render_audience_views,
+    render_markdown as render_changes_markdown,
+)
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
 from .upgrade_guide import generate_upgrade_guide, list_versions, render_markdown
 
@@ -358,6 +366,39 @@ _PAGE = r"""<!doctype html>
 """
 
 
+def _normalize_version(version: str) -> str:
+    normalized = version.strip()
+    if normalized.lower().startswith("v"):
+        normalized = normalized[1:]
+    return normalized.casefold()
+
+
+def _entry_covers_commit(entry_body: str, commit: dict) -> bool:
+    full_hash = str(commit.get("hash", ""))
+    short_hash = str(commit.get("short_hash") or full_hash[:7])
+    for commit_hash in (full_hash, short_hash):
+        if commit_hash and re.search(
+            rf"(?<![0-9a-fA-F]){re.escape(commit_hash)}(?![0-9a-fA-F])", entry_body
+        ):
+            return True
+
+    subject = str(commit.get("subject", "")).strip()
+    summary = re.sub(
+        r"^(?:feat(?:ure)?|fix|bugfix|hotfix|docs?|chore|refactor|perf|style|test|build|ci)"
+        r"(?:\([^)]+\))?\s*[:：]\s*",
+        "",
+        subject,
+        flags=re.IGNORECASE,
+    )
+    subjects = {candidate for candidate in (subject, summary) if candidate}
+    if not subjects:
+        return False
+    return any(
+        re.sub(r"^\s*[-*+]\s+", "", line).strip() in subjects
+        for line in entry_body.splitlines()
+    )
+
+
 def _version_options(repo_path: Path) -> list[dict[str, str]]:
     versions = list_versions(str(repo_path))
     options = []
@@ -459,7 +500,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             path = urlsplit(self.path).path
-            if path not in {"/api/guide", "/api/commits", "/api/preview"}:
+            if path not in {"/api/guide", "/api/commits", "/api/changed-files", "/api/preview"}:
                 self._send_json(404, {"error": "未找到该页面。"})
                 return
             try:
@@ -470,12 +511,35 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 if not isinstance(payload, dict):
                     raise ValueError("请求内容必须是 JSON 对象。")
                 if path == "/api/commits":
-                    repository = self._repo_for(payload.get("repo"))
+                    repository = self._repo_for()
                     commits = collect_commits(repository, str(payload.get("from_tag", "")), str(payload.get("to_tag", "")))
                     self._send_json(200, {"commits": classify_commits(commits, payload.get("rules") or [])})
                     return
+                if path == "/api/changed-files":
+                    repository = self._repo_for()
+                    to_tag = str(payload.get("to_tag", ""))
+                    commits = collect_commits(repository, str(payload.get("from_tag", "")), to_tag)
+                    entries = parse_changelog(read_changelog(repository / "CHANGELOG.md"))
+                    entry = next(
+                        (item for item in entries if _normalize_version(item["version"]) == _normalize_version(to_tag)),
+                        None,
+                    )
+                    entry_body = entry["body"] if entry else ""
+                    annotated_commits = []
+                    for commit in commits:
+                        covered = bool(entry and _entry_covers_commit(entry_body, commit))
+                        annotated_commits.append({
+                            **commit,
+                            "covered": covered,
+                            "covered_by": entry["heading"] if covered and entry else "",
+                        })
+                    self._send_json(200, {
+                        "entry": {key: entry[key] for key in ("version", "date", "heading")} if entry else None,
+                        "groups": group_changed_files(annotated_commits),
+                    })
+                    return
                 if path == "/api/preview":
-                    repository = self._repo_for(payload.get("repo"))
+                    repository = self._repo_for()
                     commits = payload.get("commits") or []
                     if not isinstance(commits, list) or any(not isinstance(item, dict) for item in commits):
                         raise ValueError("提交列表格式无效。")
@@ -487,6 +551,9 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     body = str(payload.get("body") or "").strip()
                     if not body:
                         body = "\n".join(change_markdown.splitlines()[2:]).strip()
+                    notes = str(payload.get("notes") or "").strip()
+                    if notes:
+                        body = f"{body}\n\n{notes}".strip()
                     draft = generate_release_draft(
                         repository,
                         str(payload.get("from_tag", "")),
@@ -501,8 +568,44 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         acknowledgements=str(payload.get("acknowledgements") or "").strip() or None,
                         selected_commits=commits,
                     )
-                    markdown = render_release_markdown(draft)
-                    self._send_json(200, {"draft": draft, "markdown": markdown})
+                    markdowns = render_audience_views(
+                        draft["title"],
+                        commits,
+                        release_date=draft["date"],
+                        include_other=bool(payload.get("include_other", True)),
+                    )
+                    supplemental_sections = []
+                    if draft["summary"]:
+                        supplemental_sections.extend(("## 发布摘要", "", draft["summary"]))
+                    if draft["installation"]:
+                        supplemental_sections.extend(("## 安装与升级提示", "", draft["installation"]))
+                    if draft["download_url"] or draft["docs_url"]:
+                        supplemental_sections.extend((
+                            "## 下载与文档",
+                            "",
+                            f"- 下载地址：{draft['download_url'] or '待填写'}",
+                            f"- 文档地址：{draft['docs_url'] or '待填写'}",
+                        ))
+                    if draft["acknowledgements"]:
+                        supplemental_sections.extend(("## 致谢", "", draft["acknowledgements"]))
+                    if str(payload.get("body") or "").strip():
+                        supplemental_sections.extend(("## 补充变更说明", "", str(payload["body"]).strip()))
+                    if notes:
+                        supplemental_sections.extend(("## 补充说明", "", notes))
+                    if supplemental_sections:
+                        suffix = "\n".join(supplemental_sections).strip()
+                        markdowns = {
+                            audience: f"{markdown.rstrip()}\n\n{suffix}\n"
+                            for audience, markdown in markdowns.items()
+                        }
+                    audience = str(payload.get("audience") or "user")
+                    if audience not in markdowns:
+                        audience = "user"
+                    self._send_json(200, {
+                        "draft": draft,
+                        "markdown": markdowns[audience],
+                        "markdowns": markdowns,
+                    })
                     return
                 from_ref = str(payload.get("from_ref", ""))
                 to_ref = str(payload.get("to_ref", ""))

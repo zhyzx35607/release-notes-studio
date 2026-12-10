@@ -8,6 +8,7 @@ from datetime import date
 from pathlib import Path
 from typing import Sequence
 
+from .changelog import read_changelog, update_changelog, write_changelog
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
 from .upgrade_guide import generate_upgrade_guide, render_markdown
 
@@ -51,6 +52,19 @@ def build_parser() -> argparse.ArgumentParser:
     release.add_argument("--acknowledgements", "--thanks", dest="acknowledgements", help="致谢信息")
     release.add_argument("-o", "--output", type=Path, help="将最终 Markdown 写入文件（默认输出到终端供复制）")
     release.set_defaults(handler=_run_release)
+
+    changelog = commands.add_parser(
+        "changelog", help="预览或更新 CHANGELOG.md 中的版本条目",
+        description="根据两个 Git 版本之间的内容生成 CHANGELOG 条目。",
+    )
+    changelog.add_argument("from_ref", metavar="起始版本", help="较早的 Git 标签、分支或提交")
+    changelog.add_argument("to_ref", metavar="目标版本", help="较新的 Git 标签、分支或提交")
+    changelog.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
+    changelog.add_argument("--version", help="CHANGELOG 条目版本号（默认使用目标版本）")
+    changelog.add_argument("--date", default=date.today().isoformat(), help="发布日期，格式 YYYY-MM-DD（默认今天）")
+    changelog.add_argument("--file", type=Path, default=Path("CHANGELOG.md"), help="CHANGELOG 文件路径（默认仓库根目录）")
+    changelog.add_argument("--write", action="store_true", help="写入 CHANGELOG 文件（默认仅预览）")
+    changelog.set_defaults(handler=_run_changelog)
 
     web = commands.add_parser("web", help="启动本地网页预览和导出界面")
     web.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")

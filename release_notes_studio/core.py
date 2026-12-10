@@ -90,6 +90,35 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
     return commits
 
 
+def group_changed_files(commits: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """按文件所在目录归组，并保留修改该文件的提交。"""
+    grouped: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for commit in commits:
+        files = commit.get("files", ())
+        if not isinstance(files, Sequence) or isinstance(files, (str, bytes)):
+            continue
+        commit_data = dict(commit)
+        for file_path in files:
+            if not isinstance(file_path, str) or not file_path:
+                continue
+            directory = file_path.rpartition("/")[0] or "根目录"
+            file_commits = grouped.setdefault(directory, {}).setdefault(file_path, [])
+            commit_hash = str(commit_data.get("hash", ""))
+            if not commit_hash or all(str(item.get("hash", "")) != commit_hash for item in file_commits):
+                file_commits.append(commit_data)
+
+    return [
+        {
+            "directory": directory,
+            "files": [
+                {"path": file_path, "commits": grouped[directory][file_path]}
+                for file_path in sorted(grouped[directory])
+            ],
+        }
+        for directory in sorted(grouped)
+    ]
+
+
 def classify_commit(
     commit: Mapping[str, Any],
     rules: Sequence[Mapping[str, str]] | Mapping[str, str] | None = None,

@@ -57,6 +57,8 @@
     .filters { display: flex; gap: 8px; flex: 1; justify-content: flex-end; }
     .filters input { max-width: 220px; margin: 0; padding: 8px 10px; font-size: 12px; }
     .filters select { max-width: 145px; margin: 0; padding: 8px 10px; font-size: 12px; }
+    .view-switch { display: flex; gap: 8px; padding: 12px 18px 0; }
+    .view-switch .button[aria-pressed="true"] { color: white; background: var(--green); border-color: var(--green); }
     .count { color: var(--muted); font-size: 12px; padding: 10px 18px; background: #fafcfa; border-bottom: 1px solid #edf0ed; }
     .commit-list { max-height: 660px; overflow: auto; }
     .commit { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; padding: 14px 18px; border-bottom: 1px solid #edf0ed; }
@@ -71,6 +73,20 @@
     .body-editor { margin-top: 8px; }
     .body-editor summary { font-size: 11px; font-weight: 500; color: #758279; }
     .body-edit { min-height: 56px; padding: 7px; font-size: 12px; }
+    .files-intro { padding: 12px 18px; color: var(--muted); font-size: 12px; border-bottom: 1px solid #edf0ed; }
+    .changed-files { max-height: 660px; overflow: auto; }
+    .file-directory { padding: 12px 18px 4px; color: var(--green-dark); font-size: 12px; font-weight: 800; background: #f7faf7; }
+    .file-card { padding: 12px 18px; border-bottom: 1px solid #edf0ed; }
+    .file-path { color: #34443b; font: 12px/1.5 ui-monospace, "SFMono-Regular", Consolas, monospace; overflow-wrap: anywhere; }
+    .file-commit { margin: 9px 0 0 12px; padding-left: 11px; border-left: 2px solid #dbe7df; }
+    .file-commit-head { display: flex; align-items: flex-start; gap: 7px; flex-wrap: wrap; }
+    .file-commit-subject { min-width: 0; flex: 1; font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
+    .coverage { color: var(--muted); font-size: 11px; }
+    .coverage.covered { color: var(--green); }
+    .add-commit { flex: 0 0 auto; padding: 4px 8px; font-size: 11px; }
+    .file-commit details { margin: 7px 0 0; padding: 0; border: 0; }
+    .file-commit details summary { font-size: 11px; font-weight: 500; color: #758279; }
+    .file-commit-body { margin: 6px 0 0; color: #536259; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
     .empty { padding: 44px 20px; text-align: center; color: #829087; font-size: 13px; }
     .preview-fields { padding: 15px 18px 12px; display: grid; grid-template-columns: 1fr; gap: 12px; }
     .preview-fields textarea { min-height: 72px; }
@@ -134,14 +150,22 @@
     <section class="workspace" aria-label="提交审阅与 Markdown 预览">
       <section class="panel commits-panel" aria-labelledby="commits-heading">
         <div class="panel-head">
-          <h2 id="commits-heading">提交记录</h2>
-          <div class="filters">
+          <h2 id="commits-heading">版本内容</h2>
+          <div class="filters" id="commit-filters">
             <input id="search" type="search" placeholder="筛选提交内容" aria-label="筛选提交内容">
             <select id="category-filter" aria-label="按分类筛选"><option value="">全部分类</option></select>
           </div>
         </div>
+        <div class="view-switch" role="group" aria-label="版本内容视图">
+          <button id="view-commits" class="button" type="button" aria-pressed="true">提交记录</button>
+          <button id="view-files" class="button" type="button" aria-pressed="false">变更文件</button>
+        </div>
         <div class="count" id="count">尚未加载提交</div>
-        <div class="commit-list" id="commit-list"><div class="empty">选择起止标签后生成草稿</div></div>
+        <div id="commit-view"><div class="commit-list" id="commit-list"><div class="empty">选择起止标签后生成草稿</div></div></div>
+        <div id="file-view" hidden>
+          <div class="files-intro" id="files-intro">生成草稿后，可按目录检查版本间变更文件。</div>
+          <div class="changed-files" id="changed-files"><div class="empty">选择起止标签后生成草稿</div></div>
+        </div>
       </section>
 
       <section class="panel preview-panel" aria-labelledby="preview-heading">
@@ -157,14 +181,13 @@
           <label>致谢<textarea id="acknowledgements" placeholder="可填写贡献者或协作团队"></textarea></label>
         </div>
         <div class="preview-actions">
-          <button id="preview-button" class="button" type="button">更新预览</button>
-          <button id="copy" class="button" type="button">复制 Markdown</button>
-          <button id="export" class="button export" type="button">下载 Markdown</button>
-        </div>
-        <div class="preview-actions">
           <button id="preview-button" class="button" type="button">重新生成两版</button>
           <button id="copy" class="button" type="button">复制当前版本</button>
           <button id="export" class="button export" type="button">下载当前版本</button>
+        </div>
+        <div class="audiences" role="group" aria-label="Markdown 发布对象">
+          <button id="audience-user" class="button audience-button" type="button" data-audience="user" aria-pressed="true">用户版</button>
+          <button id="audience-developer" class="button audience-button" type="button" data-audience="developer" aria-pressed="false">开发者版</button>
         </div>
         <div class="preview"><textarea id="markdown" class="markdown-editor" aria-label="编辑当前版本 Markdown" spellcheck="false" placeholder="生成草稿后，可在此编辑用户版或开发者版 Markdown。"></textarea></div>
       </section>
@@ -175,8 +198,10 @@
     const $ = (selector) => document.querySelector(selector);
     const state = {
       commits: [],
+      changedFiles: null,
       categories: [],
       audience: "user",
+      reviewView: "commits",
       markdowns: { user: "", developer: "" }
     };
 
@@ -231,7 +256,11 @@
         check.type = "checkbox";
         check.checked = commit.included !== false;
         check.setAttribute("aria-label", `纳入提交 ${commit.subject}`);
-        check.addEventListener("change", () => { commit.included = check.checked; renderCommits(); });
+        check.addEventListener("change", () => {
+          commit.included = check.checked;
+          renderCommits();
+          renderChangedFiles();
+        });
         const main = document.createElement("div");
         main.className = "commit-main";
         const line = document.createElement("div");
@@ -275,6 +304,105 @@
       }));
     }
 
+    function renderReviewView() {
+      const showingFiles = state.reviewView === "files";
+      $("#commit-view").hidden = showingFiles;
+      $("#file-view").hidden = !showingFiles;
+      $("#commit-filters").hidden = showingFiles;
+      $("#view-commits").setAttribute("aria-pressed", String(!showingFiles));
+      $("#view-files").setAttribute("aria-pressed", String(showingFiles));
+    }
+
+    function renderChangedFiles() {
+      const root = $("#changed-files");
+      const data = state.changedFiles;
+      root.replaceChildren();
+      const entry = data?.entry;
+      $("#files-intro").textContent = entry
+        ? `当前目标版本条目：${entry.version || entry.heading}${entry.date ? ` · ${entry.date}` : ""}。检查文件对应提交是否已写入该条目。`
+        : "CHANGELOG.md 中没有与目标版本匹配的条目，提交均显示为尚未覆盖。";
+      if (!data?.groups?.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = state.commits.length ? "此版本范围没有文件变更" : "选择起止标签后生成草稿";
+        root.append(empty);
+        return;
+      }
+
+      for (const group of data.groups) {
+        const directory = document.createElement("div");
+        directory.className = "file-directory";
+        directory.textContent = group.directory;
+        root.append(directory);
+        for (const file of group.files) {
+          const fileCard = document.createElement("article");
+          fileCard.className = "file-card";
+          const path = document.createElement("div");
+          path.className = "file-path";
+          path.textContent = file.path;
+          fileCard.append(path);
+
+          for (const fileCommit of file.commits) {
+            const commit = state.commits.find((item) => item.hash === fileCommit.hash);
+            const item = document.createElement("div");
+            item.className = "file-commit";
+            const head = document.createElement("div");
+            head.className = "file-commit-head";
+            const subject = document.createElement("span");
+            subject.className = "file-commit-subject";
+            subject.textContent = fileCommit.subject || "（无提交说明）";
+            const hash = document.createElement("code");
+            hash.className = "hash";
+            hash.textContent = fileCommit.short_hash || String(fileCommit.hash || "").slice(0, 7);
+            const coverage = document.createElement("span");
+            coverage.className = `coverage${fileCommit.covered ? " covered" : ""}`;
+            coverage.textContent = fileCommit.covered
+              ? `已由「${fileCommit.covered_by || "当前版本条目"}」覆盖`
+              : "未在当前版本条目中找到";
+            head.append(subject, hash, coverage);
+
+            if (commit) {
+              if (commit.included === false) {
+                const addButton = document.createElement("button");
+                addButton.type = "button";
+                addButton.className = "button add-commit";
+                addButton.textContent = "一键加入草稿";
+                addButton.addEventListener("click", async () => {
+                  commit.included = true;
+                  renderCommits();
+                  renderChangedFiles();
+                  try {
+                    await updatePreview();
+                    setStatus(`已将提交 ${commit.short_hash} 加入当前版本草稿`, "success");
+                  } catch (error) {
+                    setStatus(error.message, "error");
+                  }
+                });
+                head.append(addButton);
+              } else {
+                const included = document.createElement("span");
+                included.className = "coverage covered";
+                included.textContent = "已在草稿中";
+                head.append(included);
+              }
+            }
+            item.append(head);
+
+            const details = document.createElement("details");
+            const summary = document.createElement("summary");
+            summary.textContent = "查看提交摘要";
+            const body = document.createElement("p");
+            body.className = "file-commit-body";
+            body.textContent = fileCommit.body || "该提交没有补充说明。";
+            details.append(summary, body);
+            item.append(details);
+            fileCard.append(item);
+          }
+          root.append(fileCard);
+        }
+      }
+    }
+
     async function loadTags() {
       const data = await requestJson("/api/tags");
       const tags = $("#tag-options");
@@ -299,10 +427,17 @@
         body: JSON.stringify(payload)
       });
       state.commits = data.commits.map((commit) => ({ ...commit, included: true }));
+      state.changedFiles = await requestJson("/api/changed-files", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ from_tag: payload.from_tag, to_tag: payload.to_tag })
+      });
       state.categories = [...new Set(state.commits.map((commit) => commit.category).filter(Boolean))];
       if (!$("#categories").value.trim()) $("#categories").value = state.categories.join("\n");
       renderFilters();
       renderCommits();
+      renderChangedFiles();
+      renderReviewView();
       await updatePreview();
       setStatus(`已加载 ${state.commits.length} 条提交`, "success");
     }
@@ -327,6 +462,7 @@
         to_tag: $("#to-tag").value.trim(),
         repo: $("#repo").value.trim(),
         include_other: $("#include-other").checked,
+        audience: state.audience,
         commits: state.commits.filter((commit) => commit.included !== false)
       };
       const data = await requestJson("/api/preview", {
@@ -334,14 +470,14 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       });
-      state.markdown = data.markdown;
+      state.markdowns = data.markdowns || { user: data.markdown, developer: data.markdown };
       const draft = data.draft || {};
       if (!$("#title").value.trim()) $("#title").value = draft.title || "";
       if (!$("#release-date").value) $("#release-date").value = draft.date || "";
       if (!$("#summary").value.trim()) $("#summary").value = draft.summary || "";
       if (!$("#installation").value.trim()) $("#installation").value = draft.installation || "";
-      $("#markdown").textContent = state.markdown;
-      return state.markdown;
+      renderAudience();
+      return state.markdowns[state.audience];
     }
 
     $("#load-tags").addEventListener("click", async () => {
@@ -354,6 +490,14 @@
       setStatus("正在读取提交…");
       try { await loadCommits(); }
       catch (error) { setStatus(error.message, "error"); }
+    });
+    $("#view-commits").addEventListener("click", () => {
+      state.reviewView = "commits";
+      renderReviewView();
+    });
+    $("#view-files").addEventListener("click", () => {
+      state.reviewView = "files";
+      renderReviewView();
     });
     $("#preview-button").addEventListener("click", async () => {
       try { await updatePreview(); setStatus("两种视图已重新生成；可分别编辑、复制或下载。", "success"); }
@@ -390,15 +534,6 @@
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         setStatus("Markdown 已导出", "success");
       } catch (error) { setStatus(error.message, "error"); }
-    });
-    $("#copy").addEventListener("click", async () => {
-      try {
-        const markdown = await updatePreview();
-        await navigator.clipboard.writeText(markdown);
-        setStatus("Markdown 已复制到剪贴板", "success");
-      } catch (error) {
-        setStatus(error.message || "复制失败，请从预览中手动复制", "error");
-      }
     });
     $("#search").addEventListener("input", renderCommits);
     $("#category-filter").addEventListener("change", renderCommits);
