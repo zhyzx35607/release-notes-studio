@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Sequence
 
 from .changelog import read_changelog, update_changelog, write_changelog
+from .contributor_credits import render_acknowledgements, summarize_contributors
+from .core import collect_commits
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
 from .upgrade_guide import generate_upgrade_guide, render_markdown
 
@@ -79,6 +81,11 @@ def build_parser() -> argparse.ArgumentParser:
     release.add_argument("--download-url", help="版本下载地址（未填写时保留占位）")
     release.add_argument("--docs-url", help="文档地址（未填写时保留占位）")
     release.add_argument("--acknowledgements", "--thanks", dest="acknowledgements", help="致谢信息")
+    release.add_argument(
+        "--include-contributors",
+        action="store_true",
+        help="将当前 Git 版本范围内的提交作者自动加入致谢区",
+    )
     release.add_argument("-o", "--output", type=Path, help="将最终 Markdown 写入文件（默认输出到终端供复制）")
     release.set_defaults(handler=_run_release)
 
@@ -173,6 +180,9 @@ def _run_web(args: argparse.Namespace) -> int:
 def _run_release(args: argparse.Namespace) -> int:
     try:
         body = args.body_file.read_text(encoding="utf-8") if args.body_file else None
+        if args.include_contributors:
+            if args.acknowledgements:
+                raise ValueError("自动贡献者致谢不能与手写 --acknowledgements 同时使用。")
         draft = generate_release_draft(
             args.repo,
             args.from_ref,
@@ -187,6 +197,9 @@ def _run_release(args: argparse.Namespace) -> int:
             docs_url=args.docs_url,
             acknowledgements=args.acknowledgements,
         )
+        if args.include_contributors:
+            commits = collect_commits(args.repo, args.from_ref, args.to_ref)
+            draft["acknowledgements"] = render_acknowledgements(summarize_contributors(commits))
         markdown = render_release_markdown(draft).rstrip() + "\n"
         if args.output:
             args.output.write_text(markdown, encoding="utf-8")

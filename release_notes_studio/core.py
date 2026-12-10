@@ -39,7 +39,7 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
             "-z",
             "--reverse",
             "--no-show-signature",
-            "--format=%H%x00%an%x00%aI%x00%s%x00%b",
+            "--format=%H%x00%an%x00%ae%x00%aI%x00%s%x00%b",
             range_spec,
         ],
         cwd=repo_path,
@@ -50,8 +50,8 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
 
     fields = result.stdout.decode("utf-8", errors="replace").split("\0")
     commits: list[dict[str, Any]] = []
-    for index in range(0, len(fields) - 1, 5):
-        commit_hash, author, date, subject, body = fields[index : index + 5]
+    for index in range(0, len(fields) - 1, 6):
+        commit_hash, author, author_email, date, subject, body = fields[index : index + 6]
         if not commit_hash:
             continue
         changed_files_result = subprocess.run(
@@ -80,6 +80,7 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
                 "hash": commit_hash,
                 "short_hash": commit_hash[:7],
                 "author": author,
+                "author_email": author_email,
                 "date": date,
                 "subject": subject,
                 "body": body.strip(),
