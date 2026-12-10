@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 安装项目
+        run: python -m pip install -e .
+      - name: 运行精简功能测试
+        run: python -m unittest discover -s tests -v
+      - name: 运行端到端冒烟验证
+        run: release-notes-studio smoke --repo .
