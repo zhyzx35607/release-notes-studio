@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import os
+import shlex
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -58,6 +61,11 @@ def build_parser() -> argparse.ArgumentParser:
     upgrade.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
     upgrade.add_argument("-o", "--output", type=Path, help="将 Markdown 指南写入文件（默认输出到终端）")
     upgrade.add_argument("--project", help="在指南标题中使用的项目名称")
+    upgrade.add_argument(
+        "--edit",
+        action="store_true",
+        help="导出后使用 VISUAL 或 EDITOR 指定的编辑器打开文件（需同时指定 --output）",
+    )
     upgrade.set_defaults(handler=_run_upgrade)
 
     release = commands.add_parser(
@@ -127,15 +135,27 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _run_upgrade(args: argparse.Namespace) -> int:
     try:
+        editor_command: list[str] = []
+        if args.edit and not args.output:
+            raise ValueError("使用 --edit 时请同时指定 --output 文件路径")
+        if args.edit:
+            editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+            if not editor:
+                raise ValueError("请设置 VISUAL 或 EDITOR 环境变量以选择 Markdown 编辑器")
+            editor_command = shlex.split(editor)
+            if not editor_command:
+                raise ValueError("VISUAL 或 EDITOR 未指定有效的编辑器命令")
         guide = generate_upgrade_guide(args.repo, args.from_ref, args.to_ref, project_name=args.project)
         markdown = render_markdown(guide).rstrip() + "\n"
         if args.output:
             args.output.write_text(markdown, encoding="utf-8")
+            if args.edit:
+                subprocess.run([*editor_command, str(args.output)], check=True)
             print(f"升级指南已导出：{args.output}")
         else:
             sys.stdout.write(markdown)
         return 0
-    except (OSError, ValueError) as exc:
+    except (OSError, subprocess.CalledProcessError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
 

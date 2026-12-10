@@ -3,6 +3,7 @@
 import os
 import json
 from pathlib import Path
+import shlex
 import socket
 import subprocess
 import sys
@@ -53,6 +54,12 @@ class UpgradeGuideSmokeTest(unittest.TestCase):
             git("commit", "-qm", "修复报表格式兼容问题")
             git("tag", "v2.0")
 
+            (repo / "app.py").write_text(
+                'def report(rows):\n    return "CSV 报表（含汇总）"\n', encoding="utf-8"
+            )
+            git("commit", "-qam", "优化报表汇总展示")
+            git("tag", "v3.0")
+
             env = os.environ.copy()
             env["PYTHONPATH"] = os.pathsep.join(
                 (str(ROOT), env.get("PYTHONPATH", ""))
@@ -65,7 +72,7 @@ class UpgradeGuideSmokeTest(unittest.TestCase):
                 "--repo",
                 str(repo),
                 "v1.0",
-                "v2.0",
+                "v3.0",
             ]
 
             result = subprocess.run(
@@ -79,10 +86,26 @@ class UpgradeGuideSmokeTest(unittest.TestCase):
             for heading in ("新增功能", "变化内容", "升级注意事项"):
                 self.assertIn(heading, result.stdout)
             self.assertIn("CSV", result.stdout)
+            self.assertLess(result.stdout.index("## v2.0"), result.stdout.index("## v3.0"))
 
             markdown_path = temp_path / "升级指南.md"
+            editor_script = temp_path / "append_team_note.py"
+            editor_script.write_text(
+                "\n".join(
+                    (
+                        "import pathlib",
+                        "import sys",
+                        "path = pathlib.Path(sys.argv[1])",
+                        "markdown = path.read_text(encoding='utf-8')",
+                        "path.write_text(markdown + '\\n<!-- 团队补充 -->\\n', encoding='utf-8')",
+                    )
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            env["EDITOR"] = f"{shlex.quote(sys.executable)} {shlex.quote(str(editor_script))}"
             exported = subprocess.run(
-                [*command, "--output", str(markdown_path)],
+                [*command, "--output", str(markdown_path), "--edit"],
                 cwd=ROOT,
                 env=env,
                 check=True,
@@ -91,9 +114,11 @@ class UpgradeGuideSmokeTest(unittest.TestCase):
             )
             markdown = markdown_path.read_text(encoding="utf-8")
             self.assertEqual(exported.stdout.strip(), f"升级指南已导出：{markdown_path}")
+            self.assertIn("<!-- 团队补充 -->", markdown)
             for heading in ("新增功能", "变化内容", "升级注意事项"):
                 self.assertIn(heading, markdown)
             self.assertIn("CSV", markdown)
+            self.assertLess(markdown.index("## v2.0"), markdown.index("## v3.0"))
 
             with socket.socket() as probe:
                 probe.bind(("localhost", 0))
@@ -122,29 +147,41 @@ class UpgradeGuideSmokeTest(unittest.TestCase):
                     if server.poll() is not None:
                         self.fail("网页服务提前退出")
                     try:
-                        with urlopen(base_url, timeout=1) as response:
+                        with urlopen(f"{base_url}/upgrade", timeout=1) as response:
                             page = response.read().decode("utf-8")
                     except OSError:
                         time.sleep(0.05)
                 self.assertIsNotNone(page, "网页服务未在时限内启动")
                 self.assertIn("导出 Markdown", page)
                 self.assertIn("URL.createObjectURL", page)
+                self.assertIn('id="generate"', page)
+                self.assertIn('id="guide-markdown"', page)
+                self.assertIn('id="guide-preview"', page)
 
                 with urlopen(f"{base_url}/api/versions") as response:
                     versions = json.load(response)["versions"]
                 self.assertTrue(any("v1.0" in version["label"] for version in versions))
                 self.assertTrue(any("v2.0" in version["label"] for version in versions))
+                self.assertTrue(any("v3.0" in version["label"] for version in versions))
 
                 request = Request(
                     f"{base_url}/api/guide",
                     data=json.dumps(
-                        {"from_ref": "refs/tags/v1.0", "to_ref": "refs/tags/v2.0"}
+                        {"from_ref": "refs/tags/v1.0", "to_ref": "refs/tags/v3.0"}
                     ).encode("utf-8"),
                     headers={"Content-Type": "application/json"},
                 )
                 with urlopen(request) as response:
                     web_result = json.load(response)
                 self.assertIn("CSV", web_result["markdown"])
+                release_names = [
+                    release["name"] for release in web_result["guide"]["versions"]
+                ]
+                self.assertEqual(release_names, ["v2.0", "v3.0"])
+                self.assertLess(
+                    web_result["markdown"].index("## v2.0"),
+                    web_result["markdown"].index("## v3.0"),
+                )
                 sections = web_result["guide"]["sections"]
                 self.assertTrue(any("CSV" in item for item in sections["新增功能"]))
                 self.assertTrue(any("格式兼容" in item for item in sections["变化内容"]))
@@ -154,6 +191,49 @@ class UpgradeGuideSmokeTest(unittest.TestCase):
             finally:
                 server.terminate()
                 server.wait(timeout=5)
+
+            reversed_range = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "release_notes_studio",
+                    "upgrade",
+                    "--repo",
+                    str(repo),
+                    "v3.0",
+                    "v1.0",
+                ],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(reversed_range.returncode, 0)
+            self.assertIn("必须早于目标版本", reversed_range.stderr)
+
+            git("checkout", "--orphan", "unrelated")
+            git("rm", "-rf", ".")
+            (repo / "isolated.txt").write_text("独立历史\n", encoding="utf-8")
+            git("add", "isolated.txt")
+            git("commit", "-m", "建立不相关版本")
+            unrelated_range = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "release_notes_studio",
+                    "upgrade",
+                    "--repo",
+                    str(repo),
+                    "v1.0",
+                    "unrelated",
+                ],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(unrelated_range.returncode, 0)
+            self.assertIn("必须早于目标版本", unrelated_range.stderr)
 
 
 if __name__ == "__main__":

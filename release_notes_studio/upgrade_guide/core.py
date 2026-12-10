@@ -181,6 +181,90 @@ def _upgrade_notes(changes: list[tuple[str, str]], commits: list[dict[str, str]]
     return notes
 
 
+def _display_ref(ref: str) -> str:
+    for prefix in ("refs/tags/", "refs/heads/"):
+        ref = ref.removeprefix(prefix)
+    return ref
+
+
+def _version_edges(
+    repo_path: str | Path,
+    from_ref: str,
+    to_ref: str,
+    from_commit: str,
+    to_commit: str,
+) -> list[tuple[str, str]]:
+    """按目标版本的 first-parent 路径找出范围内的发布标签。"""
+    range_commits = set(_git(repo_path, "rev-list", f"{from_commit}..{to_commit}").splitlines())
+    history = _git(repo_path, "rev-list", "--first-parent", to_commit).splitlines()
+    path_commits = [commit for commit in reversed(history) if commit in range_commits]
+    positions = {commit: index for index, commit in enumerate(path_commits)}
+    tag_output = _git(
+        repo_path,
+        "for-each-ref",
+        "--format=%(refname)%00%(refname:short)%00%(*objectname)%00%(objectname)",
+        "refs/tags",
+    )
+    tagged_commits: list[tuple[int, str, str, str]] = []
+    for row in tag_output.splitlines():
+        fields = row.rstrip("\r\n").split("\0")
+        if len(fields) < 4 or not fields[0]:
+            continue
+        ref, name, peeled_commit, object_id = fields[:4]
+        commit = peeled_commit or object_id
+        position = positions.get(commit)
+        if position is not None:
+            tagged_commits.append((position, ref, name, commit))
+
+    tagged_commits.sort(key=lambda item: (item[0], item[2]))
+    edges = [(from_ref, from_commit)]
+    previous_commit = from_commit
+    for _, ref, _, commit in tagged_commits:
+        if commit != previous_commit and commit != to_commit:
+            edges.append((ref, commit))
+            previous_commit = commit
+    if previous_commit != to_commit:
+        edges.append((to_ref, to_commit))
+    else:
+        edges[-1] = (to_ref, to_commit)
+    return edges
+
+
+def _build_sections(changes: list[tuple[str, str]], commits: list[dict[str, str]]) -> dict[str, list[str]]:
+    features: list[str] = []
+    updates: list[str] = []
+    for commit in commits:
+        description = _subject(commit)
+        if _is_feature(commit):
+            if re.match(r"^(?:新增|添加|引入)\s*", description):
+                features.append(f"{description.rstrip('。')}。")
+            else:
+                features.append(f"新增能力：{description.rstrip('。')}。")
+        elif _is_change(commit):
+            updates.append(f"本次调整：{description}。")
+
+    if not updates and changes:
+        counts = Counter(_path_group(path) for _, path in changes)
+        areas = "、".join(name for name, _ in counts.most_common(4))
+        updates.append(f"版本间共有 {len(changes)} 个文件发生变化，主要涉及 {areas}。")
+    elif changes:
+        added = sum(status.startswith("A") for status, _ in changes)
+        removed = sum(status.startswith("D") for status, _ in changes)
+        if added or removed:
+            updates.append(f"文件范围：新增 {added} 个、删除 {removed} 个（共涉及 {len(changes)} 个文件）。")
+
+    if not features:
+        features.append("提交说明中未识别到明确标注的新功能；可结合本次代码差异补充对用户可见的能力。")
+    if not updates:
+        updates.append("未发现可归纳的行为调整；请按本次发布范围复核具体改动。")
+
+    return {
+        FEATURE: _unique(features),
+        CHANGES: _unique(updates),
+        NOTES: _unique(_upgrade_notes(changes, commits)),
+    }
+
+
 def generate_upgrade_guide(
     repo_path: str | Path,
     from_ref: str,
@@ -193,6 +277,10 @@ def generate_upgrade_guide(
     to_commit = _resolve(repo_path, to_ref)
     if from_commit == to_commit:
         raise ValueError("起始版本和目标版本指向同一个提交，无法生成升级指南")
+    try:
+        _git(repo_path, "merge-base", "--is-ancestor", from_commit, to_commit)
+    except ValueError as error:
+        raise ValueError("起始版本必须早于目标版本，且目标版本必须包含起始版本的历史") from error
 
     if selected_commits is None:
         commits = _read_commits(repo_path, f"{from_commit}..{to_commit}")
@@ -213,61 +301,75 @@ def generate_upgrade_guide(
                 continue
             selected_paths.update(str(file_path) for file_path in files if isinstance(file_path, str) and file_path)
         changes = [("M", path) for path in sorted(selected_paths)]
-    features: list[str] = []
-    updates: list[str] = []
-    for commit in commits:
-        description = _subject(commit)
-        if _is_feature(commit):
-            if re.match(r"^(?:新增|添加|引入)\s*", description):
-                features.append(f"{description.rstrip('。')}。")
-            else:
-                features.append(f"新增能力：{description.rstrip('。')}。")
-        elif _is_change(commit):
-            updates.append(f"本次调整：{description}。")
+    edges = _version_edges(repo_path, from_ref, to_ref, from_commit, to_commit)
+    versions: list[dict[str, Any]] = []
+    selected_hashes = {
+        str(commit.get("hash") or commit.get("short_hash") or "").strip()
+        for commit in selected_commits or ()
+    }
+    for (previous_ref, previous_commit), (version_ref, version_commit) in zip(edges, edges[1:]):
+        if selected_commits is None:
+            version_commits = _read_commits(repo_path, f"{previous_commit}..{version_commit}")
+            version_changes = _read_changes(repo_path, previous_commit, version_commit)
+        else:
+            all_version_commits = _read_commits(repo_path, f"{previous_commit}..{version_commit}")
+            version_hashes = {commit["hash"] for commit in all_version_commits}
+            chosen_hashes = {
+                full_hash
+                for full_hash in version_hashes
+                if any(full_hash.startswith(selected_hash) for selected_hash in selected_hashes if selected_hash)
+            }
+            version_commits = [
+                commit
+                for commit in commits
+                if any(full_hash.startswith(commit["hash"]) for full_hash in chosen_hashes)
+            ]
+            chosen_paths: set[str] = set()
+            for commit in selected_commits:
+                selected_hash = str(commit.get("hash") or commit.get("short_hash") or "").strip()
+                if not selected_hash or not any(full_hash.startswith(selected_hash) for full_hash in chosen_hashes):
+                    continue
+                files = commit.get("files", ())
+                if isinstance(files, Sequence) and not isinstance(files, (str, bytes)):
+                    chosen_paths.update(path for path in files if isinstance(path, str) and path)
+            version_changes = [("M", path) for path in sorted(chosen_paths)]
 
-    # 未按类别标注的提交仍提供本次版本的实际影响范围，避免生成空洞的变更列表。
-    if not updates and changes:
-        counts = Counter(_path_group(path) for _, path in changes)
-        areas = "、".join(name for name, _ in counts.most_common(4))
-        updates.append(f"版本间共有 {len(changes)} 个文件发生变化，主要涉及 {areas}。")
-    elif changes:
-        added = sum(status.startswith("A") for status, _ in changes)
-        removed = sum(status.startswith("D") for status, _ in changes)
-        if added or removed:
-            updates.append(f"文件范围：新增 {added} 个、删除 {removed} 个（共涉及 {len(changes)} 个文件）。")
-
-    if not features:
-        features.append("提交说明中未识别到明确标注的新功能；可结合本次代码差异补充对用户可见的能力。")
-    if not updates:
-        updates.append("未发现可归纳的行为调整；请按本次发布范围复核具体改动。")
+        versions.append(
+            {
+                "name": _display_ref(version_ref),
+                "from_ref": previous_ref,
+                "to_ref": version_ref,
+                "sections": _build_sections(version_changes, version_commits),
+            }
+        )
 
     project = project_name.strip() if project_name and project_name.strip() else Path(repo_path).resolve().name
     return {
         "project": project,
         "from_ref": from_ref,
         "to_ref": to_ref,
-        "sections": {
-            FEATURE: _unique(features),
-            CHANGES: _unique(updates),
-            NOTES: _unique(_upgrade_notes(changes, commits)),
-        },
+        "sections": _build_sections(changes, commits),
+        "versions": versions,
     }
 
 
 def render_markdown(guide: dict[str, Any]) -> str:
     """将指南渲染成便于发布和复制的 Markdown。"""
-    sections = guide["sections"]
-    from_ref = guide["from_ref"]
-    to_ref = guide["to_ref"]
-    for prefix in ("refs/tags/", "refs/heads/"):
-        from_ref = from_ref.removeprefix(prefix)
-        to_ref = to_ref.removeprefix(prefix)
-    lines = [
-        f"# {guide['project']} 升级指南：{from_ref} → {to_ref}",
-        "",
-        f"对比版本：`{from_ref}` → `{to_ref}`",
-    ]
-    for title in (FEATURE, CHANGES, NOTES):
-        lines.extend(["", f"## {title}", ""])
-        lines.extend(f"- {item}" for item in sections[title])
+    from_ref = _display_ref(guide["from_ref"])
+    to_ref = _display_ref(guide["to_ref"])
+    lines = [f"# {guide['project']} 升级指南：{from_ref} → {to_ref}", ""]
+    versions = guide.get("versions") or []
+    if versions:
+        for version in versions:
+            if lines[-1] != "":
+                lines.append("")
+            lines.extend((f"## {version['name']}", "", f"升级路径：`{_display_ref(version['from_ref'])}` → `{_display_ref(version['to_ref'])}`"))
+            for title in (FEATURE, CHANGES, NOTES):
+                lines.extend(("", f"### {title}", ""))
+                lines.extend(f"- {item}" for item in version["sections"][title])
+    else:
+        lines.append(f"对比版本：`{from_ref}` → `{to_ref}`")
+        for title in (FEATURE, CHANGES, NOTES):
+            lines.extend(["", f"## {title}", ""])
+            lines.extend(f"- {item}" for item in guide["sections"][title])
     return "\n".join(lines).rstrip() + "\n"

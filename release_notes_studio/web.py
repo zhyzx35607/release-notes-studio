@@ -57,14 +57,16 @@ _PAGE = r"""<!doctype html>
     .result { margin-top: 20px; }
     .result h2 { margin: 0 0 14px; font-size: 22px; }
     .result h3 { margin: 22px 0 6px; font-size: 18px; }
+    .result h4 { margin: 16px 0 6px; font-size: 16px; }
     .result ul { margin: 0; padding-left: 22px; }
     .result li + li { margin-top: 6px; }
     .editor { margin-top: 20px; }
     .editor label { margin-top: 12px; }
     .editor textarea { width: 100%; min-height: 250px; margin-top: 6px; padding: 12px; border: 1px solid #b9c3ce; border-radius: 7px; color: inherit; background: white; font: 14px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
-    .sortable { padding-left: 22px; }
-    .sortable li { padding: 5px 8px; border: 1px solid #e2e7ec; border-radius: 6px; cursor: grab; background: #fff; }
-    .sortable li.dragging { opacity: .45; }
+    .markdown-preview { margin-top: 18px; padding: 18px; border: 1px solid #dce2e8; border-radius: 8px; background: #fbfcfd; }
+    .markdown-preview h1, .markdown-preview h2, .markdown-preview h3, .markdown-preview h4, .markdown-preview h5, .markdown-preview h6 { margin: 14px 0 6px; }
+    .markdown-preview h1:first-child, .markdown-preview h2:first-child, .markdown-preview h3:first-child { margin-top: 0; }
+    .markdown-preview p { margin: 8px 0; }
     .history { margin-top: 20px; }
     .history-entry { border-top: 1px solid #e2e7ec; padding: 12px 0; }
     .history-entry h3 { margin: 0 0 4px; }
@@ -98,29 +100,15 @@ _PAGE = r"""<!doctype html>
     <section id="result" class="result" hidden aria-live="polite">
       <h2 id="guide-title"></h2>
       <div id="sections"></div>
-      <div class="actions">
-        <button id="copy" class="secondary">复制 Markdown</button>
-        <button id="download" class="secondary">导出 Markdown</button>
-      </div>
-      <details><summary>预览 Markdown 源文</summary><pre id="markdown"></pre></details>
-      <section class="editor" aria-label="整理并更新 CHANGELOG">
-        <h2>整理到 CHANGELOG.md</h2>
-        <div class="fields">
-          <label for="release-version">版本号
-            <input id="release-version" placeholder="例如 v1.2.0">
-          </label>
-          <label for="release-date">发布日期
-            <input id="release-date" type="date">
-          </label>
-        </div>
-        <label for="release-body">本版本正文（可直接编辑 Markdown）</label>
-        <textarea id="release-body" spellcheck="false"></textarea>
-        <div id="sortable-sections"></div>
+      <section class="editor" aria-label="编辑升级指南">
+        <h2>编辑升级指南</h2>
+        <label for="guide-markdown">Markdown 正文</label>
+        <textarea id="guide-markdown" spellcheck="false"></textarea>
+        <div id="guide-preview" class="markdown-preview" aria-label="升级指南预览"></div>
         <div class="actions">
-          <button id="preview-changelog" class="secondary">预览 CHANGELOG 更新</button>
-          <button id="write-changelog">写入 CHANGELOG.md</button>
+          <button id="copy" class="secondary">复制 Markdown</button>
+          <button id="download-button" class="secondary">导出 Markdown</button>
         </div>
-        <details id="changelog-preview" hidden><summary>更新后的完整文件</summary><pre id="changelog-markdown"></pre></details>
       </section>
     </section>
     <section class="result history" aria-label="现有 CHANGELOG">
@@ -134,10 +122,7 @@ _PAGE = r"""<!doctype html>
     const toSelect = document.querySelector('#to-ref');
     const generateButton = document.querySelector('#generate');
     const status = document.querySelector('#status');
-    const releaseVersion = document.querySelector('#release-version');
-    const releaseDate = document.querySelector('#release-date');
-    const releaseBody = document.querySelector('#release-body');
-    let currentMarkdown = '';
+    const guideMarkdown = document.querySelector('#guide-markdown');
     let currentTitle = '升级指南';
 
     function setStatus(message, isError = false) {
@@ -177,6 +162,106 @@ _PAGE = r"""<!doctype html>
       }
     }
 
+    function appendInlineCode(parent, text) {
+      for (const part of text.split(/(`[^`]+`)/g)) {
+        if (part.startsWith('`') && part.endsWith('`')) {
+          const code = document.createElement('code');
+          code.textContent = part.slice(1, -1);
+          parent.append(code);
+        } else {
+          parent.append(document.createTextNode(part));
+        }
+      }
+    }
+
+    function renderGuidePreview() {
+      const root = document.querySelector('#guide-preview');
+      root.replaceChildren();
+      let list = null;
+      let paragraph = [];
+
+      function flushParagraph() {
+        if (!paragraph.length) return;
+        const element = document.createElement('p');
+        appendInlineCode(element, paragraph.join(' '));
+        root.append(element);
+        paragraph = [];
+      }
+
+      for (const line of guideMarkdown.value.split('\n')) {
+        const heading = line.match(/^(#{1,6})\s+(.+)$/);
+        const bullet = line.match(/^\s*[-*+]\s+(.+)$/);
+        if (heading) {
+          flushParagraph();
+          list = null;
+          const element = document.createElement(`h${heading[1].length}`);
+          appendInlineCode(element, heading[2]);
+          root.append(element);
+        } else if (bullet) {
+          flushParagraph();
+          if (!list) {
+            list = document.createElement('ul');
+            root.append(list);
+          }
+          const item = document.createElement('li');
+          appendInlineCode(item, bullet[1]);
+          list.append(item);
+        } else if (!line.trim()) {
+          flushParagraph();
+          list = null;
+        } else {
+          list = null;
+          paragraph.push(line.trim());
+        }
+      }
+      flushParagraph();
+    }
+
+    function renderGuide(guide, markdown) {
+      document.querySelector('#guide-title').textContent = guide.title || `${guide.project || '项目'}升级指南`;
+      const sectionRoot = document.querySelector('#sections');
+      sectionRoot.replaceChildren();
+      const versions = guide.versions?.length ? guide.versions : [{
+        name: `${guide.from_ref} → ${guide.to_ref}`,
+        sections: guide.sections,
+      }];
+      for (const version of versions) {
+        const versionSection = document.createElement('section');
+        const heading = document.createElement('h3');
+        heading.textContent = version.name;
+        versionSection.append(heading);
+        if (version.from_ref && version.to_ref) {
+          const path = document.createElement('p');
+          path.textContent = `升级路径：${version.from_ref} → ${version.to_ref}`;
+          versionSection.append(path);
+        }
+        for (const title of ['新增功能', '变化内容', '升级注意事项']) {
+          const subsection = document.createElement('h4');
+          subsection.textContent = title;
+          versionSection.append(subsection);
+          const entries = version.sections?.[title] || [];
+          if (entries.length === 0) {
+            const paragraph = document.createElement('p');
+            paragraph.textContent = '本版本区间内暂无相关内容。';
+            versionSection.append(paragraph);
+            continue;
+          }
+          const list = document.createElement('ul');
+          for (const entry of entries) {
+            const item = document.createElement('li');
+            item.textContent = entry;
+            list.append(item);
+          }
+          versionSection.append(list);
+        }
+        sectionRoot.append(versionSection);
+      }
+      currentTitle = (guide.title || `${guide.project || '升级指南'}升级指南`).replace(/[\\/:*?"<>|\s]+/g, '-') || '升级指南';
+      guideMarkdown.value = markdown;
+      renderGuidePreview();
+      document.querySelector('#result').hidden = false;
+    }
+
     function renderChangelog(data) {
       document.querySelector('#changelog-path').textContent = `文件：${data.path}`;
       const root = document.querySelector('#changelog-history');
@@ -197,94 +282,6 @@ _PAGE = r"""<!doctype html>
         section.append(summary, body);
         root.append(section);
       }
-    }
-
-    function renderSortableEntries() {
-      const root = document.querySelector('#sortable-sections');
-      root.replaceChildren();
-      const lines = releaseBody.value.split('\n');
-      const headings = [];
-      lines.forEach((line, index) => {
-        if (/^##\s+/.test(line)) headings.push({ title: line.replace(/^##\s+/, ''), start: index });
-      });
-      for (let sectionIndex = 0; sectionIndex < headings.length; sectionIndex += 1) {
-        const heading = headings[sectionIndex];
-        const end = headings[sectionIndex + 1]?.start ?? lines.length;
-        const bulletStarts = [];
-        for (let index = heading.start + 1; index < end; index += 1) {
-          if (/^-\s+/.test(lines[index])) bulletStarts.push(index);
-        }
-        if (bulletStarts.length < 2) continue;
-        const title = document.createElement('h3');
-        title.textContent = `拖动条目调整「${heading.title}」顺序`;
-        const list = document.createElement('ul');
-        list.className = 'sortable';
-        const blocks = bulletStarts.map((start, index) => {
-          const blockEnd = bulletStarts[index + 1] ?? end;
-          return lines.slice(start, blockEnd);
-        });
-        function syncBlocks() {
-          const first = bulletStarts[0];
-          const replacement = Array.from(list.children).map(item => JSON.parse(item.dataset.block));
-          const next = [...lines.slice(0, first), ...replacement.flat(), ...lines.slice(end)];
-          releaseBody.value = next.join('\n');
-          renderSortableEntries();
-        }
-        blocks.forEach((block, index) => {
-          const item = document.createElement('li');
-          item.draggable = true;
-          item.dataset.block = JSON.stringify(block);
-          item.textContent = block[0].replace(/^\s*-\s+/, '').trim();
-          item.addEventListener('dragstart', () => item.classList.add('dragging'));
-          item.addEventListener('dragend', () => item.classList.remove('dragging'));
-          item.addEventListener('dragover', event => event.preventDefault());
-          item.addEventListener('drop', event => {
-            event.preventDefault();
-            const dragging = list.querySelector('.dragging');
-            if (!dragging || dragging === item) return;
-            const ordered = Array.from(list.children);
-            const from = ordered.indexOf(dragging);
-            const to = ordered.indexOf(item);
-            list.insertBefore(dragging, from < to ? item.nextSibling : item);
-            syncBlocks();
-          });
-          list.append(item);
-        });
-        root.append(title, list);
-      }
-    }
-
-    function renderGuide(guide, markdown) {
-      document.querySelector('#guide-title').textContent = guide.title || `${guide.project || '项目'}升级指南`;
-      const sectionRoot = document.querySelector('#sections');
-      sectionRoot.replaceChildren();
-      for (const title of ['新增功能', '变化内容', '升级注意事项']) {
-        const heading = document.createElement('h3');
-        heading.textContent = title;
-        sectionRoot.append(heading);
-        const entries = guide.sections?.[title] || [];
-        if (entries.length === 0) {
-          const paragraph = document.createElement('p');
-          paragraph.textContent = '本版本区间内暂无相关内容。';
-          sectionRoot.append(paragraph);
-          continue;
-        }
-        const list = document.createElement('ul');
-        for (const entry of entries) {
-          const item = document.createElement('li');
-          item.textContent = entry;
-          list.append(item);
-        }
-        sectionRoot.append(list);
-      }
-      currentMarkdown = markdown;
-      currentTitle = (guide.title || '升级指南').replace(/[\\/:*?"<>|\s]+/g, '-') || '升级指南';
-      document.querySelector('#markdown').textContent = markdown;
-      document.querySelector('#result').hidden = false;
-      releaseVersion.value = toSelect.value.replace(/^refs\/(?:tags|heads)\//, '');
-      releaseDate.value = new Date().toISOString().slice(0, 10);
-      releaseBody.value = markdown.split('\n').slice(4).join('\n').trim() + '\n';
-      renderSortableEntries();
     }
 
     generateButton.addEventListener('click', async () => {
@@ -309,15 +306,15 @@ _PAGE = r"""<!doctype html>
 
     document.querySelector('#copy').addEventListener('click', async () => {
       try {
-        await navigator.clipboard.writeText(currentMarkdown);
+        await navigator.clipboard.writeText(guideMarkdown.value);
         setStatus('Markdown 已复制到剪贴板。');
       } catch (_) {
-        setStatus('无法访问剪贴板，请展开 Markdown 源文后手动复制。', true);
+        setStatus('无法访问剪贴板，请从编辑区手动复制。', true);
       }
     });
 
-    document.querySelector('#download').addEventListener('click', () => {
-      const blob = new Blob([currentMarkdown], { type: 'text/markdown;charset=utf-8' });
+    document.querySelector('#download-button').addEventListener('click', () => {
+      const blob = new Blob([guideMarkdown.value], { type: 'text/markdown;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -326,36 +323,7 @@ _PAGE = r"""<!doctype html>
       URL.revokeObjectURL(url);
     });
 
-    releaseBody.addEventListener('input', renderSortableEntries);
-
-    async function updateChangelog(write) {
-      const button = document.querySelector(write ? '#write-changelog' : '#preview-changelog');
-      button.disabled = true;
-      setStatus(write ? '正在写入 CHANGELOG.md…' : '正在生成 CHANGELOG 更新预览…');
-      try {
-        const response = await fetch(write ? '/api/changelog/write' : '/api/changelog/preview', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ version: releaseVersion.value, date: releaseDate.value, body: releaseBody.value })
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || '更新 CHANGELOG 失败');
-        document.querySelector('#changelog-markdown').textContent = data.markdown;
-        document.querySelector('#changelog-preview').hidden = false;
-        if (write) {
-          renderChangelog(data.changelog);
-          setStatus('CHANGELOG.md 已更新。');
-        } else {
-          setStatus('CHANGELOG 更新预览已生成，请检查完整文件后再写入。');
-        }
-      } catch (error) {
-        setStatus(error.message || '更新 CHANGELOG 失败。', true);
-      } finally {
-        button.disabled = false;
-      }
-    }
-
-    document.querySelector('#preview-changelog').addEventListener('click', () => updateChangelog(false));
-    document.querySelector('#write-changelog').addEventListener('click', () => updateChangelog(true));
+    guideMarkdown.addEventListener('input', renderGuidePreview);
 
     async function loadChangelog() {
       try {
