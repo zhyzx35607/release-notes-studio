@@ -539,6 +539,38 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         "groups": group_changed_files(annotated_commits),
                     })
                     return
+                if path == "/api/checklist/export":
+                    repository = self._repo_for()
+                    items = payload.get("items")
+                    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+                        raise ValueError("发布条目列表格式无效。")
+                    final_items = preview_items(items)
+                    commits = [
+                        {**item, "subject": str(item.get("summary") or item.get("subject") or "").strip()}
+                        for item in final_items
+                    ]
+                    checklist = render_checklist_markdown("变更内容", items)
+                    body = "\n".join(checklist.splitlines()[2:]).strip()
+                    draft = generate_release_draft(
+                        repository,
+                        str(payload.get("from_tag", "")),
+                        str(payload.get("to_tag", "")),
+                        title=str(payload.get("title") or "").strip() or None,
+                        release_date=str(payload.get("release_date") or "").strip() or None,
+                        summary=str(payload.get("summary") or "").strip() or None,
+                        installation=str(payload.get("installation") or "").strip() or None,
+                        body=body,
+                        download_url=str(payload.get("download_url") or "").strip() or None,
+                        docs_url=str(payload.get("docs_url") or "").strip() or None,
+                        acknowledgements=str(payload.get("acknowledgements") or "").strip() or None,
+                        selected_commits=commits,
+                    )
+                    self._send_json(200, {
+                        "markdown": render_release_markdown(draft),
+                        "pending_count": pending_count(items),
+                        "included_count": len(final_items),
+                    })
+                    return
                 if path == "/api/preview":
                     repository = self._repo_for()
                     commits = payload.get("commits") or []

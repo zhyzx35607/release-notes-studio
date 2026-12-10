@@ -60,6 +60,9 @@
     .view-switch { display: flex; gap: 8px; padding: 12px 18px 0; }
     .view-switch .button[aria-pressed="true"] { color: white; background: var(--green); border-color: var(--green); }
     .count { color: var(--muted); font-size: 12px; padding: 10px 18px; background: #fafcfa; border-bottom: 1px solid #edf0ed; }
+    .manual-add { display: flex; gap: 8px; padding: 12px 18px; border-bottom: 1px solid #edf0ed; background: #fcfdfc; }
+    .manual-add input { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; font-size: 12px; }
+    .manual-add .button { flex: 0 0 auto; padding: 8px 10px; }
     .commit-list { max-height: 660px; overflow: auto; }
     .commit { display: grid; grid-template-columns: 86px minmax(0, 1fr); gap: 10px; padding: 14px 18px; border-bottom: 1px solid #edf0ed; }
     .commit:last-child { border-bottom: 0; }
@@ -560,7 +563,7 @@
         repo: $("#repo").value.trim(),
         include_other: $("#include-other").checked,
         audience: state.audience,
-        commits: state.commits.filter((commit) => commit.included !== false)
+        commits: state.commits.filter((commit) => commit.checked && commit.included !== false)
       };
       const data = await requestJson("/api/preview", {
         method: "POST",
@@ -568,6 +571,7 @@
         body: JSON.stringify(payload)
       });
       state.markdowns = data.markdowns || { user: data.markdown, developer: data.markdown };
+      state.previewDirty = false;
       const draft = data.draft || {};
       if (!$("#title").value.trim()) $("#title").value = draft.title || "";
       if (!$("#release-date").value) $("#release-date").value = draft.date || "";
@@ -710,7 +714,28 @@
     });
     $("#export").addEventListener("click", async () => {
       try {
-        const markdown = $("#markdown").value;
+        const data = await requestJson("/api/checklist/export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            from_tag: $("#from-tag").value.trim(),
+            to_tag: $("#to-tag").value.trim(),
+            title: $("#title").value.trim(),
+            release_date: $("#release-date").value,
+            summary: $("#summary").value,
+            installation: $("#installation").value,
+            download_url: $("#download-url").value,
+            docs_url: $("#docs-url").value,
+            acknowledgements: $("#acknowledgements").value,
+            items: state.commits.map((commit) => ({
+              ...commit,
+              summary: commit.subject,
+              checked: Boolean(commit.checked),
+              included: commit.included !== false
+            }))
+          })
+        });
+        const markdown = data.markdown;
         const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
@@ -720,7 +745,7 @@
         link.download = `${safeName}-${audienceName}.md`;
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
-        setStatus("Markdown 已导出", "success");
+        setStatus(`已导出 Markdown，包含 ${data.included_count} 条核对后的发布条目`, "success");
       } catch (error) { setStatus(error.message, "error"); }
     });
     $("#search").addEventListener("input", renderCommits);

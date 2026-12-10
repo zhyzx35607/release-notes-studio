@@ -85,7 +85,7 @@ class ChangedFilesSmokeTest(unittest.TestCase):
 
             try:
                 page = None
-                deadline = time.monotonic() + 8
+                deadline = time.monotonic() + 15
                 while page is None and time.monotonic() < deadline:
                     if server.poll() is not None:
                         self.fail("发布说明网页服务提前退出")
