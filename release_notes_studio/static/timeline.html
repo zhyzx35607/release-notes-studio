@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>版本时间线 · 发布说明工作台</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 15px/1.6 system-ui, -apple-system, "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+      color: #17211d;
+      background: #f3f6f3;
+      --ink: #17211d;
+      --muted: #66736d;
+      --line: #dbe3de;
+      --green: #176b4b;
+      --green-dark: #0e5037;
+      --soft-green: #e7f3ec;
+      --paper: #fff;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    button, input { font: inherit; }
+    .topbar { background: #123f31; color: #fff; border-bottom: 4px solid #7db58f; }
+    .topbar-inner { max-width: 1120px; margin: auto; padding: 17px 24px; display: flex; align-items: center; gap: 14px; }
+    .mark { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid #74a28d; border-radius: 10px; color: #bce4c9; font-weight: 800; }
+    .topbar h1 { margin: 0; font-size: 18px; }
+    .topbar p { margin: 2px 0 0; color: #c3d6cb; font-size: 13px; }
+    .topbar a { margin-left: auto; color: #e2f3e7; font-size: 13px; }
+    main { max-width: 1120px; padding: 28px 24px 48px; margin: auto; }
+    .panel { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 8px 24px #23362d08; }
+    .filters { padding: 18px; }
+    .filters h2, .detail h2 { margin: 0 0 13px; font-size: 17px; }
+    .filter-grid { display: grid; grid-template-columns: minmax(220px, 1fr) repeat(2, minmax(150px, .6fr)); gap: 12px; }
+    label { display: block; color: #34443b; font-size: 12px; font-weight: 700; }
+    input { width: 100%; margin-top: 6px; padding: 9px 10px; border: 1px solid #cbd6cf; border-radius: 7px; background: #fff; color: var(--ink); }
+    input:focus, button:focus-visible, a:focus-visible { outline: 3px solid #4b927055; outline-offset: 2px; }
+    .filter-actions, .detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 13px; }
+    .button { padding: 8px 12px; border: 1px solid #cbd6cf; border-radius: 7px; background: #fff; color: #263a30; font-weight: 700; font-size: 13px; cursor: pointer; }
+    .button:hover { background: #f4f8f5; }
+    .button.active, .button.primary { border-color: var(--green); background: var(--green); color: white; }
+    .button.download { border-color: #c5dfce; background: var(--soft-green); color: #155c40; }
+    .status { min-height: 1.5em; margin: 12px 0 0; color: var(--muted); font-size: 13px; }
+    .status.error { color: #a3312b; }
+    .content { display: grid; grid-template-columns: minmax(300px, .78fr) minmax(0, 1.22fr); gap: 16px; margin-top: 16px; align-items: start; }
+    .list-panel { overflow: hidden; }
+    .list-heading { padding: 14px 16px; border-bottom: 1px solid #e6ebe7; display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+    .list-heading h2 { margin: 0; font-size: 15px; }
+    .count { color: var(--muted); font-size: 12px; }
+    .release-list { max-height: 72vh; overflow: auto; }
+    .release { padding: 15px 16px; border-bottom: 1px solid #edf0ed; }
+    .release:last-child { border-bottom: 0; }
+    .release.selected { box-shadow: inset 3px 0 var(--green); background: #f7fbf8; }
+    .release-head { display: flex; align-items: baseline; gap: 10px; justify-content: space-between; }
+    .release h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+    .release time { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
+    .range { margin: 5px 0 10px; color: #54635a; font-size: 12px; overflow-wrap: anywhere; }
+    code { padding: 2px 4px; border-radius: 4px; background: #f0f3f0; color: #315342; font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .release .button { font-size: 12px; padding: 6px 9px; }
+    .detail { overflow: hidden; }
+    .detail-head { padding: 16px 18px; border-bottom: 1px solid #e6ebe7; }
+    .detail-head h2 { margin: 0; }
+    .detail-meta { margin: 5px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    .detail-content { padding: 16px 18px 18px; }
+    .audiences { display: flex; gap: 8px; flex-wrap: wrap; }
+    .markdown { min-height: 250px; max-height: 58vh; overflow: auto; margin: 14px 0 0; padding: 14px; border: 1px solid #e2e9e3; border-radius: 8px; background: #fbfdfb; color: #24352b; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.7 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .empty { padding: 34px 20px; text-align: center; color: #829087; font-size: 13px; }
+    [hidden] { display: none !important; }
+    @media (max-width: 760px) {
+      .topbar-inner { padding: 14px 16px; }
+      main { padding: 18px 14px 32px; }
+      .filter-grid, .content { grid-template-columns: 1fr; }
+      .release-list { max-height: 44vh; }
+      .markdown { max-height: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="mark" aria-hidden="true">RN</div>
+      <div><h1>版本时间线</h1><p>按发布时间浏览版本说明，并查看对应 Git 范围</p></div>
+      <a href="/">返回发布说明工作台</a>
+    </div>
+  </header>
+  <main>
+    <section class="panel filters" aria-labelledby="filter-title">
+      <h2 id="filter-title">筛选版本</h2>
+      <div class="filter-grid">
+        <label for="search">版本号或 Git 标签
+          <input id="search" type="search" placeholder="例如 1.2.0 或 v1.2.0" autocomplete="off">
+        </label>
+        <label for="date-from">发布时间起始
+          <input id="date-from" type="date">
+        </label>
+        <label for="date-to">发布时间截止
+          <input id="date-to" type="date">
+        </label>
+      </div>
+      <div class="filter-actions"><button id="clear-filters" class="button" type="button">清除筛选</button><button id="refresh" class="button" type="button">重新读取</button></div>
+      <p id="status" class="status" role="status" aria-live="polite">正在读取版本时间线…</p>
+    </section>
+
+    <div class="content">
+      <section class="panel list-panel" aria-labelledby="list-title">
+        <div class="list-heading"><h2 id="list-title">已发布版本</h2><span id="count" class="count"></span></div>
+        <div id="release-list" class="release-list"></div>
+      </section>
+      <section id="detail" class="panel detail" aria-labelledby="detail-title" hidden>
+        <div class="detail-head">
+          <h2 id="detail-title">版本说明</h2>
+          <p id="detail-meta" class="detail-meta"></p>
+        </div>
+        <div class="detail-content">
+          <div class="audiences" role="group" aria-label="选择说明受众">
+            <button type="button" class="button active" data-audience="user" aria-pressed="true">用户版</button>
+            <button type="button" class="button" data-audience="developer" aria-pressed="false">开发者版</button>
+          </div>
+          <pre id="markdown" class="markdown" aria-live="polite"></pre>
+          <div class="detail-actions"><button id="download" type="button" class="button download">下载用户版 Markdown</button></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const status = document.querySelector('#status');
+    const listRoot = document.querySelector('#release-list');
+    const detailPanel = document.querySelector('#detail');
+    const searchInput = document.querySelector('#search');
+    const fromInput = document.querySelector('#date-from');
+    const toInput = document.querySelector('#date-to');
+    let versions = [];
+    let selectedVersion = '';
+    let currentEntry = null;
+    let currentAudience = 'user';
+    let detailRequest = 0;
+
+    function setStatus(message, isError = false) {
+      status.textContent = message;
+      status.classList.toggle('error', isError);
+    }
+
+    function versionName(item) {
+      return String(item.version || item.name || item.tag || item.ref || '未命名版本');
+    }
+
+    function versionDate(item) {
+      return String(item.date || item.release_date || item.published_at || '');
+    }
+
+    function versionRange(item) {
+      const range = item.range && typeof item.range === 'object' ? item.range : {};
+      const from = item.from_ref || item.from_tag || item.from || range.from || '';
+      const to = item.to_ref || item.to_tag || item.to || item.tag || item.ref || range.to || '';
+      if (typeof item.range === 'string' && item.range) return item.range;
+      const commit = item.commit || item.sha || '';
+      if (from && to && from !== to) return `${from}..${to}`;
+      if (from || to) return String(to || from);
+      return commit ? String(commit) : '未提供 Git 范围';
+    }
+
+    function matches(item) {
+      const needle = searchInput.value.trim().toLocaleLowerCase();
+      const version = versionName(item).toLocaleLowerCase();
+      const tag = String(item.tag_name || item.tag_ref || item.tag || item.ref || '').toLocaleLowerCase();
+      const date = versionDate(item).slice(0, 10);
+      return (!needle || version.includes(needle) || tag.includes(needle))
+        && (!fromInput.value || (date && date >= fromInput.value))
+        && (!toInput.value || (date && date <= toInput.value));
+    }
+
+    function makeButton(label, handler, primary = false) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `button${primary ? ' primary' : ''}`;
+      button.textContent = label;
+      button.addEventListener('click', handler);
+      return button;
+    }
+
+    function renderList() {
+      const visible = versions.filter(matches).sort((a, b) => versionDate(b).localeCompare(versionDate(a)));
+      listRoot.replaceChildren();
+      document.querySelector('#count').textContent = `${visible.length} / ${versions.length} 个版本`;
+      if (!visible.length) {
+        const empty = document.createElement('p');
+        empty.className = 'empty';
+        empty.textContent = versions.length ? '没有符合筛选条件的版本。' : '仓库中尚无可浏览的版本。';
+        listRoot.append(empty);
+        return;
+      }
+      for (const item of visible) {
+        const name = versionName(item);
+        const card = document.createElement('article');
+        card.className = `release${selectedVersion === name ? ' selected' : ''}`;
+        const header = document.createElement('div');
+        header.className = 'release-head';
+        const title = document.createElement('h3');
+        title.textContent = name;
+        header.append(title);
+        const date = versionDate(item);
+        const time = document.createElement('time');
+        if (date) time.dateTime = date;
+        time.textContent = date || '发布时间未记录';
+        header.append(time);
+        const range = document.createElement('p');
+        range.className = 'range';
+        range.append('Git 范围：');
+        const code = document.createElement('code');
+        code.textContent = versionRange(item);
+        range.append(code);
+        card.append(header, range);
+        const actions = document.createElement('div');
+        actions.className = 'filter-actions';
+        actions.append(
+          makeButton('用户版说明', () => loadDetail(item, 'user'), selectedVersion === name && currentAudience === 'user'),
+          makeButton('开发者版说明', () => loadDetail(item, 'developer'), selectedVersion === name && currentAudience === 'developer')
+        );
+        card.append(actions);
+        listRoot.append(card);
+      }
+    }
+
+    function renderAudience() {
+      if (!currentEntry) return;
+      const markdowns = currentEntry.markdowns || {};
+      const markdown = currentAudience === 'developer'
+        ? currentEntry.developer_markdown || markdowns.developer || ''
+        : currentEntry.user_markdown || markdowns.user || '';
+      document.querySelector('#markdown').textContent = markdown || '该版本暂无此受众的 Markdown 说明。';
+      document.querySelector('#download').textContent = `导出 Markdown（${currentAudience === 'user' ? '用户版' : '开发者版'}）`;
+      document.querySelectorAll('[data-audience]').forEach(button => {
+        const active = button.dataset.audience === currentAudience;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+      });
+    }
+
+    async function loadDetail(item, audience = 'user') {
+      const requestId = ++detailRequest;
+      const name = versionName(item);
+      selectedVersion = name;
+      currentAudience = audience;
+      currentEntry = null;
+      detailPanel.hidden = false;
+      document.querySelector('#detail-title').textContent = `${name} 版本说明`;
+      document.querySelector('#detail-meta').textContent = `${versionDate(item) || '发布时间未记录'} · Git 范围：${versionRange(item)}`;
+      document.querySelector('#markdown').textContent = '正在读取版本说明…';
+      renderList();
+      try {
+        const response = await fetch('/api/timeline/detail', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ version: item.version || item.tag || item.ref || name })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '读取版本说明失败');
+        if (requestId !== detailRequest) return;
+        const entry = data.entry && typeof data.entry === 'object' ? data.entry : data;
+        currentEntry = {
+          ...entry,
+          markdowns: data.markdowns || entry.markdowns || {},
+          user_markdown: data.user_markdown || entry.user_markdown,
+          developer_markdown: data.developer_markdown || entry.developer_markdown
+        };
+        renderAudience();
+        setStatus(`已打开 ${name} 的版本说明。`);
+      } catch (error) {
+        if (requestId !== detailRequest) return;
+        document.querySelector('#markdown').textContent = error.message || '读取版本说明失败。';
+        setStatus(error.message || '读取版本说明失败。', true);
+      }
+    }
+
+    function downloadMarkdown() {
+      if (!currentEntry) return;
+      const markdowns = currentEntry.markdowns || {};
+      const markdown = currentAudience === 'developer'
+        ? currentEntry.developer_markdown || markdowns.developer || ''
+        : currentEntry.user_markdown || markdowns.user || '';
+      if (!markdown) {
+        setStatus('该受众暂无可导出的 Markdown。', true);
+        return;
+      }
+      const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const safeName = String(currentEntry.version || selectedVersion).replace(/[\\/:*?"<>|\s]+/g, '-');
+      link.href = url;
+      link.download = `${safeName}-${currentAudience === 'user' ? '用户版' : '开发者版'}.md`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    async function loadTimeline() {
+      setStatus('正在读取版本时间线…');
+      try {
+        const response = await fetch('/api/timeline');
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '读取版本时间线失败');
+        versions = Array.isArray(data.versions) ? data.versions : Array.isArray(data.entries) ? data.entries : [];
+        renderList();
+        setStatus(versions.length ? `已读取 ${versions.length} 个版本。` : '仓库中尚无可浏览的版本。');
+      } catch (error) {
+        versions = [];
+        renderList();
+        setStatus(error.message || '读取版本时间线失败。', true);
+      }
+    }
+
+    [searchInput, fromInput, toInput].forEach(input => input.addEventListener('input', renderList));
+    document.querySelector('#clear-filters').addEventListener('click', () => {
+      searchInput.value = '';
+      fromInput.value = '';
+      toInput.value = '';
+      renderList();
+      searchInput.focus();
+    });
+    document.querySelector('#refresh').addEventListener('click', loadTimeline);
+    document.querySelector('#download').addEventListener('click', downloadMarkdown);
+    document.querySelectorAll('[data-audience]').forEach(button => button.addEventListener('click', () => {
+      currentAudience = button.dataset.audience;
+      renderAudience();
+    }));
+    loadTimeline();
+  </script>
+</body>
+</html>

@@ -12,17 +12,18 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from .changelog import parse_changelog, read_changelog
 from .commit_picker import list_candidates, resolve_selected_commits
 from .core import (
+    classify_commits,
     collect_commits,
     group_changed_files,
     render_audience_views,
     render_markdown as render_changes_markdown,
 )
-from .contributor_credits import render_acknowledgements, summarize_contributors
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
 from .release_checklist import initialize_items, pending_count, preview_items
 from .github_release_publish import create_release, local_tags, repository_from_remote
 from .upgrade_guide import generate_upgrade_guide, list_versions, render_markdown
 from .illustrated_bundle import build_bundle, load_draft, read_asset, remove_asset, save_asset, save_draft
+from .version_timeline import timeline_entries
 from .contributor_credits.core import (
     list_contributors,
     render_markdown as render_contributor_credits,
@@ -467,6 +468,25 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 self.end_headers()
                 self.wfile.write(body)
                 return
+            if path == "/timeline":
+                body = (Path(__file__).parent / "static" / "timeline.html").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if path == "/api/timeline":
+                try:
+                    entries = timeline_entries(repo_path)
+                    entries = [
+                        {**entry, "tag": entry["tag_name"] or entry["tag_ref"]}
+                        for entry in entries
+                    ]
+                    self._send_json(200, {"entries": entries})
+                except (OSError, subprocess.CalledProcessError, ValueError) as error:
+                    self._send_json(400, {"error": str(error) or "读取版本时间线失败。"})
+                return
             if path == "/api/config":
                 self._send_json(200, {"repo": str(repo_path)})
                 return
@@ -543,6 +563,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 "/api/guide", "/api/commits", "/api/contributors", "/api/changed-files", "/api/preview",
                 "/api/checklist/preview", "/api/checklist/export", "/api/releases",
                 "/api/illustrated/draft", "/api/illustrated/assets", "/api/illustrated/export",
+                "/api/timeline/detail",
             }:
                 self._send_json(404, {"error": "未找到该页面。"})
                 return
@@ -578,6 +599,42 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 payload = json.loads(self.rfile.read(length))
                 if not isinstance(payload, dict):
                     raise ValueError("请求内容必须是 JSON 对象。")
+                if path == "/api/timeline/detail":
+                    repository = self._repo_for()
+                    requested_version = payload.get("version")
+                    if not isinstance(requested_version, str) or not requested_version.strip():
+                        raise ValueError("请提供要查看的版本号。")
+                    entries = timeline_entries(repository)
+                    entry = next(
+                        (
+                            item for item in entries
+                            if requested_version.strip() in {
+                                item["version"], item["tag_name"], item["tag_ref"]
+                            }
+                        ),
+                        None,
+                    )
+                    if entry is None:
+                        raise ValueError("未找到对应版本。")
+                    if entry["to_ref"]:
+                        commits = classify_commits(
+                            collect_commits(repository, entry["from_ref"], entry["to_ref"])
+                        )
+                        markdowns = render_audience_views(
+                            entry["heading"], commits, release_date=entry["date"]
+                        )
+                    else:
+                        markdown = f"# {entry['heading']}\n\n发布日期：{entry['date'] or '待填写'}\n\n{entry['body'].strip()}\n"
+                        markdowns = {
+                            "user": markdown,
+                            "developer": f"{markdown.rstrip()}\n\n## Git 历史\n\n此版本没有关联的 Git 标签或提交范围。\n",
+                        }
+                    public_entry = {
+                        **entry,
+                        "tag": entry["tag_name"] or entry["tag_ref"],
+                    }
+                    self._send_json(200, {"entry": public_entry, "markdowns": markdowns})
+                    return
                 if path == "/api/illustrated/draft":
                     if not isinstance(payload.get("markdown", ""), str):
                         raise ValueError("版本说明必须是 Markdown 文本。")
@@ -641,40 +698,6 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         for commit in commits
                     ]
                     self._send_json(200, {"commits": public_commits, "candidate_count": len(commits)})
-                    return
-                if path == "/api/contributors":
-                    repository = self._repo_for()
-                    from_tag = str(payload.get("from_tag", "")).strip()
-                    to_tag = str(payload.get("to_tag", "")).strip()
-                    if not from_tag or not to_tag:
-                        raise ValueError("请先选择起始版本和目标版本。")
-                    candidates = summarize_contributors(collect_commits(repository, from_tag, to_tag))
-                    for contributor in candidates:
-                        contributor["display_name"] = contributor["name"]
-                        contributor["selected"] = True
-
-                    submitted = payload.get("contributors")
-                    if submitted is not None:
-                        if not isinstance(submitted, list) or any(not isinstance(item, dict) for item in submitted):
-                            raise ValueError("贡献者列表格式无效。")
-                        submitted_by_id = {str(item.get("id", "")): item for item in submitted}
-                        known_ids = {str(item["id"]) for item in candidates}
-                        if set(submitted_by_id) - known_ids:
-                            raise ValueError("贡献者已不在当前版本范围内，请重新读取。")
-                        for contributor in candidates:
-                            item = submitted_by_id.get(str(contributor["id"]))
-                            contributor["selected"] = False
-                            if item is None:
-                                continue
-                            selected = item.get("selected", False)
-                            display_name = item.get("display_name", contributor["name"])
-                            if not isinstance(selected, bool) or not isinstance(display_name, str):
-                                raise ValueError("贡献者勾选状态或展示名称格式无效。")
-                            contributor["selected"] = selected
-                            contributor["display_name"] = display_name.strip() or contributor["name"]
-
-                    markdown = render_acknowledgements(candidates)
-                    self._send_json(200, {"contributors": candidates, "markdown": markdown})
                     return
                 if path == "/api/contributors":
                     repository = self._repo_for()

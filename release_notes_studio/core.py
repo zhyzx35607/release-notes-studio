@@ -31,7 +31,7 @@ _UPGRADE_NOTE_PATTERN = re.compile(
 def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[str, Any]]:
     """按 Git 标签范围从旧到新读取提交。"""
     repo_path = Path(repo).expanduser().resolve()
-    range_spec = f"{from_tag}..{to_tag}"
+    range_spec = f"{from_tag}..{to_tag}" if from_tag else to_tag
     result = subprocess.run(
         [
             "git",
