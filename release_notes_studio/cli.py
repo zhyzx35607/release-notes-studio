@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Sequence
 
 from .changelog import read_changelog, update_changelog, write_changelog
-from .changelog_export import convert_drafts
+from .changelog_export import convert_drafts, write_changelog as write_export_changelog
 from .contributor_credits import list_contributors, render_markdown as render_contributor_credits
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
 from .upgrade_guide import generate_upgrade_guide, render_markdown
@@ -215,8 +215,8 @@ def _run_changelog_export(args: argparse.Namespace) -> int:
     try:
         markdown = convert_drafts(args.sources, title=args.title).rstrip() + "\n"
         if args.output:
-            args.output.write_text(markdown, encoding="utf-8")
-            print(f"CHANGELOG 已导出：{args.output}")
+            output = write_export_changelog(args.output, markdown)
+            print(f"CHANGELOG 已导出：{output}")
         else:
             sys.stdout.write(markdown)
         return 0

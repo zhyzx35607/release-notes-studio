@@ -47,7 +47,7 @@ class ChangelogExportSmokeTest(unittest.TestCase):
 """,
                 encoding="utf-8",
             )
-            output = workdir / "CHANGELOG.md"
+            output = workdir / "导出" / "CHANGELOG.md"
             environment = os.environ.copy()
             environment["PYTHONPATH"] = os.pathsep.join(
                 (str(ROOT), environment.get("PYTHONPATH", ""))
@@ -59,8 +59,7 @@ class ChangelogExportSmokeTest(unittest.TestCase):
                     "-m",
                     "release_notes_studio",
                     "changelog-export",
-                    str(drafts / "v1.0.0.md"),
-                    str(drafts / "v1.2.0.md"),
+                    str(drafts),
                     "--title",
                     "示例项目更新日志",
                     "--output",
