@@ -1,0 +1,282 @@
+"""Small local web interface for generating Chinese upgrade guides."""
+
+from __future__ import annotations
+
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from .upgrade_guide import generate_upgrade_guide, list_versions, render_markdown
+
+
+_PAGE = r"""<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>升级指南工作台</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.6 system-ui, -apple-system, "Microsoft YaHei", sans-serif; color: #18212b; background: #f4f6f8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(920px, calc(100% - 32px)); margin: 48px auto; }
+    h1 { margin: 0 0 6px; font-size: 30px; }
+    .intro { margin: 0 0 24px; color: #536170; }
+    .panel, .result { background: white; border: 1px solid #dce2e8; border-radius: 12px; padding: 22px; box-shadow: 0 4px 18px #15202b0a; }
+    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    label { display: block; font-weight: 650; }
+    input { width: 100%; margin-top: 6px; padding: 10px 12px; border: 1px solid #b9c3ce; border-radius: 7px; background: #fff; color: inherit; font: inherit; }
+    button { padding: 9px 14px; border: 0; border-radius: 7px; background: #155eef; color: white; font: inherit; font-weight: 650; cursor: pointer; }
+    button.secondary { border: 1px solid #c7d0da; background: white; color: #22303e; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+    #status { min-height: 1.6em; margin: 10px 0 0; color: #526170; }
+    #status.error { color: #b42318; }
+    .result { margin-top: 20px; }
+    .result h2 { margin: 0 0 14px; font-size: 22px; }
+    .result h3 { margin: 22px 0 6px; font-size: 18px; }
+    .result ul { margin: 0; padding-left: 22px; }
+    .result li + li { margin-top: 6px; }
+    details { margin-top: 24px; border-top: 1px solid #e2e7ec; padding-top: 12px; }
+    summary { cursor: pointer; font-weight: 650; }
+    pre { overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    [hidden] { display: none !important; }
+    @media (max-width: 620px) { main { margin: 24px auto; } .fields { grid-template-columns: 1fr; gap: 10px; } .panel, .result { padding: 16px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>升级指南工作台</h1>
+    <p class="intro">选择两个 Git 版本，为发布说明整理新增功能、变化内容和升级注意事项。</p>
+    <section class="panel" aria-label="版本范围">
+      <div class="fields">
+        <label for="from-ref">起始版本
+          <input id="from-ref" list="from-options" placeholder="选择标签或输入提交哈希" disabled>
+          <datalist id="from-options"></datalist>
+        </label>
+        <label for="to-ref">目标版本
+          <input id="to-ref" list="to-options" placeholder="选择标签或输入提交哈希" disabled>
+          <datalist id="to-options"></datalist>
+        </label>
+      </div>
+      <div class="actions"><button id="generate" disabled>生成升级指南</button></div>
+      <p id="status" role="status" aria-live="polite">正在读取本地 Git 标签和分支…</p>
+    </section>
+    <section id="result" class="result" hidden aria-live="polite">
+      <h2 id="guide-title"></h2>
+      <div id="sections"></div>
+      <div class="actions">
+        <button id="copy" class="secondary">复制 Markdown</button>
+        <button id="download" class="secondary">导出 Markdown</button>
+      </div>
+      <details><summary>预览 Markdown 源文</summary><pre id="markdown"></pre></details>
+    </section>
+  </main>
+  <script>
+    const fromSelect = document.querySelector('#from-ref');
+    const toSelect = document.querySelector('#to-ref');
+    const generateButton = document.querySelector('#generate');
+    const status = document.querySelector('#status');
+    let currentMarkdown = '';
+    let currentTitle = '升级指南';
+
+    function setStatus(message, isError = false) {
+      status.textContent = message;
+      status.classList.toggle('error', isError);
+    }
+
+    async function loadVersions() {
+      try {
+        const response = await fetch('/api/versions');
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '读取 Git 版本失败');
+        const versions = data.versions || [];
+        const fromOptions = document.querySelector('#from-options');
+        const toOptions = document.querySelector('#to-options');
+        for (const datalist of [fromOptions, toOptions]) {
+          datalist.replaceChildren(...versions.map(item => {
+            const option = document.createElement('option');
+            option.value = item.ref;
+            option.label = item.label;
+            return option;
+          }));
+        }
+        fromSelect.disabled = false;
+        toSelect.disabled = false;
+        if (versions.length > 1) {
+          fromSelect.value = versions[1].ref;
+          toSelect.value = versions[0].ref;
+        } else if (versions.length === 1) {
+          fromSelect.value = versions[0].ref;
+          toSelect.value = versions[0].ref;
+        }
+        generateButton.disabled = false;
+        setStatus(versions.length ? '请选择标签或提交；也可以直接输入完整或简短提交哈希。' : '请输入仓库中的两个 Git 标签或提交哈希。');
+      } catch (error) {
+        setStatus(error.message || '读取 Git 版本失败。', true);
+      }
+    }
+
+    function renderGuide(guide, markdown) {
+      document.querySelector('#guide-title').textContent = guide.title || `${guide.project || '项目'}升级指南`;
+      const sectionRoot = document.querySelector('#sections');
+      sectionRoot.replaceChildren();
+      for (const title of ['新增功能', '变化内容', '升级注意事项']) {
+        const heading = document.createElement('h3');
+        heading.textContent = title;
+        sectionRoot.append(heading);
+        const entries = guide.sections?.[title] || [];
+        if (entries.length === 0) {
+          const paragraph = document.createElement('p');
+          paragraph.textContent = '本版本区间内暂无相关内容。';
+          sectionRoot.append(paragraph);
+          continue;
+        }
+        const list = document.createElement('ul');
+        for (const entry of entries) {
+          const item = document.createElement('li');
+          item.textContent = entry;
+          list.append(item);
+        }
+        sectionRoot.append(list);
+      }
+      currentMarkdown = markdown;
+      currentTitle = (guide.title || '升级指南').replace(/[\\/:*?"<>|\s]+/g, '-') || '升级指南';
+      document.querySelector('#markdown').textContent = markdown;
+      document.querySelector('#result').hidden = false;
+    }
+
+    generateButton.addEventListener('click', async () => {
+      generateButton.disabled = true;
+      setStatus('正在分析两个版本之间的 Git 变更…');
+      try {
+        const response = await fetch('/api/guide', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ from_ref: fromSelect.value, to_ref: toSelect.value })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '生成升级指南失败');
+        renderGuide(data.guide, data.markdown);
+        setStatus('升级指南已生成，可以复制或导出 Markdown。');
+      } catch (error) {
+        setStatus(error.message || '生成升级指南失败。', true);
+      } finally {
+        generateButton.disabled = false;
+      }
+    });
+
+    document.querySelector('#copy').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(currentMarkdown);
+        setStatus('Markdown 已复制到剪贴板。');
+      } catch (_) {
+        setStatus('无法访问剪贴板，请展开 Markdown 源文后手动复制。', true);
+      }
+    });
+
+    document.querySelector('#download').addEventListener('click', () => {
+      const blob = new Blob([currentMarkdown], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${currentTitle}.md`;
+      link.click();
+      URL.revokeObjectURL(url);
+    });
+
+    loadVersions();
+  </script>
+</body>
+</html>
+"""
+
+
+def _version_options(repo_path: Path) -> list[dict[str, str]]:
+    versions = list_versions(str(repo_path))
+    options = []
+    for item in versions:
+        if isinstance(item, dict):
+            ref = str(item.get("ref") or item.get("name") or "")
+            name = str(item.get("name") or ref)
+            kind = str(item.get("type") or "提交")
+            short_commit = str(item.get("commit") or "")[:7]
+            subject = str(item.get("subject") or "")
+            kind_label = {"tag": "标签", "branch": "分支", "commit": "提交"}.get(kind, kind)
+            label = f"{kind_label} · {name}"
+            if short_commit and kind != "commit" and name != short_commit:
+                label += f"（{short_commit}）"
+            if subject and subject not in name:
+                label += f" — {subject}"
+        else:
+            ref = str(item)
+            label = ref
+        if ref:
+            options.append({"ref": ref, "label": label})
+    return options
+
+
+def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
+    class UpgradeGuideHandler(BaseHTTPRequestHandler):
+        def _send_json(self, status_code: int, payload: dict) -> None:
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status_code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self) -> None:
+            path = urlsplit(self.path).path
+            if path == "/":
+                body = _PAGE.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if path == "/api/versions":
+                try:
+                    self._send_json(200, {"versions": _version_options(repo_path)})
+                except (OSError, ValueError) as error:
+                    self._send_json(400, {"error": str(error)})
+                return
+            self._send_json(404, {"error": "未找到该页面。"})
+
+        def do_POST(self) -> None:
+            if urlsplit(self.path).path != "/api/guide":
+                self._send_json(404, {"error": "未找到该页面。"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length < 1 or length > 65536:
+                    raise ValueError("请求内容无效。")
+                payload = json.loads(self.rfile.read(length))
+                from_ref = str(payload.get("from_ref", ""))
+                to_ref = str(payload.get("to_ref", ""))
+                guide = generate_upgrade_guide(str(repo_path), from_ref, to_ref)
+                self._send_json(200, {"guide": guide, "markdown": render_markdown(guide)})
+            except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
+                self._send_json(400, {"error": str(error) or "无法生成升级指南。"})
+
+        def log_message(self, format: str, *args: object) -> None:
+            # Keep the local terminal useful without logging every asset request.
+            if self.path != "/":
+                super().log_message(format, *args)
+
+    return UpgradeGuideHandler
+
+
+def serve(repo_path: str | Path, host: str = "localhost", port: int = 8000) -> None:
+    """Serve the local upgrade-guide UI for ``repo_path`` until interrupted."""
+    path = Path(repo_path).expanduser().resolve()
+    server = ThreadingHTTPServer((host, port), _handler(path))
+    print(f"升级指南工作台已启动：http://{host}:{server.server_port}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()

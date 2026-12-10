@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "release-notes-studio"
+version = "0.1.0"
+description = "从 Git 历史生成面向用户的中文发布说明和升级指南"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dependencies = []
+
+[project.scripts]
+release-notes-studio = "release_notes_studio.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["release_notes_studio*"]

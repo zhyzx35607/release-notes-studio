@@ -1,0 +1,149 @@
+"""End-to-end smoke test for the real CLI using a temporary Git repository."""
+
+import os
+import json
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.request import Request, urlopen
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class UpgradeGuideSmokeTest(unittest.TestCase):
+    def test_cli_generates_and_exports_guide_from_real_tags(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temp_dir:
+            temp_path = Path(temp_dir)
+            repo = temp_path / "示例项目"
+            repo.mkdir()
+
+            def git(*args):
+                subprocess.run(
+                    ["git", *args],
+                    cwd=repo,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+
+            git("init", "-q")
+            git("config", "user.name", "发布者")
+            git("config", "user.email", "smoke-test")
+
+            (repo / "app.py").write_text('def report(rows):\n    return rows\n', encoding="utf-8")
+            git("add", "app.py")
+            git("commit", "-qm", "建立报表基础版本")
+            git("tag", "v1.0")
+
+            (repo / "app.py").write_text(
+                'def report(rows):\n    return "CSV 报表"\n', encoding="utf-8"
+            )
+            git("commit", "-qam", "新增 CSV 报表导出功能")
+            git("tag", "v2.0")
+
+            env = os.environ.copy()
+            env["PYTHONPATH"] = os.pathsep.join(
+                (str(ROOT), env.get("PYTHONPATH", ""))
+            ).rstrip(os.pathsep)
+            command = [
+                sys.executable,
+                "-m",
+                "release_notes_studio",
+                "upgrade",
+                "--repo",
+                str(repo),
+                "v1.0",
+                "v2.0",
+            ]
+
+            result = subprocess.run(
+                command,
+                cwd=ROOT,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            for heading in ("新增功能", "变化内容", "升级注意事项"):
+                self.assertIn(heading, result.stdout)
+            self.assertIn("CSV", result.stdout)
+
+            markdown_path = temp_path / "升级指南.md"
+            exported = subprocess.run(
+                [*command, "--output", str(markdown_path)],
+                cwd=ROOT,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            markdown = markdown_path.read_text(encoding="utf-8")
+            self.assertEqual(exported.stdout.strip(), f"升级指南已导出：{markdown_path}")
+            for heading in ("新增功能", "变化内容", "升级注意事项"):
+                self.assertIn(heading, markdown)
+            self.assertIn("CSV", markdown)
+
+            with socket.socket() as probe:
+                probe.bind(("localhost", 0))
+                port = probe.getsockname()[1]
+            server = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "release_notes_studio",
+                    "web",
+                    "--repo",
+                    str(repo),
+                    "--port",
+                    str(port),
+                ],
+                cwd=ROOT,
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            base_url = f"http://localhost:{port}"
+            try:
+                page = None
+                deadline = time.monotonic() + 8
+                while page is None and time.monotonic() < deadline:
+                    if server.poll() is not None:
+                        self.fail("网页服务提前退出")
+                    try:
+                        with urlopen(base_url, timeout=1) as response:
+                            page = response.read().decode("utf-8")
+                    except OSError:
+                        time.sleep(0.05)
+                self.assertIsNotNone(page, "网页服务未在时限内启动")
+                self.assertIn("导出 Markdown", page)
+                self.assertIn("URL.createObjectURL", page)
+
+                with urlopen(f"{base_url}/api/versions") as response:
+                    versions = json.load(response)["versions"]
+                self.assertTrue(any("v1.0" in version["label"] for version in versions))
+                self.assertTrue(any("v2.0" in version["label"] for version in versions))
+
+                request = Request(
+                    f"{base_url}/api/guide",
+                    data=json.dumps(
+                        {"from_ref": "refs/tags/v1.0", "to_ref": "refs/tags/v2.0"}
+                    ).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urlopen(request) as response:
+                    web_result = json.load(response)
+                self.assertIn("CSV", web_result["markdown"])
+                for heading in ("新增功能", "变化内容", "升级注意事项"):
+                    self.assertIn(heading, web_result["markdown"])
+            finally:
+                server.terminate()
+                server.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,254 @@
+"""Git 升级指南生成逻辑。仅依赖 Git 和 Python 标准库。"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+
+FEATURE = "新增功能"
+CHANGES = "变化内容"
+NOTES = "升级注意事项"
+
+
+def _git(repo_path: str | Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(repo_path), *args],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if result.returncode:
+        message = result.stderr.strip() or "Git 命令执行失败"
+        raise ValueError(message)
+    return result.stdout
+
+
+def _resolve(repo_path: str | Path, ref: str) -> str:
+    if not ref or not ref.strip():
+        raise ValueError("请选择有效的 Git 版本")
+    try:
+        return _git(repo_path, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").strip()
+    except ValueError as error:
+        raise ValueError(f"无法在仓库中解析版本“{ref}”：{error}") from error
+
+
+def list_versions(repo_path: str | Path) -> list[dict[str, str]]:
+    """列出本地标签、分支和近期提交，供网页版本选择器直接使用。"""
+    output = _git(
+        repo_path,
+        "for-each-ref",
+        "--sort=-creatordate",
+        "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00",
+        "refs/tags",
+        "refs/heads",
+    )
+    versions: list[dict[str, str]] = []
+    for row in output.splitlines():
+        fields = row.split("\0")
+        if len(fields) < 3 or not fields[0]:
+            continue
+        ref, name, commit = fields[:3]
+        kind = "tag" if ref.startswith("refs/tags/") else "branch"
+        versions.append({"ref": ref, "name": name, "type": kind, "commit": commit})
+
+    recent = _git(repo_path, "log", "-n", "30", "--format=%H%x00%h%x00%s").splitlines()
+    for row in recent:
+        fields = row.split("\0", 2)
+        if len(fields) == 3:
+            commit, short, subject = fields
+            versions.append({
+                "ref": commit,
+                "name": f"{short} · {subject.strip()}",
+                "type": "commit",
+                "commit": short,
+            })
+    return versions
+
+
+def _read_commits(repo_path: str | Path, revision_range: str) -> list[dict[str, str]]:
+    output = _git(repo_path, "log", "--reverse", "--format=%H%x00%s%x00%b%x1e", revision_range)
+    commits = []
+    for record in output.split("\x1e"):
+        record = record.strip("\r\n")
+        if not record:
+            continue
+        fields = record.split("\0", 2)
+        if len(fields) == 3:
+            commits.append({"hash": fields[0], "subject": fields[1].strip(), "body": fields[2].strip()})
+    return commits
+
+
+def _read_changes(repo_path: str | Path, from_ref: str, to_ref: str) -> list[tuple[str, str]]:
+    output = _git(repo_path, "diff", "--find-renames", "--name-status", "-z", from_ref, to_ref)
+    fields = output.split("\0")
+    changes: list[tuple[str, str]] = []
+    index = 0
+    while index < len(fields):
+        status = fields[index]
+        index += 1
+        if not status:
+            continue
+        count = 2 if status.startswith(("R", "C")) else 1
+        paths = fields[index : index + count]
+        index += count
+        if paths:
+            changes.append((status, paths[-1]))
+    return changes
+
+
+def _subject(commit: dict[str, str]) -> str:
+    """去掉常见提交前缀，避免把内部提交格式原样当成指南标题。"""
+    subject = commit["subject"].strip()
+    match = re.match(r"^(?:feat|feature|fix|bugfix|perf|refactor|docs|chore|test|build|ci|style)(?:\([^)]*\))?(!)?:\s*", subject, re.I)
+    if match:
+        subject = subject[match.end() :]
+    return subject.strip() or commit["subject"]
+
+
+def _is_feature(commit: dict[str, str]) -> bool:
+    subject = commit["subject"].strip()
+    return bool(
+        re.match(r"^(?:feat|feature)(?:\([^)]*\))?!?:", subject, re.I)
+        or re.search(r"\b(add(?:s|ed)?|introduc(?:e|es|ed)|support(?:s|ed)?|implement(?:s|ed)?|new)\b", subject, re.I)
+        or re.search(r"新增|添加|支持|引入|实现", subject)
+    )
+
+
+def _is_breaking(commit: dict[str, str]) -> bool:
+    return bool(
+        re.match(r"^[a-z]+(?:\([^)]*\))?!:", commit["subject"], re.I)
+        or re.search(r"BREAKING CHANGE|不兼容|破坏性变更", commit["body"], re.I)
+    )
+
+
+def _is_change(commit: dict[str, str]) -> bool:
+    return bool(
+        re.match(r"^(?:fix|bugfix|perf|refactor|docs|chore|test|build|ci|style)(?:\([^)]*\))?!?:", commit["subject"], re.I)
+        or re.search(r"\b(fix(?:es|ed)?|change(?:s|d)?|update(?:s|d)?|improv(?:e|es|ed)|refactor(?:s|ed)?|remove(?:s|d)?|deprecat(?:e|es|ed))\b", commit["subject"], re.I)
+        or re.search(r"修复|调整|优化|更新|移除|弃用|重构|改进", commit["subject"])
+    )
+
+
+def _unique(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    result = []
+    for value in values:
+        value = value.strip().rstrip("。")
+        if value and value not in seen:
+            seen.add(value)
+            result.append(value)
+    return result
+
+
+def _path_group(path: str) -> str:
+    parts = Path(path).parts
+    return parts[0] if len(parts) > 1 else path
+
+
+def _upgrade_notes(changes: list[tuple[str, str]], commits: list[dict[str, str]]) -> list[str]:
+    paths = [path for _, path in changes]
+    lower = [path.lower() for path in paths]
+    notes: list[str] = []
+
+    migrations = [path for path in paths if re.search(r"(^|/)(migrations?|alembic|schema)(/|$)|\.(sql|prisma)$", path, re.I)]
+    if migrations:
+        notes.append("部署前检查并执行本次新增或调整的数据库迁移：" + "、".join(migrations[:5]) + "。")
+
+    configs = [path for path, low in zip(paths, lower) if re.search(r"(^|/)(\.env|config|settings)|\.(ya?ml|toml|ini|json)$", low)]
+    if configs:
+        notes.append("核对配置文件的新增、删除和默认值，合并到现有部署配置后再发布：" + "、".join(configs[:5]) + "。")
+
+    manifests = [path for path, low in zip(paths, lower) if Path(low).name in {
+        "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "requirements.txt",
+        "pyproject.toml", "poetry.lock", "cargo.toml", "cargo.lock", "go.mod", "go.sum",
+    }]
+    if manifests:
+        notes.append("重新安装或更新运行依赖后再部署：" + "、".join(manifests[:5]) + "。")
+
+    breaking = [_subject(commit) for commit in commits if _is_breaking(commit)]
+    if breaking:
+        notes.append("发布前确认以下不兼容变更及其迁移安排：" + "；".join(breaking[:5]) + "。")
+
+    if not notes:
+        notes.append("未从本次 Git 差异中识别到强制迁移项；建议在预发布环境完成关键流程回归后再升级。")
+    return notes
+
+
+def generate_upgrade_guide(
+    repo_path: str | Path,
+    from_ref: str,
+    to_ref: str,
+    project_name: str | None = None,
+) -> dict[str, Any]:
+    """读取两个有效 Git 版本间的提交和文件差异，整理三段式中文升级指南。"""
+    from_commit = _resolve(repo_path, from_ref)
+    to_commit = _resolve(repo_path, to_ref)
+    if from_commit == to_commit:
+        raise ValueError("起始版本和目标版本指向同一个提交，无法生成升级指南")
+
+    commits = _read_commits(repo_path, f"{from_commit}..{to_commit}")
+    changes = _read_changes(repo_path, from_commit, to_commit)
+    features: list[str] = []
+    updates: list[str] = []
+    for commit in commits:
+        description = _subject(commit)
+        if _is_feature(commit):
+            if re.match(r"^(?:新增|添加|引入)\s*", description):
+                features.append(f"{description.rstrip('。')}。")
+            else:
+                features.append(f"新增能力：{description.rstrip('。')}。")
+        elif _is_change(commit):
+            updates.append(f"本次调整：{description}。")
+
+    # 未按类别标注的提交仍提供本次版本的实际影响范围，避免生成空洞的变更列表。
+    if not updates and changes:
+        counts = Counter(_path_group(path) for _, path in changes)
+        areas = "、".join(name for name, _ in counts.most_common(4))
+        updates.append(f"版本间共有 {len(changes)} 个文件发生变化，主要涉及 {areas}。")
+    elif changes:
+        added = sum(status.startswith("A") for status, _ in changes)
+        removed = sum(status.startswith("D") for status, _ in changes)
+        if added or removed:
+            updates.append(f"文件范围：新增 {added} 个、删除 {removed} 个（共涉及 {len(changes)} 个文件）。")
+
+    if not features:
+        features.append("提交说明中未识别到明确标注的新功能；可结合本次代码差异补充对用户可见的能力。")
+    if not updates:
+        updates.append("未发现可归纳的行为调整；请按本次发布范围复核具体改动。")
+
+    project = project_name.strip() if project_name and project_name.strip() else Path(repo_path).resolve().name
+    return {
+        "project": project,
+        "from_ref": from_ref,
+        "to_ref": to_ref,
+        "sections": {
+            FEATURE: _unique(features),
+            CHANGES: _unique(updates),
+            NOTES: _unique(_upgrade_notes(changes, commits)),
+        },
+    }
+
+
+def render_markdown(guide: dict[str, Any]) -> str:
+    """将指南渲染成便于发布和复制的 Markdown。"""
+    sections = guide["sections"]
+    from_ref = guide["from_ref"]
+    to_ref = guide["to_ref"]
+    for prefix in ("refs/tags/", "refs/heads/"):
+        from_ref = from_ref.removeprefix(prefix)
+        to_ref = to_ref.removeprefix(prefix)
+    lines = [
+        f"# {guide['project']} 升级指南：{from_ref} → {to_ref}",
+        "",
+        f"对比版本：`{from_ref}` → `{to_ref}`",
+    ]
+    for title in (FEATURE, CHANGES, NOTES):
+        lines.extend(["", f"## {title}", ""])
+        lines.extend(f"- {item}" for item in sections[title])
+    return "\n".join(lines).rstrip() + "\n"
