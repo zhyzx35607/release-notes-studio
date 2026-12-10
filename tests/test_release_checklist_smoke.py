@@ -136,6 +136,20 @@ class ReleaseChecklistSmokeTest(unittest.TestCase):
                 self.assertIn("新增高级筛选", markdown)
                 self.assertNotIn("修复导出编码", markdown)
 
+                plain_text_export = post("/api/checklist/export", {
+                    "title": "v1.1.0 发布说明",
+                    "release_date": "2025-04-15",
+                    "from_tag": "v1.0.0",
+                    "to_tag": "v1.1.0",
+                    "items": items,
+                })
+                self.assertEqual(plain_text_export["pending_count"], 0)
+                self.assertEqual(plain_text_export["included_count"], 3)
+                self.assertIn("# v1.1.0 发布说明", plain_text_export["markdown"])
+                self.assertIn("支持跨目录快速搜索", plain_text_export["markdown"])
+                self.assertIn("新增高级筛选", plain_text_export["markdown"])
+                self.assertNotIn("修复导出编码", plain_text_export["markdown"])
+
                 confirmed_body = "## 已确认正文\n\n按维护者审阅后的 Markdown 发布。"
                 confirmed = post("/api/checklist/preview", {
                     "title": "v1.1.0 发布说明",

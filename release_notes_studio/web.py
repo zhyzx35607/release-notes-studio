@@ -7,7 +7,7 @@ import re
 import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .changelog import parse_changelog, read_changelog
 from .core import (
@@ -21,6 +21,7 @@ from .release_draft import generate_release_draft, render_markdown as render_rel
 from .release_checklist import initialize_items, pending_count, preview_items
 from .github_release_publish import create_release, local_tags, repository_from_remote
 from .upgrade_guide import generate_upgrade_guide, list_versions, render_markdown
+from .illustrated_bundle import build_bundle, load_draft, read_asset, remove_asset, save_asset, save_draft
 
 
 _PAGE = r"""<!doctype html>
@@ -463,6 +464,25 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
             if path == "/api/config":
                 self._send_json(200, {"repo": str(repo_path)})
                 return
+            if path == "/api/illustrated/draft":
+                try:
+                    self._send_json(200, load_draft(repo_path))
+                except (OSError, ValueError, json.JSONDecodeError) as error:
+                    self._send_json(400, {"error": str(error)})
+                return
+            if path.startswith("/api/illustrated/assets/"):
+                asset_id = path.rsplit("/", 1)[-1]
+                try:
+                    data, content_type = read_asset(repo_path, asset_id)
+                    self.send_response(200)
+                    self.send_header("Content-Type", content_type)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(data)
+                except (OSError, ValueError) as error:
+                    self._send_json(404, {"error": str(error)})
+                return
             if path == "/api/release-config":
                 try:
                     query = parse_qs(urlsplit(self.path).query)
@@ -513,8 +533,30 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             path = urlsplit(self.path).path
-            if path not in {"/api/guide", "/api/commits", "/api/changed-files", "/api/preview", "/api/checklist/preview", "/api/releases"}:
+            if path not in {
+                "/api/guide", "/api/commits", "/api/changed-files", "/api/preview",
+                "/api/checklist/preview", "/api/checklist/export", "/api/releases",
+                "/api/illustrated/draft", "/api/illustrated/assets", "/api/illustrated/export",
+            }:
                 self._send_json(404, {"error": "未找到该页面。"})
+                return
+            if path == "/api/illustrated/assets":
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if length < 1 or length > 12 * 1_048_576:
+                        raise ValueError("截图大小须在 1 字节到 12 MiB 之间。")
+                    data = self.rfile.read(length)
+                    if len(data) != length:
+                        raise ValueError("截图上传不完整。")
+                    asset = save_asset(
+                        repo_path,
+                        unquote(self.headers.get("X-File-Name", "截图")),
+                        self.headers.get("Content-Type", ""),
+                        data,
+                    )
+                    self._send_json(201, asset)
+                except (OSError, ValueError) as error:
+                    self._send_json(400, {"error": str(error)})
                 return
             if path == "/api/releases":
                 origin = self.headers.get("Origin")
@@ -530,6 +572,28 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 payload = json.loads(self.rfile.read(length))
                 if not isinstance(payload, dict):
                     raise ValueError("请求内容必须是 JSON 对象。")
+                if path == "/api/illustrated/draft":
+                    if not isinstance(payload.get("markdown", ""), str):
+                        raise ValueError("版本说明必须是 Markdown 文本。")
+                    save_draft(repo_path, payload)
+                    self._send_json(200, {"saved": True})
+                    return
+                if path == "/api/illustrated/export":
+                    markdown = payload.get("markdown")
+                    if not isinstance(markdown, str):
+                        raise ValueError("版本说明必须是 Markdown 文本。")
+                    title = str(payload.get("title") or "版本说明")
+                    archive, filename = build_bundle(repo_path, markdown, title)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/zip")
+                    self.send_header("Content-Length", str(len(archive)))
+                    self.send_header(
+                        "Content-Disposition",
+                        f"attachment; filename*=UTF-8''{quote(filename)}",
+                    )
+                    self.end_headers()
+                    self.wfile.write(archive)
+                    return
                 if path == "/api/releases":
                     repository = repository_from_remote(repo_path, str(payload.get("repository") or "").strip() or None)
                     tag = str(payload.get("tag") or "").strip()
@@ -596,8 +660,6 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         {**item, "subject": str(item.get("summary") or item.get("subject") or "").strip()}
                         for item in final_items
                     ]
-                    checklist = render_checklist_markdown("变更内容", items)
-                    body = "\n".join(checklist.splitlines()[2:]).strip()
                     draft = generate_release_draft(
                         repository,
                         str(payload.get("from_tag", "")),
@@ -606,7 +668,6 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         release_date=str(payload.get("release_date") or "").strip() or None,
                         summary=str(payload.get("summary") or "").strip() or None,
                         installation=str(payload.get("installation") or "").strip() or None,
-                        body=body,
                         download_url=str(payload.get("download_url") or "").strip() or None,
                         docs_url=str(payload.get("docs_url") or "").strip() or None,
                         acknowledgements=str(payload.get("acknowledgements") or "").strip() or None,
@@ -724,6 +785,20 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 if isinstance(error, subprocess.CalledProcessError) and error.stderr:
                     detail = error.stderr.decode("utf-8", errors="replace").strip() if isinstance(error.stderr, bytes) else error.stderr.strip()
                 self._send_json(400, {"error": detail or "无法生成发布草稿。"})
+
+        def do_DELETE(self) -> None:
+            path = urlsplit(self.path).path
+            if not path.startswith("/api/illustrated/assets/"):
+                self._send_json(404, {"error": "未找到该页面。"})
+                return
+            asset_id = path.rsplit("/", 1)[-1]
+            try:
+                remove_asset(repo_path, asset_id)
+                self.send_response(204)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            except (OSError, ValueError) as error:
+                self._send_json(404, {"error": str(error)})
 
         def log_message(self, format: str, *args: object) -> None:
             # Keep the local terminal useful without logging every asset request.

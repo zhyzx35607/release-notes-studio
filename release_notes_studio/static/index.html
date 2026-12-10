@@ -129,6 +129,29 @@
     .audience-button[aria-pressed="true"] { color: white; background: var(--green); border-color: var(--green); }
     .preview { border-top: 1px solid #e7ece8; background: #fbfcfb; padding: 16px 18px; min-height: 270px; max-height: 570px; overflow: auto; }
     .markdown-editor { display: block; width: 100%; min-height: 320px; margin: 0; padding: 0; border: 0; background: transparent; color: #283a31; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 12px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; resize: vertical; }
+    .illustrated-tools { padding: 15px 18px; border-top: 1px solid #e6ebe7; background: #fff; }
+    .illustrated-tools h3, .illustrated-preview h3 { margin: 0; font-size: 13px; }
+    .illustrated-tools-grid { display: grid; grid-template-columns: minmax(190px, 1fr) minmax(190px, 1fr); gap: 10px; margin-top: 11px; }
+    .illustrated-tools-grid input { margin-top: 5px; padding: 8px 9px; font-size: 12px; }
+    .illustrated-tools-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .illustrated-status { min-height: 18px; margin-top: 8px; color: var(--muted); font-size: 12px; }
+    .illustrated-status.error { color: var(--red); }
+    .illustrated-status.success { color: var(--green); }
+    .illustrated-preview { padding: 15px 18px 18px; border-top: 1px solid #e6ebe7; background: #fbfcfb; }
+    .illustrated-preview-body { margin-top: 10px; color: #283a31; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+    .illustrated-preview-body > :first-child { margin-top: 0; }
+    .illustrated-preview-body > :last-child { margin-bottom: 0; }
+    .illustrated-preview-body h1, .illustrated-preview-body h2, .illustrated-preview-body h3,
+    .illustrated-preview-body h4, .illustrated-preview-body h5, .illustrated-preview-body h6 { margin: 1em 0 .35em; white-space: normal; }
+    .illustrated-preview-body p, .illustrated-preview-body .preview-list-item { margin: 0 0 .65em; white-space: pre-wrap; }
+    .illustrated-preview-body .preview-list-item { padding-left: 1.2em; text-indent: -1.2em; }
+    .illustrated-preview-body pre { padding: 10px; border-radius: 7px; background: #f0f4f1; white-space: pre-wrap; }
+    .illustrated-image { display: inline-grid; max-width: min(100%, 620px); margin: 8px 10px 12px 0; vertical-align: top; }
+    .illustrated-image img { display: block; max-width: 100%; max-height: 420px; border: 1px solid #dbe3de; border-radius: 7px; object-fit: contain; background: white; }
+    .illustrated-image figcaption { margin-top: 4px; color: #536259; font-size: 12px; }
+    .illustrated-image-actions { display: flex; gap: 6px; margin-top: 7px; }
+    .illustrated-image-actions .button { padding: 5px 8px; font-size: 11px; }
+    .illustrated-empty { color: var(--muted); font-size: 12px; }
     .status { min-height: 20px; color: var(--muted); font-size: 12px; }
     .status.error { color: var(--red); }
     .status.success { color: var(--green); }
@@ -150,6 +173,7 @@
       .commit { grid-template-columns: 72px minmax(0, 1fr); padding-right: 12px; padding-left: 12px; }
       .manual-item-form { align-items: stretch; flex-direction: column; }
       .manual-item-form .button { align-self: flex-start; }
+      .illustrated-tools-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -230,6 +254,7 @@
           <button id="preview-button" class="button" type="button">重新生成两版</button>
           <button id="copy" class="button" type="button">复制当前版本</button>
           <button id="export" class="button export" type="button" disabled>下载当前版本</button>
+          <button id="illustrated-export" class="button primary" type="button">下载 ZIP 图文包</button>
         </div>
     <section class="checklist-export" aria-labelledby="checklist-heading">
           <h3 id="checklist-heading">发布核对</h3>
@@ -275,6 +300,23 @@
           <button id="audience-developer" class="button audience-button" type="button" data-audience="developer" aria-pressed="false">开发者版</button>
         </div>
         <div class="preview"><textarea id="markdown" class="markdown-editor" aria-label="编辑当前版本 Markdown" spellcheck="false" placeholder="生成草稿后，可在此编辑用户版或开发者版 Markdown。"></textarea></div>
+        <section class="illustrated-tools" aria-labelledby="illustrated-tools-heading">
+          <h3 id="illustrated-tools-heading">添加效果截图</h3>
+          <div class="illustrated-tools-grid">
+            <label for="illustrated-file">本地截图<input id="illustrated-file" type="file" accept="image/*"></label>
+            <label for="illustrated-caption">图片说明<input id="illustrated-caption" type="text" placeholder="例如：批量导出后的结果页面"></label>
+          </div>
+          <div class="illustrated-tools-actions">
+            <button id="illustrated-upload" class="button" type="button">上传截图</button>
+            <button id="illustrated-insert" class="button primary" type="button" disabled>插入到光标位置</button>
+          </div>
+          <div id="illustrated-status" class="illustrated-status" role="status"></div>
+          <input id="illustrated-replace-file" type="file" accept="image/*" hidden>
+        </section>
+        <section class="illustrated-preview" aria-labelledby="illustrated-preview-heading">
+          <h3 id="illustrated-preview-heading">当前版本预览</h3>
+          <div id="illustrated-preview-body" class="illustrated-preview-body" aria-live="polite"></div>
+        </section>
       </section>
     </section>
   </main>
@@ -292,8 +334,15 @@
       releasePreview: null,
       releaseCreated: false,
       manualDraftFields: { summary: false, installation: false },
-      previewIsFresh: false
+      previewIsFresh: false,
+      illustratedDraftLoaded: false,
+      illustratedPendingAsset: null,
+      illustratedImageToReplace: null,
+      illustratedSelection: { start: 0, end: 0 }
     };
+    const illustratedImagePattern = /!\[((?:\\.|[^\]])*)\]\((images\/[A-Za-z0-9_-]+\.[A-Za-z0-9]{1,8})\)/g;
+    let illustratedDraftTimer = null;
+    let illustratedSaveChain = Promise.resolve();
 
     function setStatus(message, type = "") {
       const element = $("#status");
@@ -306,6 +355,78 @@
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || `请求失败（${response.status}）`);
       return data;
+    }
+
+    function setIllustratedStatus(message, type = "") {
+      const element = $("#illustrated-status");
+      element.textContent = message;
+      element.className = `illustrated-status ${type}`;
+    }
+
+    function illustratedDraftPayload(audience = state.audience, markdown = state.markdowns[audience]) {
+      return {
+        markdown: markdown || "",
+        markdowns: { ...state.markdowns, [audience]: markdown || "" },
+        title: $("#title").value.trim(),
+        from_tag: $("#from-tag").value.trim(),
+        to_tag: $("#to-tag").value.trim(),
+        audience
+      };
+    }
+
+    function saveIllustratedDraft(payload) {
+      const operation = illustratedSaveChain.catch(() => {}).then(() => requestJson("/api/illustrated/draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      }));
+      illustratedSaveChain = operation;
+      return operation.then((result) => {
+        if (payload.audience === state.audience && payload.markdown === $("#markdown").value) {
+          setIllustratedStatus("草稿已保存。", "success");
+        }
+        return result;
+      });
+    }
+
+    function scheduleIllustratedDraftSave(audience = state.audience, markdown = state.markdowns[audience]) {
+      if (!state.illustratedDraftLoaded) return;
+      clearTimeout(illustratedDraftTimer);
+      const payload = illustratedDraftPayload(audience, markdown);
+      illustratedDraftTimer = setTimeout(() => {
+        saveIllustratedDraft(payload).catch((error) => setIllustratedStatus(error.message, "error"));
+      }, 350);
+    }
+
+    function saveIllustratedDraftNow(audience = state.audience, markdown = state.markdowns[audience]) {
+      if (!state.illustratedDraftLoaded) return Promise.resolve();
+      clearTimeout(illustratedDraftTimer);
+      return saveIllustratedDraft(illustratedDraftPayload(audience, markdown));
+    }
+
+    async function loadIllustratedDraft() {
+      try {
+        const draft = await requestJson("/api/illustrated/draft");
+        state.audience = draft.audience === "developer" ? "developer" : "user";
+        if (draft.markdowns && typeof draft.markdowns === "object") {
+          state.markdowns = {
+            user: typeof draft.markdowns.user === "string" ? draft.markdowns.user : "",
+            developer: typeof draft.markdowns.developer === "string" ? draft.markdowns.developer : ""
+          };
+        }
+        state.markdowns[state.audience] = typeof draft.markdown === "string"
+          ? draft.markdown
+          : state.markdowns[state.audience];
+        if (draft.title) $("#title").value = draft.title;
+        if (draft.from_tag) $("#from-tag").value = draft.from_tag;
+        if (draft.to_tag) $("#to-tag").value = draft.to_tag;
+        state.illustratedDraftLoaded = true;
+        renderAudience();
+        setIllustratedStatus(state.markdowns[state.audience] ? "已恢复上次保存的图文草稿。" : "截图和说明会保存在当前版本草稿中。");
+      } catch (error) {
+        state.illustratedDraftLoaded = true;
+        setIllustratedStatus(`无法读取图文草稿：${error.message}`, "error");
+      }
     }
 
     function selectedCategories() {
@@ -621,6 +742,315 @@
       $("#markdown").value = state.markdowns[state.audience];
       $("#audience-user").setAttribute("aria-pressed", String(state.audience === "user"));
       $("#audience-developer").setAttribute("aria-pressed", String(state.audience === "developer"));
+      renderIllustratedPreview();
+      scheduleIllustratedDraftSave(state.audience, state.markdowns[state.audience]);
+    }
+
+    function imageReferences(markdown) {
+      const references = [];
+      const pattern = new RegExp(illustratedImagePattern.source, "g");
+      for (const match of markdown.matchAll(pattern)) {
+        references.push({
+          source: match[0],
+          alt: match[1].replace(/\\([\\\]])/g, "$1"),
+          altSource: match[1],
+          path: match[2],
+          start: match.index,
+          end: match.index + match[0].length
+        });
+      }
+      return references;
+    }
+
+    function appendSafeInlineText(parent, text) {
+      const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+|mailto:[^)\s]+)\))/g;
+      let position = 0;
+      for (const match of text.matchAll(pattern)) {
+        parent.append(document.createTextNode(text.slice(position, match.index)));
+        if (match[1].startsWith("**")) {
+          const strong = document.createElement("strong");
+          strong.textContent = match[1].slice(2, -2);
+          parent.append(strong);
+        } else if (match[1].startsWith("`")) {
+          const code = document.createElement("code");
+          code.textContent = match[1].slice(1, -1);
+          parent.append(code);
+        } else if (match[1].startsWith("*")) {
+          const emphasis = document.createElement("em");
+          emphasis.textContent = match[1].slice(1, -1);
+          parent.append(emphasis);
+        } else {
+          const link = document.createElement("a");
+          link.href = match[3];
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = match[2];
+          parent.append(link);
+        }
+        position = match.index + match[0].length;
+      }
+      parent.append(document.createTextNode(text.slice(position)));
+    }
+
+    function appendImageReference(parent, reference) {
+      const assetId = reference.path.match(/^images\/([A-Za-z0-9_-]+)\.[A-Za-z0-9]{1,8}$/)?.[1];
+      if (!assetId) {
+        appendSafeInlineText(parent, reference.source);
+        return;
+      }
+      const figure = document.createElement("figure");
+      figure.className = "illustrated-image";
+      const image = document.createElement("img");
+      image.src = `/api/illustrated/assets/${encodeURIComponent(assetId)}`;
+      image.alt = reference.alt;
+      image.loading = "lazy";
+      figure.append(image);
+      if (reference.alt) {
+        const caption = document.createElement("figcaption");
+        caption.textContent = reference.alt;
+        figure.append(caption);
+      }
+      const actions = document.createElement("div");
+      actions.className = "illustrated-image-actions";
+      const replaceButton = document.createElement("button");
+      replaceButton.type = "button";
+      replaceButton.className = "button";
+      replaceButton.textContent = "替换";
+      replaceButton.addEventListener("click", () => {
+        state.illustratedImageToReplace = reference;
+        $("#illustrated-replace-file").value = "";
+        $("#illustrated-replace-file").click();
+      });
+      const removeButton = document.createElement("button");
+      removeButton.type = "button";
+      removeButton.className = "button";
+      removeButton.textContent = "移除";
+      removeButton.addEventListener("click", () => removeIllustratedImage(reference));
+      actions.append(replaceButton, removeButton);
+      figure.append(actions);
+      parent.append(figure);
+    }
+
+    function renderIllustratedPreview() {
+      const preview = $("#illustrated-preview-body");
+      const markdown = $("#markdown").value;
+      preview.replaceChildren();
+      if (!markdown.trim()) {
+        const empty = document.createElement("p");
+        empty.className = "illustrated-empty";
+        empty.textContent = "编辑 Markdown 后，文字与截图会按文档顺序显示在这里。";
+        preview.append(empty);
+        return;
+      }
+
+      let sourcePosition = 0;
+      let codeBlock = null;
+      for (const rawLine of markdown.split("\n")) {
+        const line = rawLine.replace(/\r$/, "");
+        const trimmed = line.trim();
+        if (trimmed.startsWith("```")) {
+          if (codeBlock) {
+            codeBlock = null;
+          } else {
+            const block = document.createElement("pre");
+            codeBlock = document.createElement("code");
+            block.append(codeBlock);
+            preview.append(block);
+          }
+          sourcePosition += rawLine.length + 1;
+          continue;
+        }
+        if (codeBlock) {
+          codeBlock.textContent += `${line}\n`;
+          sourcePosition += rawLine.length + 1;
+          continue;
+        }
+        if (!trimmed) {
+          sourcePosition += rawLine.length + 1;
+          continue;
+        }
+
+        let content = line;
+        let contentOffset = 0;
+        let listPrefix = "";
+        let block;
+        const heading = /^(#{1,6})\s+(.+)$/.exec(line);
+        const listItem = /^(\s*)([-*+]\s+|\d+[.)]\s+)(.*)$/.exec(line);
+        if (heading) {
+          block = document.createElement(`h${heading[1].length}`);
+          content = heading[2];
+          contentOffset = line.indexOf(content);
+        } else if (listItem) {
+          block = document.createElement("div");
+          block.className = "preview-list-item";
+          listPrefix = `${listItem[1]}• `;
+          content = listItem[3];
+          contentOffset = line.length - content.length;
+        } else {
+          block = document.createElement("p");
+        }
+        if (listPrefix) block.append(document.createTextNode(listPrefix));
+
+        const pattern = new RegExp(illustratedImagePattern.source, "g");
+        let position = 0;
+        for (const match of content.matchAll(pattern)) {
+          appendSafeInlineText(block, content.slice(position, match.index));
+          const start = sourcePosition + contentOffset + match.index;
+          appendImageReference(block, {
+            source: match[0],
+            alt: match[1].replace(/\\([\\\]])/g, "$1"),
+            altSource: match[1],
+            path: match[2],
+            start,
+            end: start + match[0].length
+          });
+          position = match.index + match[0].length;
+        }
+        appendSafeInlineText(block, content.slice(position));
+        preview.append(block);
+        sourcePosition += rawLine.length + 1;
+      }
+    }
+
+    function updateIllustratedMarkdown(markdown, start, end, replacement, focusEditor = true) {
+      const editor = $("#markdown");
+      const updated = markdown.slice(0, start) + replacement + markdown.slice(end);
+      const caret = start + replacement.length;
+      editor.value = updated;
+      state.markdowns[state.audience] = updated;
+      editor.setSelectionRange(caret, caret);
+      state.illustratedSelection = { start: caret, end: caret };
+      if (focusEditor) editor.focus();
+      renderIllustratedPreview();
+      scheduleIllustratedDraftSave(state.audience, updated);
+    }
+
+    async function uploadIllustratedAsset(file) {
+      if (!file || !file.type.startsWith("image/")) throw new Error("请选择 PNG、JPEG、WebP 或其他图片文件。");
+      const response = await fetch("/api/illustrated/assets", {
+        method: "POST",
+        headers: {
+          "Content-Type": file.type,
+          "X-File-Name": encodeURIComponent(file.name)
+        },
+        body: file
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `图片上传失败（${response.status}）`);
+      return data;
+    }
+
+    function rememberIllustratedSelection() {
+      const editor = $("#markdown");
+      state.illustratedSelection = { start: editor.selectionStart, end: editor.selectionEnd };
+    }
+
+    function escapeMarkdownAlt(caption) {
+      return caption.replace(/\\/g, "\\\\").replace(/\]/g, "\\]");
+    }
+
+    async function insertPendingIllustratedAsset() {
+      if (!state.illustratedPendingAsset) return;
+      const caption = $("#illustrated-caption").value.trim();
+      if (!caption) {
+        setIllustratedStatus("请先填写图片说明。", "error");
+        $("#illustrated-caption").focus();
+        return;
+      }
+      const editor = $("#markdown");
+      const markdown = editor.value;
+      const start = Math.min(state.illustratedSelection.start, markdown.length);
+      const end = Math.min(Math.max(state.illustratedSelection.end, start), markdown.length);
+      const reference = `![${escapeMarkdownAlt(caption)}](${state.illustratedPendingAsset.path})`;
+      updateIllustratedMarkdown(markdown, start, end, reference);
+      state.illustratedPendingAsset = null;
+      $("#illustrated-insert").disabled = true;
+      $("#illustrated-file").value = "";
+      await saveIllustratedDraftNow(state.audience, editor.value);
+      setIllustratedStatus("截图已插入并保存到草稿。", "success");
+    }
+
+    async function removeAssetIfUnused(path) {
+      if (Object.values(state.markdowns).some((markdown) => imageReferences(markdown).some((image) => image.path === path))) return;
+      const assetId = path.match(/^images\/([A-Za-z0-9_-]+)\.[A-Za-z0-9]{1,8}$/)?.[1];
+      if (assetId) {
+        const response = await fetch(`/api/illustrated/assets/${encodeURIComponent(assetId)}`, { method: "DELETE" });
+        if (!response.ok) {
+          const data = await response.json();
+          throw new Error(data.error || `删除截图失败（${response.status}）`);
+        }
+      }
+    }
+
+    async function removeIllustratedImage(reference) {
+      const markdown = $("#markdown").value;
+      if (markdown.slice(reference.start, reference.end) !== reference.source) {
+        setIllustratedStatus("这张截图的位置已变化，请在预览中重新选择。", "error");
+        return;
+      }
+      updateIllustratedMarkdown(markdown, reference.start, reference.end, "", false);
+      try {
+        await saveIllustratedDraftNow(state.audience, $("#markdown").value);
+        await removeAssetIfUnused(reference.path);
+        setIllustratedStatus("已从当前版本移除截图。", "success");
+      } catch (error) {
+        setIllustratedStatus(`截图已从正文移除，资源保存失败：${error.message}`, "error");
+      }
+    }
+
+    async function replaceIllustratedImage(file) {
+      const oldReference = state.illustratedImageToReplace;
+      state.illustratedImageToReplace = null;
+      if (!oldReference || !file) return;
+      let uploadedAsset = null;
+      try {
+        setIllustratedStatus("正在上传替换截图…");
+        uploadedAsset = await uploadIllustratedAsset(file);
+        const markdown = $("#markdown").value;
+        let start = oldReference.start;
+        if (markdown.slice(start, start + oldReference.source.length) !== oldReference.source) {
+          start = markdown.indexOf(oldReference.source);
+        }
+        if (start < 0) throw new Error("原截图已从正文移除，请重新选择要替换的图片。");
+        const newReference = `![${oldReference.altSource || ""}](${uploadedAsset.path})`;
+        updateIllustratedMarkdown(markdown, start, start + oldReference.source.length, newReference, false);
+        await saveIllustratedDraftNow(state.audience, $("#markdown").value);
+        await removeAssetIfUnused(oldReference.path);
+        setIllustratedStatus("截图已替换。", "success");
+      } catch (error) {
+        if (uploadedAsset) {
+          try { await removeAssetIfUnused(uploadedAsset.path); } catch (_) {}
+        }
+        setIllustratedStatus(error.message, "error");
+      }
+    }
+
+    async function downloadIllustratedBundle() {
+      try {
+        await saveIllustratedDraftNow(state.audience, $("#markdown").value);
+        await illustratedSaveChain;
+        setIllustratedStatus("正在打包 Markdown 与截图…");
+        const response = await fetch("/api/illustrated/export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ markdown: $("#markdown").value, title: $("#title").value.trim() })
+        });
+        if (!response.ok) {
+          const data = await response.json();
+          throw new Error(data.error || `导出失败（${response.status}）`);
+        }
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        const safeName = $("#title").value.trim().replace(/[\/\\:*?"<>|\s]+/g, "-") || "版本说明";
+        link.href = url;
+        link.download = `${safeName}-图文包.zip`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setIllustratedStatus("图文发布包已下载，包含 Markdown、图片和离线预览页。", "success");
+      } catch (error) {
+        setIllustratedStatus(error.message, "error");
+      }
     }
 
     async function updatePreview() {
@@ -860,17 +1290,58 @@
       try { await updatePreview(); setStatus("两种视图已重新生成；可分别编辑、复制或下载。", "success"); }
       catch (error) { setStatus(error.message, "error"); }
     });
-    $("#audience-user").addEventListener("click", () => {
-      state.audience = "user";
-      renderAudience();
-    });
-    $("#audience-developer").addEventListener("click", () => {
-      state.audience = "developer";
-      renderAudience();
-    });
+    async function changeAudience(audience) {
+      if (audience === state.audience) return;
+      const previousAudience = state.audience;
+      state.markdowns[previousAudience] = $("#markdown").value;
+      try {
+        await saveIllustratedDraftNow(previousAudience, state.markdowns[previousAudience]);
+        state.audience = audience;
+        renderAudience();
+        await saveIllustratedDraftNow(audience, state.markdowns[audience]);
+      } catch (error) {
+        setIllustratedStatus(`保存图文草稿失败：${error.message}`, "error");
+      }
+    }
+    $("#audience-user").addEventListener("click", () => changeAudience("user"));
+    $("#audience-developer").addEventListener("click", () => changeAudience("developer"));
     $("#markdown").addEventListener("input", () => {
       state.markdowns[state.audience] = $("#markdown").value;
+      rememberIllustratedSelection();
+      renderIllustratedPreview();
+      scheduleIllustratedDraftSave(state.audience, state.markdowns[state.audience]);
     });
+    ["select", "keyup", "click"].forEach((eventName) => {
+      $("#markdown").addEventListener(eventName, rememberIllustratedSelection);
+    });
+    $("#illustrated-upload").addEventListener("click", async () => {
+      const file = $("#illustrated-file").files[0];
+      if (!file) {
+        setIllustratedStatus("请先选择本地截图。", "error");
+        $("#illustrated-file").focus();
+        return;
+      }
+      try {
+        state.illustratedPendingAsset = null;
+        $("#illustrated-insert").disabled = true;
+        $("#illustrated-upload").disabled = true;
+        setIllustratedStatus("正在上传截图…");
+        state.illustratedPendingAsset = await uploadIllustratedAsset(file);
+        $("#illustrated-insert").disabled = false;
+        setIllustratedStatus("截图已上传，请填写图片说明并插入到光标位置。", "success");
+      } catch (error) {
+        setIllustratedStatus(error.message, "error");
+      } finally {
+        $("#illustrated-upload").disabled = false;
+      }
+    });
+    $("#illustrated-insert").addEventListener("click", () => {
+      insertPendingIllustratedAsset().catch((error) => setIllustratedStatus(error.message, "error"));
+    });
+    $("#illustrated-replace-file").addEventListener("change", (event) => {
+      replaceIllustratedImage(event.target.files[0]);
+    });
+    $("#illustrated-export").addEventListener("click", downloadIllustratedBundle);
     $("#copy").addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText($("#markdown").value);
@@ -918,7 +1389,10 @@
     $("#checklist-filter").addEventListener("change", renderCommits);
     $("#categories").addEventListener("input", () => { renderFilters(); renderCommits(); });
     ["#from-tag", "#to-tag", "#title", "#release-date", "#summary", "#installation", "#download-url", "#docs-url", "#acknowledgements"].forEach((selector) => {
-      const invalidate = () => invalidateChecklistOutput({ previewChanged: true });
+      const invalidate = () => {
+        invalidateChecklistOutput({ previewChanged: true });
+        if (["#from-tag", "#to-tag", "#title"].includes(selector)) scheduleIllustratedDraftSave();
+      };
       $(selector).addEventListener("input", invalidate);
       $(selector).addEventListener("change", invalidate);
     });
@@ -942,6 +1416,7 @@
       try { await loadTags(); } catch (_) { /* 用户可稍后重新读取标签 */ }
       try { await loadReleaseConfig(); } catch (error) { setReleaseStatus(error.message, "error"); }
     });
+    loadIllustratedDraft();
   </script>
 </body>
 </html>
