@@ -53,6 +53,21 @@ def build_parser() -> argparse.ArgumentParser:
     release.add_argument("-o", "--output", type=Path, help="将最终 Markdown 写入文件（默认输出到终端供复制）")
     release.set_defaults(handler=_run_release)
 
+    publish = commands.add_parser(
+        "publish",
+        help="将确认后的 Markdown 发布为 GitHub Release",
+        description="预览仓库、标签、标题和正文后，创建草稿或正式 GitHub Release。",
+    )
+    publish.add_argument("tag", metavar="本地标签", help="要发布到 GitHub 的本地 Git 标签")
+    publish.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
+    publish.add_argument("--repository", help="GitHub 仓库 owner/name（默认从 origin 远端读取）")
+    publish.add_argument("--title", required=True, help="已确认的 Release 标题")
+    publish.add_argument("--body-file", type=Path, required=True, help="已确认的 Markdown 正文文件")
+    publish.add_argument("--draft", dest="draft", action="store_true", help="仅创建草稿 Release（默认）")
+    publish.add_argument("--publish", dest="draft", action="store_false", help="立即正式发布 Release")
+    publish.add_argument("--yes", action="store_true", help="确认预览内容并跳过交互提示")
+    publish.set_defaults(handler=_run_publish, draft=True)
+
     changelog = commands.add_parser(
         "changelog", help="预览或更新 CHANGELOG.md 中的版本条目",
         description="根据两个 Git 版本之间的内容生成 CHANGELOG 条目。",
@@ -151,6 +166,43 @@ def _run_release(args: argparse.Namespace) -> int:
             sys.stdout.write(markdown)
         return 0
     except (OSError, ValueError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_publish(args: argparse.Namespace) -> int:
+    try:
+        from .github_release_publish import create_release, local_tags, repository_from_remote
+
+        tag = args.tag.removeprefix("refs/tags/")
+        tags = local_tags(args.repo)
+        if tag not in tags:
+            raise ValueError(f"本地 Git 仓库中不存在标签“{tag}”。")
+        title = args.title.strip()
+        body = args.body_file.read_text(encoding="utf-8").strip()
+        if not title:
+            raise ValueError("Release 标题不能为空。")
+        if not body:
+            raise ValueError("Release Markdown 正文不能为空。")
+        repository = repository_from_remote(args.repo, args.repository)
+
+        print(f"仓库：{repository}")
+        print(f"标签：{tag}")
+        print(f"标题：{title}")
+        print(f"类型：{'草稿' if args.draft else '正式发布'}")
+        print("正文预览：")
+        print(body)
+        if not args.yes:
+            if not sys.stdin.isatty():
+                raise ValueError("非交互终端请在检查预览后添加 --yes 以确认发布。")
+            if input("确认创建此 GitHub Release？[y/N] ").strip().lower() not in {"y", "yes"}:
+                print("已取消发布。")
+                return 1
+
+        release = create_release(args.repo, repository, tag, title, body, draft=args.draft)
+        print(f"GitHub Release 已{'创建为草稿' if args.draft else '正式发布'}：{release['html_url']}")
+        return 0
+    except (OSError, ValueError, KeyError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
 

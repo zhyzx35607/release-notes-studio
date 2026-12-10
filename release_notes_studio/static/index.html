@@ -103,6 +103,24 @@
     .checklist-export-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .checklist-result { padding: 0 18px 14px; }
     .checklist-result textarea { min-height: 180px; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 12px; }
+    .github-release { margin: 0 18px 14px; padding: 13px; border: 1px solid #dce9df; border-radius: 8px; background: #fbfdfb; }
+    .github-release h3 { margin: 0; font-size: 13px; }
+    .github-release p { margin: 6px 0 10px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .github-release-grid { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(150px, .8fr) minmax(150px, .8fr); gap: 10px; }
+    .github-release-grid input, .github-release-grid select { margin-top: 5px; padding: 8px 9px; font-size: 12px; }
+    .github-release-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .github-release-status { min-height: 18px; margin-top: 8px; color: var(--muted); font-size: 12px; }
+    .github-release-status.error { color: var(--red); }
+    .github-release-status.success { color: var(--green); }
+    .github-release-preview { margin-top: 12px; padding-top: 12px; border-top: 1px solid #e7ece8; }
+    .github-release-preview dl { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 6px 10px; margin: 0 0 10px; font-size: 12px; }
+    .github-release-preview dt { color: var(--muted); }
+    .github-release-preview dd { min-width: 0; margin: 0; overflow-wrap: anywhere; font-weight: 650; }
+    .github-release-preview textarea { min-height: 220px; margin-top: 5px; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 12px; }
+    .github-release-confirm { display: flex; align-items: flex-start; gap: 7px; margin-top: 10px; font-size: 12px; font-weight: 500; }
+    .github-release-confirm input { flex: 0 0 auto; width: 15px; height: 15px; margin: 1px 0 0; accent-color: var(--green); }
+    .github-release-result { margin-top: 10px; font-size: 12px; line-height: 1.6; }
+    .github-release-result a { color: var(--green-dark); overflow-wrap: anywhere; }
     .manual-item-form { display: flex; align-items: end; gap: 9px; padding: 12px 18px; border-bottom: 1px solid #edf0ed; background: #fcfdfc; }
     .manual-item-field { flex: 1; min-width: 0; }
     .manual-item-form input { margin-top: 5px; padding: 8px 10px; font-size: 12px; }
@@ -224,6 +242,34 @@
         <div id="checklist-result" class="checklist-result" hidden>
           <label for="checklist-markdown">已核对的发布 Markdown<textarea id="checklist-markdown" readonly spellcheck="false"></textarea></label>
         </div>
+        <section id="github-release" class="github-release" aria-labelledby="github-release-heading" hidden>
+          <h3 id="github-release-heading">发布到 GitHub</h3>
+          <p>使用当前标题和已核对的 Markdown。凭据来自 gh 登录或 GH_TOKEN、GITHUB_TOKEN、GITHUB_ACCESS_TOKEN、RELEASE_NOTES_GITHUB_TOKEN 环境变量。</p>
+          <div class="github-release-grid">
+            <label>GitHub 仓库<input id="github-repository" type="text" placeholder="所有者/仓库名" autocomplete="off"></label>
+            <label>本地 Git 标签<select id="github-release-tag"><option value="">请选择标签</option></select></label>
+            <label>发布方式<select id="github-release-draft"><option value="true">创建草稿 Release</option><option value="false">正式发布</option></select></label>
+          </div>
+          <div class="github-release-actions">
+            <button id="github-release-load" class="button" type="button">读取仓库与本地标签</button>
+            <button id="github-release-preview-button" class="button primary" type="button">预览 GitHub Release</button>
+          </div>
+          <div id="github-release-status" class="github-release-status" role="status"></div>
+          <div id="github-release-preview" class="github-release-preview" hidden>
+            <dl>
+              <dt>仓库</dt><dd id="github-release-preview-repository"></dd>
+              <dt>标签</dt><dd id="github-release-preview-tag"></dd>
+              <dt>标题</dt><dd id="github-release-preview-title"></dd>
+              <dt>发布方式</dt><dd id="github-release-preview-mode"></dd>
+            </dl>
+            <label for="github-release-preview-body">Release 正文（Markdown）<textarea id="github-release-preview-body" readonly spellcheck="false"></textarea></label>
+            <label class="github-release-confirm"><input id="github-release-confirm" type="checkbox">我已确认仓库、标签、标题和正文，允许创建此 Release</label>
+            <div class="github-release-actions">
+              <button id="github-release-create" class="button primary" type="button" disabled>创建 Release</button>
+            </div>
+          </div>
+          <div id="github-release-result" class="github-release-result" hidden></div>
+        </section>
         <div class="audiences" role="group" aria-label="Markdown 发布对象">
           <button id="audience-user" class="button audience-button" type="button" data-audience="user" aria-pressed="true">用户版</button>
           <button id="audience-developer" class="button audience-button" type="button" data-audience="developer" aria-pressed="false">开发者版</button>
@@ -243,6 +289,8 @@
       reviewView: "commits",
       markdowns: { user: "", developer: "" },
       checklistMarkdown: "",
+      releasePreview: null,
+      releaseCreated: false,
       manualDraftFields: { summary: false, installation: false },
       previewIsFresh: false
     };
@@ -298,14 +346,41 @@
       $("#checklist-generate").disabled = !ready;
       $("#checklist-download").disabled = !ready || !state.checklistMarkdown;
       $("#export").disabled = !ready || !state.previewIsFresh;
+      const releaseReady = ready && Boolean(state.checklistMarkdown);
+      $("#github-release").hidden = !releaseReady && !state.releaseCreated;
+      $("#github-release-preview-button").disabled = !releaseReady || state.releaseCreated;
     }
 
     function invalidateChecklistOutput({ previewChanged = false } = {}) {
       state.checklistMarkdown = "";
       $("#checklist-markdown").value = "";
       $("#checklist-result").hidden = true;
+      state.releasePreview = null;
+      if (!state.releaseCreated) {
+        $("#github-release-preview").hidden = true;
+        $("#github-release-result").hidden = true;
+        $("#github-release-confirm").checked = false;
+        $("#github-release-create").disabled = true;
+        setReleaseStatus("");
+      }
       if (previewChanged) state.previewIsFresh = false;
       syncChecklistControls();
+    }
+
+    function setReleaseStatus(message, type = "") {
+      const element = $("#github-release-status");
+      element.textContent = message;
+      element.className = `github-release-status ${type}`;
+    }
+
+    function clearGitHubReleasePreview() {
+      if (state.releaseCreated) return;
+      state.releasePreview = null;
+      $("#github-release-preview").hidden = true;
+      $("#github-release-result").hidden = true;
+      $("#github-release-confirm").checked = false;
+      $("#github-release-create").disabled = true;
+      setReleaseStatus("发布信息已更改，请重新生成预览。");
     }
 
     function renderCommits() {
@@ -616,6 +691,81 @@
       return state.checklistMarkdown;
     }
 
+    async function loadReleaseConfig() {
+      const configuredRepository = $("#github-repository").value.trim();
+      const query = configuredRepository ? `?repository=${encodeURIComponent(configuredRepository)}` : "";
+      const data = await requestJson(`/api/release-config${query}`);
+      const repositoryField = $("#github-repository");
+      if (!configuredRepository || !repositoryField.value.trim()) repositoryField.value = data.repository;
+      const tagField = $("#github-release-tag");
+      const previousTag = tagField.value;
+      tagField.replaceChildren(new Option("请选择标签", ""), ...data.tags.map((tag) => new Option(tag, tag)));
+      if (data.tags.includes(previousTag)) tagField.value = previousTag;
+      else if (data.tags.includes($("#to-tag").value.trim())) tagField.value = $("#to-tag").value.trim();
+      else if (data.tags.length) tagField.value = data.tags[0];
+      return { repository: data.repository, tagCount: data.tags.length };
+    }
+
+    function showGitHubReleasePreview() {
+      if (!state.checklistMarkdown || state.commits.some((commit) => !commit.checked)) {
+        throw new Error("请先确认所有核对条目并生成核对版 Markdown。");
+      }
+      const repository = $("#github-repository").value.trim();
+      const tag = $("#github-release-tag").value;
+      const title = $("#title").value.trim();
+      if (!repository || !tag || !title) throw new Error("请填写仓库、选择本地标签并设置发布标题。");
+      state.releasePreview = {
+        repository,
+        tag,
+        title,
+        body: state.checklistMarkdown,
+        draft: $("#github-release-draft").value === "true"
+      };
+      $("#github-release-preview-repository").textContent = repository;
+      $("#github-release-preview-tag").textContent = tag;
+      $("#github-release-preview-title").textContent = title;
+      $("#github-release-preview-mode").textContent = state.releasePreview.draft ? "创建草稿 Release" : "正式发布";
+      $("#github-release-preview-body").value = state.releasePreview.body;
+      $("#github-release-confirm").checked = false;
+      $("#github-release-create").disabled = true;
+      $("#github-release-preview").hidden = false;
+      $("#github-release-result").hidden = true;
+      setReleaseStatus("请核对上方信息并确认后创建。", "success");
+    }
+
+    async function createGitHubRelease() {
+      if (!state.releasePreview || !$("#github-release-confirm").checked || state.releaseCreated) return;
+      const button = $("#github-release-create");
+      button.disabled = true;
+      setReleaseStatus("正在向 GitHub 创建 Release…");
+      try {
+        const result = await requestJson("/api/releases", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(state.releasePreview)
+        });
+        state.releaseCreated = true;
+        for (const selector of ["#github-repository", "#github-release-tag", "#github-release-draft", "#github-release-load", "#github-release-preview-button"]) {
+          $(selector).disabled = true;
+        }
+        const link = document.createElement("a");
+        link.href = result.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = result.url;
+        const mode = result.draft ? "草稿 Release" : "正式 Release";
+        const confirmation = document.createElement("span");
+        confirmation.textContent = `已创建${mode}：${result.repository} · ${result.tag} · ${result.title} `;
+        const output = $("#github-release-result");
+        output.replaceChildren(confirmation, link);
+        output.hidden = false;
+        setReleaseStatus("GitHub Release 已创建。", "success");
+      } catch (error) {
+        button.disabled = !$("#github-release-confirm").checked;
+        setReleaseStatus(error.message, "error");
+      }
+    }
+
     function downloadChecklistMarkdown() {
       const markdown = state.checklistMarkdown;
       if (!markdown || state.commits.some((commit) => !commit.checked)) return;
@@ -683,6 +833,20 @@
       }
     });
     $("#checklist-download").addEventListener("click", downloadChecklistMarkdown);
+    $("#github-release-load").addEventListener("click", async () => {
+      try {
+        const data = await loadReleaseConfig();
+        setReleaseStatus(`已读取 ${data.repository} 和 ${data.tagCount} 个本地标签。`, "success");
+      } catch (error) { setReleaseStatus(error.message, "error"); }
+    });
+    $("#github-release-preview-button").addEventListener("click", () => {
+      try { showGitHubReleasePreview(); }
+      catch (error) { setReleaseStatus(error.message, "error"); }
+    });
+    $("#github-release-confirm").addEventListener("change", (event) => {
+      $("#github-release-create").disabled = !event.target.checked || !state.releasePreview || state.releaseCreated;
+    });
+    $("#github-release-create").addEventListener("click", createGitHubRelease);
     $("#view-commits").addEventListener("click", () => {
       state.reviewView = "commits";
       renderReviewView();
@@ -768,9 +932,15 @@
     });
     $("#include-other").addEventListener("change", () => invalidateChecklistOutput({ previewChanged: true }));
 
+    ["#github-repository", "#github-release-tag", "#github-release-draft"].forEach((selector) => {
+      $(selector).addEventListener("input", clearGitHubReleasePreview);
+      $(selector).addEventListener("change", clearGitHubReleasePreview);
+    });
+
     requestJson("/api/config").then(async (config) => {
       $("#repo").value = config.repo || ".";
       try { await loadTags(); } catch (_) { /* 用户可稍后重新读取标签 */ }
+      try { await loadReleaseConfig(); } catch (error) { setReleaseStatus(error.message, "error"); }
     });
   </script>
 </body>

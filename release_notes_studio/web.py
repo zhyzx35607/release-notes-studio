@@ -19,6 +19,7 @@ from .core import (
 )
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
 from .release_checklist import initialize_items, pending_count, preview_items
+from .github_release_publish import create_release, local_tags, repository_from_remote
 from .upgrade_guide import generate_upgrade_guide, list_versions, render_markdown
 
 
@@ -462,6 +463,17 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
             if path == "/api/config":
                 self._send_json(200, {"repo": str(repo_path)})
                 return
+            if path == "/api/release-config":
+                try:
+                    query = parse_qs(urlsplit(self.path).query)
+                    configured_repository = query.get("repository", [""])[0].strip() or None
+                    self._send_json(200, {
+                        "repository": repository_from_remote(repo_path, configured_repository),
+                        "tags": local_tags(repo_path),
+                    })
+                except (OSError, ValueError) as error:
+                    self._send_json(400, {"error": str(error)})
+                return
             if path == "/api/tags":
                 try:
                     query = parse_qs(urlsplit(self.path).query)
@@ -501,7 +513,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             path = urlsplit(self.path).path
-            if path not in {"/api/guide", "/api/commits", "/api/changed-files", "/api/preview", "/api/checklist/preview"}:
+            if path not in {"/api/guide", "/api/commits", "/api/changed-files", "/api/preview", "/api/checklist/preview", "/api/releases"}:
                 self._send_json(404, {"error": "未找到该页面。"})
                 return
             try:
@@ -511,6 +523,34 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 payload = json.loads(self.rfile.read(length))
                 if not isinstance(payload, dict):
                     raise ValueError("请求内容必须是 JSON 对象。")
+                if path == "/api/releases":
+                    repository = repository_from_remote(repo_path, str(payload.get("repository") or "").strip() or None)
+                    tag = str(payload.get("tag") or "").strip()
+                    if tag not in local_tags(repo_path):
+                        raise ValueError("请选择当前本地仓库中存在的 Git 标签。")
+                    title = str(payload.get("title") or "").strip()
+                    body = payload.get("body")
+                    if not isinstance(body, str):
+                        raise ValueError("Release 正文必须是 Markdown 文本。")
+                    draft = payload.get("draft", True)
+                    if not isinstance(draft, bool):
+                        raise ValueError("发布方式必须是布尔值。")
+                    result = create_release(
+                        repo_path,
+                        repository,
+                        tag,
+                        title,
+                        body,
+                        draft=draft,
+                    )
+                    self._send_json(201, {
+                        "url": result["html_url"],
+                        "repository": repository,
+                        "tag": result.get("tag_name", tag),
+                        "title": result.get("name", title),
+                        "draft": bool(result.get("draft", draft)),
+                    })
+                    return
                 if path == "/api/commits":
                     repository = self._repo_for()
                     commits = collect_commits(repository, str(payload.get("from_tag", "")), str(payload.get("to_tag", "")))

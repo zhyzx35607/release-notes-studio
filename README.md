@@ -1,28 +1,39 @@
-# Release Notes Studio：Git 版本说明与发布草稿
+# Release Notes Studio
 
-Release Notes Studio 是一款本地运行的 Git 发布说明工具。选择起始版本和目标版本后，它会读取两者之间的提交与文件变更，整理中文升级指南；也可以把变更内容组装成可直接审阅和发布的 Release 草稿。
+Release Notes Studio 是一款本地运行的 Git 版本说明工具。选择起始版本和目标版本后，它会读取两者之间的提交与文件变更，整理中文升级指南和 Release 草稿，供维护者审阅、核对并发布。
 
 ## 功能
 
 - 比较 Git 标签、分支或提交，按时间顺序查看版本间的变更。
-- 生成分为「新增功能」「变化内容」「升级注意事项」的中文升级指南。
+- 生成包含新增功能、变化内容和升级注意事项的中文升级指南。
 - 根据版本变更生成 Release 标题、发布日期、摘要、变更正文和升级提示。
 - 填写下载地址、文档地址和致谢信息，预览、复制或导出完整 Markdown。
 - 发布前逐项确认、隐藏或编辑变更摘要，查看待核对数量并导出最终 Markdown。
-- 在本地网页中选择版本、审阅内容；也可通过命令行输出到终端或保存为文件。
-- 直接读取本地 Git 仓库，无需上传代码或配置外部服务。
+- 从已核对的版本草稿直接创建 GitHub Release 草稿或正式 Release，发布前可检查仓库、标签、标题和正文，成功后显示 Release 地址。
+- 在本地网页中选择版本并审阅内容，也可通过命令行输出到终端或保存为文件。
+- 版本说明生成和审阅直接读取本地 Git 仓库，不会上传源代码。发布时会向 GitHub 查询所选标签对应的提交，并发送标签、标题、说明正文和目标提交 SHA。
 
 ## 环境与安装
 
-需要 Python 3.10 或更高版本以及 Git。项目运行时仅依赖 Python 标准库。在项目目录执行：
+需要 Python 3.10 或更高版本以及 Git。项目运行时仅依赖 Python 标准库。在 Release Notes Studio 项目目录安装：
 
 ```bash
 python3 -m pip install -e .
 ```
 
-安装后可在目标 Git 仓库目录中使用命令；也可以通过 `--repo` 指定仓库路径。
+安装后可以在目标 Git 仓库目录中运行命令，也可以通过 `--repo` 指定仓库路径。
 
 ## 快速开始
+
+### 启动网页工作台
+
+在要审阅的 Git 仓库目录中运行：
+
+```bash
+release-notes-studio web --repo .
+```
+
+打开终端显示的本地地址，选择起始版本和目标版本，生成并审阅升级指南或 Release 草稿。
 
 ### 生成升级指南
 
@@ -32,7 +43,7 @@ python3 -m pip install -e .
 release-notes-studio upgrade --repo . v1.0.0 v1.1.0
 ```
 
-也可以导出为 Markdown 文件：
+导出为 Markdown 文件：
 
 ```bash
 release-notes-studio upgrade --repo . v1.0.0 v1.1.0 -o 升级指南.md
@@ -42,7 +53,7 @@ release-notes-studio upgrade --repo . v1.0.0 v1.1.0 -o 升级指南.md
 
 ### 生成 Release 草稿
 
-使用版本间的提交自动生成完整草稿，并填写发布所需链接和致谢：
+使用版本间的提交自动生成草稿，并填写发布所需链接和致谢：
 
 ```bash
 release-notes-studio release --repo . v1.0.0 v1.1.0 \
@@ -59,30 +70,48 @@ release-notes-studio release --repo . v1.0.0 v1.1.0 \
 release-notes-studio release --repo . v1.0.0 v1.1.0 -o Release-v1.1.0.md
 ```
 
-草稿默认根据版本变更生成标题、摘要、正文和升级提示；未填写下载或文档地址时会保留「待填写」占位。可用 `--title`、`--summary` 和 `--installation` 自定义发布标题、摘要及升级提示，也可用 `--body-file 已整理的变更.md` 将已有 Markdown 作为变更正文。省略 `--date` 时使用当天日期。
+草稿默认根据版本变更生成标题、摘要、正文和升级提示。未填写下载或文档地址时会保留「待填写」占位。可用 `--title`、`--summary` 和 `--installation` 自定义标题、摘要及升级提示，也可用 `--body-file 已整理的变更.md` 将已有 Markdown 作为变更正文。省略 `--date` 时使用当天日期。
 
-### 网页审阅与导出
+## 审阅并发布 GitHub Release
 
-在目标 Git 仓库启动本地网页：
+1. 在目标仓库运行 `release-notes-studio web --repo .`，选择版本并生成 Release 草稿。
+2. 编辑标题和 Markdown 正文，逐项核对变更。全部确认后生成核对版 Markdown。
+3. 在草稿页面的 GitHub Release 区域选择本地 Git 标签，并选择创建草稿或正式发布。
+4. 检查页面显示的仓库、标签、标题和正文预览，再提交发布。成功后页面会显示 GitHub Release 的实际地址。
+
+网页会从当前仓库的 GitHub 远程地址识别发布仓库。认证可使用 GitHub CLI 已登录的凭据，或设置 `RELEASE_NOTES_GITHUB_TOKEN`、`GH_TOKEN`、`GITHUB_TOKEN` 或 `GITHUB_ACCESS_TOKEN` 环境变量。令牌需要对目标仓库有创建 Release 的权限。不要把令牌写入命令行参数或提交到仓库。
+
+也可以用命令行发布已保存的说明正文。默认创建 GitHub 草稿，使用 `--publish` 正式发布：
 
 ```bash
-release-notes-studio web --repo .
+release-notes-studio publish v1.1.0 --repo . \
+  --title "示例项目 v1.1.0 发布说明" \
+  --body-file Release-v1.1.0.md
 ```
-
-打开终端显示的本地地址，在页面中选择起始版本与目标版本，生成并审阅升级指南或 Release 草稿。Release 草稿支持编辑发布信息与链接，页面会显示最终 Markdown，可复制到剪贴板或导出为 `.md` 文件。
-
-生成草稿后可切换到“变更文件”视图，按目录查看两个版本间实际修改的文件及关联提交摘要。页面会标记当前版本的 CHANGELOG 条目已覆盖的提交；检查到尚未覆盖的提交时，可直接加入当前 Release 草稿，再到编辑区确认变更说明。
 
 ### 发布前逐项核对
 
-网页的“发布核对”区域可以在导出前逐条整理 Release 草稿。启动工作台后选择要发布的起始和目标版本并生成草稿，再展开核对列表：
+网页的“发布核对”区域可在导出前逐条整理 Release 草稿：
 
-1. 查看待核对数量，逐项确认已经检查过的变更；
-2. 编辑不够清楚的摘要，或隐藏不应出现在最终发布说明中的项目；
-3. 将遗漏的改动作为手工条目补充，再编辑摘要并确认；
-4. 导出核对后的 Markdown，作为最终发布说明。
+1. 查看待核对数量，逐项确认已经检查过的变更。
+2. 编辑不够清楚的摘要，或隐藏不应出现在最终发布说明中的项目。
+3. 将遗漏的改动作为手工条目补充，再编辑摘要并确认。
+4. 生成核对版 Markdown，并在 GitHub Release 区域检查预览后发布。
 
-导出内容只包含已确认且未隐藏的条目，并使用编辑后的摘要。隐藏条目不会自动标记为已确认，因此待核对数量仍会提醒你处理这些条目。核对只影响当前页面中的发布草稿，不会改写 Git 历史或仓库文件。
+最终说明只包含已确认且未隐藏的条目，并使用编辑后的摘要。隐藏条目不会自动标记为已确认，因此待核对数量仍会提醒你处理这些条目。核对只影响当前页面中的发布草稿，不会改写 Git 历史或仓库文件。
+
+### 变更文件与 CHANGELOG
+
+生成草稿后可切换到“变更文件”视图，按目录查看两个版本间实际修改的文件及关联提交摘要。页面会标记当前版本的 CHANGELOG 条目已覆盖的提交。发现尚未覆盖的提交时，可直接加入当前 Release 草稿，再到编辑区确认变更说明。
+
+命令行也可以预览或更新 CHANGELOG 条目：
+
+```bash
+release-notes-studio changelog --repo . v1.0.0 v1.1.0
+release-notes-studio changelog --repo . v1.0.0 v1.1.0 --write
+```
+
+默认仅输出预览。使用 `--write` 才会写入 CHANGELOG 文件。
 
 ## 命令帮助
 
@@ -92,11 +121,13 @@ release-notes-studio web --repo .
 release-notes-studio --help
 release-notes-studio upgrade --help
 release-notes-studio release --help
+release-notes-studio publish --help
 release-notes-studio web --help
 ```
 
 也可以不安装入口命令，改用 Python 模块形式运行，例如：
 
 ```bash
+python3 -m release_notes_studio web --repo .
 python3 -m release_notes_studio release --repo . v1.0.0 v1.1.0
 ```

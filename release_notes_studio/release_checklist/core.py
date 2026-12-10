@@ -20,7 +20,7 @@ def initialize_items(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]
 
 
 def pending_count(items: Sequence[Mapping[str, Any]]) -> int:
-    """返回尚未核对的条目数，包括隐藏条目。"""
+    """返回尚未核对的条目数，包括已隐藏的条目。"""
     return sum(not item.get("checked", False) for item in items)
 
 
