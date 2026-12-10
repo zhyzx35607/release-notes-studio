@@ -81,6 +81,17 @@ release-notes-studio release --repo . v1.0.0 v1.1.0 -o Release-v1.1.0.md
 
 网页会从当前仓库的 GitHub 远程地址识别发布仓库。认证可使用 GitHub CLI 已登录的凭据，或设置 `RELEASE_NOTES_GITHUB_TOKEN`、`GH_TOKEN`、`GITHUB_TOKEN` 或 `GITHUB_ACCESS_TOKEN` 环境变量。令牌需要对目标仓库有创建 Release 的权限。不要把令牌写入命令行参数或提交到仓库。
 
+可以在专用的可写测试仓库中运行真实 API 冒烟验证。先运行 `gh auth login --hostname github.com`，或在当前 shell 中设置上述令牌环境变量。`--repo` 必须是测试仓库的本地检出，且其 `HEAD` 提交已存在于 GitHub 测试仓库中；脚本会使用明确指定的 `owner/name` 创建临时标签和草稿 Release，读取并核对标题、正文及草稿状态，然后删除 Release 和标签。它会将不含凭据的验证与清理结果保存为 JSON：
+
+```bash
+python scripts/github_release_api_smoke.py \
+  --repo /path/to/test-repository \
+  --repository owner/name \
+  --record github-release-api-smoke-result.json
+```
+
+只对专用测试仓库运行此脚本。验证失败或清理未完成时，命令会返回非零状态，并在结果文件中记录验证状态。
+
 也可以用命令行发布已保存的说明正文。默认创建 GitHub 草稿，使用 `--publish` 正式发布：
 
 ```bash
