@@ -59,6 +59,21 @@ class _ChineseArgumentParser(argparse.ArgumentParser):
             "-h", "--help", action="help", help="显示此帮助信息并退出"
         )
 
+    def error(self, message: str) -> None:
+        translations = (
+            ("the following arguments are required:", "缺少必需参数："),
+            ("unrecognized arguments:", "无法识别的参数："),
+            ("invalid choice:", "无效选项："),
+            (" (choose from ", " (可选值为 "),
+            ("invalid int value:", "无效整数："),
+            ("expected one argument", "缺少参数值"),
+        )
+        for english, chinese in translations:
+            message = message.replace(english, chinese)
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: 错误：{message}\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = _ChineseArgumentParser(
         prog="release-notes-studio",
@@ -141,7 +156,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--body-file", "--notes-file", dest="body_file", type=Path,
         help="使用已整理的 Markdown 文件作为变更正文",
     )
-    release.add_argument("--installation", help="自定义安装或升级提示（默认根据 Git 差异生成）")
+    release.add_argument("--installation", help="自定义安装或升级提示（留空时使用固定的预发布验证提醒）")
     release.add_argument("--download-url", help="版本下载地址（未填写时保留占位）")
     release.add_argument("--docs-url", help="文档地址（未填写时保留占位）")
     release.add_argument("--acknowledgements", "--thanks", dest="acknowledgements", help="致谢信息")

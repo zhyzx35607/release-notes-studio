@@ -113,6 +113,31 @@
     .preview-fields { padding: 15px 18px 12px; display: grid; grid-template-columns: 1fr; gap: 12px; }
     .selection-summary { margin: 14px 18px 0; padding: 10px 12px; border: 1px solid #dce9df; border-radius: 7px; background: #f7faf7; color: #155c40; font-size: 12px; }
     .preview-fields textarea { min-height: 72px; }
+    .upgrade-guide-editor { margin: 0 18px 18px; padding: 15px; border: 1px solid #dce9df; border-radius: 8px; background: #fbfdfb; }
+    .upgrade-guide-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    .upgrade-guide-heading h3 { margin: 0; font-size: 14px; }
+    .upgrade-guide-heading p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .upgrade-guide-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+    .upgrade-guide-fields textarea { min-height: 68px; }
+    .upgrade-guide-config { margin-top: 14px; }
+    .upgrade-guide-config h4, .upgrade-guide-steps-heading h4 { margin: 0 0 9px; font-size: 13px; }
+    .upgrade-guide-config-editors, .upgrade-guide-config-previews { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .upgrade-guide-config-previews { margin-top: 10px; }
+    .upgrade-guide-config-preview { min-width: 0; border: 1px solid #e1e9e3; border-radius: 7px; background: white; }
+    .upgrade-guide-config-preview h5 { margin: 0; padding: 8px 10px; border-bottom: 1px solid #edf1ed; color: #536259; font-size: 11px; }
+    .upgrade-guide-config-preview pre { min-height: 42px; max-height: 180px; margin: 0; padding: 9px 10px; overflow: auto; color: #283a31; font: 12px/1.55 ui-monospace, "SFMono-Regular", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .upgrade-guide-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+    .upgrade-guide-step { padding: 11px; border: 1px solid #e1e9e3; border-radius: 7px; background: white; }
+    .upgrade-guide-step-head { display: flex; align-items: center; gap: 7px; margin-bottom: 9px; }
+    .upgrade-guide-step-head strong { margin-right: auto; font-size: 12px; }
+    .upgrade-guide-step-head .button { padding: 5px 8px; font-size: 11px; }
+    .upgrade-guide-step textarea { min-height: 58px; }
+    .upgrade-guide-step-command { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+    .upgrade-guide-steps-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 15px; }
+    .upgrade-guide-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 14px; }
+    .upgrade-guide-status { min-height: 18px; margin: 0; color: var(--muted); font-size: 12px; }
+    .upgrade-guide-status.error { color: var(--red); }
+    .upgrade-guide-status.success { color: var(--green); }
     .release-draft-export { margin: 0 18px 18px; padding: 14px; border: 1px solid #dce9df; border-radius: 8px; background: #f8fbf8; }
     .release-draft-export h3 { margin: 0; font-size: 14px; }
     .release-draft-export p { margin: 6px 0 11px; color: var(--muted); font-size: 12px; line-height: 1.5; }
@@ -207,6 +232,7 @@
     @media (max-width: 620px) {
       .topbar-inner { padding: 16px 18px; }
       .form-grid, .rules-grid { grid-template-columns: 1fr; }
+      .upgrade-guide-fields, .upgrade-guide-config-editors, .upgrade-guide-config-previews { grid-template-columns: 1fr; }
       .panel-head { align-items: flex-start; flex-direction: column; }
       .filters { width: 100%; }
       .filters input { max-width: none; }
@@ -321,12 +347,45 @@
           <label>发布标题<input id="title" type="text" placeholder="例如 v1.3.0 发布说明"></label>
           <label>发布日期<input id="release-date" type="date"></label>
           <label>发布摘要<textarea id="summary" placeholder="留空时根据本次版本变更自动生成"></textarea></label>
-          <label>安装与升级提示<textarea id="installation" placeholder="留空时根据版本变更自动整理"></textarea></label>
+          <label>安装与升级提示<textarea id="installation" placeholder="可填写人工安装提示；具体升级步骤请填写下方指南"></textarea></label>
           <label>变更正文（Markdown）<textarea id="body" placeholder="留空时自动整理左侧已纳入的提交；也可粘贴或编辑已有变更说明"></textarea></label>
           <label>下载地址<input id="download-url" type="url" placeholder="https://…（可留空，导出时会保留待填写占位）"></label>
           <label>文档地址<input id="docs-url" type="url" placeholder="https://…（可留空，导出时会保留待填写占位）"></label>
           <label>致谢<textarea id="acknowledgements" placeholder="可填写贡献者或协作团队"></textarea></label>
         </div>
+        <section id="upgrade-guide-editor" class="upgrade-guide-editor" aria-labelledby="upgrade-guide-heading">
+          <div class="upgrade-guide-heading">
+            <h3 id="upgrade-guide-heading">升级指南</h3>
+            <p>填写本次版本范围的人工升级说明。此处命令仅作为文档内容保存，不会执行。</p>
+          </div>
+          <div class="upgrade-guide-fields">
+            <label>适用版本<textarea id="upgrade-guide-applicable-versions" placeholder="例如：从 v1.2.0 升级至 v1.3.x"></textarea></label>
+            <label>前置准备<textarea id="upgrade-guide-preparation" placeholder="填写升级前的备份、停机或权限准备事项"></textarea></label>
+          </div>
+          <section class="upgrade-guide-config" aria-labelledby="upgrade-guide-config-heading">
+            <h4 id="upgrade-guide-config-heading">配置变更示例</h4>
+            <div class="upgrade-guide-config-editors">
+              <label>修改前配置<textarea id="upgrade-guide-config-before" class="upgrade-guide-step-command" spellcheck="false" placeholder="粘贴旧配置片段"></textarea></label>
+              <label>修改后配置<textarea id="upgrade-guide-config-after" class="upgrade-guide-step-command" spellcheck="false" placeholder="粘贴新配置片段"></textarea></label>
+            </div>
+            <div class="upgrade-guide-config-previews" aria-label="配置改名前后并排预览">
+              <div class="upgrade-guide-config-preview"><h5>修改前预览</h5><pre id="upgrade-guide-config-preview-before">未填写配置</pre></div>
+              <div class="upgrade-guide-config-preview"><h5>修改后预览</h5><pre id="upgrade-guide-config-preview-after">未填写配置</pre></div>
+            </div>
+          </section>
+          <section aria-labelledby="upgrade-guide-steps-heading">
+            <div class="upgrade-guide-steps-heading">
+              <h4 id="upgrade-guide-steps-heading">有序升级步骤</h4>
+              <button id="add-upgrade-guide-step" class="button" type="button">添加步骤</button>
+            </div>
+            <ol id="upgrade-guide-steps" class="upgrade-guide-steps" aria-label="升级步骤"></ol>
+          </section>
+          <label style="display:block;margin-top:14px">恢复方法<textarea id="upgrade-guide-recovery" placeholder="填写升级失败时人工执行的恢复方法"></textarea></label>
+          <div class="upgrade-guide-actions">
+            <button id="save-upgrade-guide" class="button primary" type="button" disabled>保存到当前版本草稿</button>
+            <p id="upgrade-guide-status" class="upgrade-guide-status" role="status">选择起止版本后可填写升级指南。</p>
+          </div>
+        </section>
         <section class="release-draft-export" aria-labelledby="release-draft-heading">
           <h3 id="release-draft-heading">完整 Release 草稿</h3>
           <p>根据当前版本范围、已纳入的变更内容和上方发布信息，生成可直接发布的完整 Markdown。</p>
@@ -457,6 +516,10 @@
       releaseDraftFresh: false,
       releaseDraftBusy: false,
       releaseDraftRevision: 0,
+      upgradeGuideRange: null,
+      upgradeGuideLoaded: false,
+      upgradeGuideRevision: 0,
+      upgradeGuideSavedRevision: 0,
       tagComparison: null,
       releasePreview: null,
       releaseCreated: false,
@@ -470,6 +533,18 @@
     const illustratedImagePattern = /!\[((?:\\.|[^\]])*)\]\((images\/[A-Za-z0-9_-]+\.[A-Za-z0-9]{1,8})\)/g;
     let illustratedDraftTimer = null;
     let illustratedSaveChain = Promise.resolve();
+    let upgradeGuideSaveTimer = null;
+    let upgradeGuideSaveChain = Promise.resolve();
+    let upgradeGuideLoadRequest = 0;
+
+    const emptyUpgradeGuide = () => ({
+      applicable_versions: "",
+      preparation: "",
+      config_before: "",
+      config_after: "",
+      steps: [],
+      recovery: ""
+    });
 
     function currentMarkdownRange() {
       return { from_tag: $("#from-tag").value.trim(), to_tag: $("#to-tag").value.trim() };
@@ -477,6 +552,245 @@
 
     function sameMarkdownRange(left, right) {
       return Boolean(left && right && left.from_tag === right.from_tag && left.to_tag === right.to_tag);
+    }
+
+    function currentUpgradeGuideRange() {
+      return {
+        from_tag: $("#from-tag").value.trim(),
+        to_tag: $("#to-tag").value.trim()
+      };
+    }
+
+    function sameUpgradeGuideRange(left, right) {
+      return sameMarkdownRange(left, right);
+    }
+
+    function setUpgradeGuideStatus(message, type = "") {
+      const status = $("#upgrade-guide-status");
+      status.textContent = message;
+      status.className = `upgrade-guide-status ${type}`;
+    }
+
+    function updateUpgradeGuideConfigPreviews() {
+      const before = $("#upgrade-guide-config-before").value;
+      const after = $("#upgrade-guide-config-after").value;
+      $("#upgrade-guide-config-preview-before").textContent = before || "未填写配置";
+      $("#upgrade-guide-config-preview-after").textContent = after || "未填写配置";
+    }
+
+    function collectUpgradeGuide() {
+      const steps = [...$("#upgrade-guide-steps").querySelectorAll(".upgrade-guide-step")].map((item) => ({
+        title: item.querySelector('[data-field="title"]').value,
+        description: item.querySelector('[data-field="description"]').value,
+        command: item.querySelector('[data-field="command"]').value
+      }));
+      return {
+        applicable_versions: $("#upgrade-guide-applicable-versions").value,
+        preparation: $("#upgrade-guide-preparation").value,
+        config_before: $("#upgrade-guide-config-before").value,
+        config_after: $("#upgrade-guide-config-after").value,
+        steps,
+        recovery: $("#upgrade-guide-recovery").value
+      };
+    }
+
+    function handleUpgradeGuideChange() {
+      updateUpgradeGuideConfigPreviews();
+      if (!state.upgradeGuideLoaded || !sameUpgradeGuideRange(state.upgradeGuideRange, currentUpgradeGuideRange())) return;
+      state.upgradeGuideRevision += 1;
+      invalidateChecklistOutput({ previewChanged: true });
+      clearTimeout(upgradeGuideSaveTimer);
+      upgradeGuideSaveTimer = setTimeout(() => {
+        saveUpgradeGuide().catch((error) => setUpgradeGuideStatus(error.message, "error"));
+      }, 600);
+    }
+
+    function renderUpgradeGuideSteps(steps) {
+      const root = $("#upgrade-guide-steps");
+      root.replaceChildren();
+      steps.forEach((step, index) => {
+        const item = document.createElement("li");
+        item.className = "upgrade-guide-step";
+
+        const heading = document.createElement("div");
+        heading.className = "upgrade-guide-step-head";
+        const stepNumber = document.createElement("strong");
+        stepNumber.textContent = `步骤 ${index + 1}`;
+        heading.append(stepNumber);
+
+        const moveButton = (label, direction, disabled) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button";
+          button.textContent = label;
+          button.disabled = disabled;
+          button.setAttribute("aria-label", `${label}步骤 ${index + 1}`);
+          button.addEventListener("click", () => {
+            const currentSteps = collectUpgradeGuide().steps;
+            const destination = index + direction;
+            [currentSteps[index], currentSteps[destination]] = [currentSteps[destination], currentSteps[index]];
+            renderUpgradeGuideSteps(currentSteps);
+            handleUpgradeGuideChange();
+          });
+          return button;
+        };
+        heading.append(moveButton("上移", -1, index === 0));
+        heading.append(moveButton("下移", 1, index === steps.length - 1));
+
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "button";
+        remove.textContent = "删除";
+        remove.setAttribute("aria-label", `删除步骤 ${index + 1}`);
+        remove.addEventListener("click", () => {
+          const currentSteps = collectUpgradeGuide().steps;
+          currentSteps.splice(index, 1);
+          renderUpgradeGuideSteps(currentSteps);
+          handleUpgradeGuideChange();
+        });
+        heading.append(remove);
+
+        const field = (labelText, fieldName, value, multiline = false) => {
+          const label = document.createElement("label");
+          label.append(document.createTextNode(labelText));
+          const control = document.createElement(multiline ? "textarea" : "input");
+          if (!multiline) control.type = "text";
+          control.dataset.field = fieldName;
+          control.value = typeof value === "string" ? value : "";
+          if (fieldName === "command") control.className = "upgrade-guide-step-command";
+          control.addEventListener("input", handleUpgradeGuideChange);
+          label.append(control);
+          return label;
+        };
+
+        item.append(
+          heading,
+          field("步骤名称", "title", step.title),
+          field("操作说明", "description", step.description, true),
+          field("命令（仅作为文档内容）", "command", step.command, true)
+        );
+        root.append(item);
+      });
+    }
+
+    function renderUpgradeGuide(guide = emptyUpgradeGuide()) {
+      const values = { ...emptyUpgradeGuide(), ...(guide || {}) };
+      $("#upgrade-guide-applicable-versions").value = values.applicable_versions || "";
+      $("#upgrade-guide-preparation").value = values.preparation || "";
+      $("#upgrade-guide-config-before").value = values.config_before || "";
+      $("#upgrade-guide-config-after").value = values.config_after || "";
+      $("#upgrade-guide-recovery").value = values.recovery || "";
+      renderUpgradeGuideSteps(Array.isArray(values.steps) ? values.steps : []);
+      updateUpgradeGuideConfigPreviews();
+    }
+
+    async function loadUpgradeGuide(range = currentUpgradeGuideRange()) {
+      const requestId = ++upgradeGuideLoadRequest;
+      clearTimeout(upgradeGuideSaveTimer);
+      state.upgradeGuideLoaded = false;
+      state.upgradeGuideRange = null;
+      $("#save-upgrade-guide").disabled = true;
+      if (!range.from_tag || !range.to_tag) {
+        renderUpgradeGuide();
+        setUpgradeGuideStatus("选择起止版本后可填写升级指南。");
+        return false;
+      }
+
+      setUpgradeGuideStatus("正在读取当前版本草稿中的升级指南…");
+      const query = new URLSearchParams({
+        repo: $("#repo").value.trim() || ".",
+        from_tag: range.from_tag,
+        to_tag: range.to_tag
+      });
+      try {
+        const data = await requestJson(`/api/release-draft/upgrade-guide?${query}`);
+        if (requestId !== upgradeGuideLoadRequest || !sameUpgradeGuideRange(range, currentUpgradeGuideRange())) return;
+        renderUpgradeGuide(data.guide);
+        state.upgradeGuideRange = range;
+        state.upgradeGuideLoaded = true;
+        state.upgradeGuideRevision += 1;
+        state.upgradeGuideSavedRevision = state.upgradeGuideRevision;
+        $("#save-upgrade-guide").disabled = false;
+        const hasGuide = Object.values(data.guide || {}).some((value) =>
+          typeof value === "string" ? Boolean(value.trim()) : Array.isArray(value) && value.length > 0
+        );
+        setUpgradeGuideStatus(hasGuide ? "已载入当前版本草稿中的指南，编辑内容会自动保存。" : "当前版本草稿尚无指南内容。编辑后会自动保存。");
+        return true;
+      } catch (error) {
+        if (requestId === upgradeGuideLoadRequest) setUpgradeGuideStatus(`读取升级指南失败：${error.message}`, "error");
+        return false;
+      }
+    }
+
+    async function ensureUpgradeGuideLoaded(range = currentUpgradeGuideRange()) {
+      if (state.upgradeGuideLoaded && sameUpgradeGuideRange(state.upgradeGuideRange, range)) return true;
+      const loaded = await loadUpgradeGuide(range);
+      if (!loaded) throw new Error("无法读取当前版本范围的升级指南。");
+      return true;
+    }
+
+    async function prepareUpgradeGuideForExport(range = currentUpgradeGuideRange()) {
+      if (!range.from_tag || !range.to_tag) return emptyUpgradeGuide();
+      await ensureUpgradeGuideLoaded(range);
+      while (state.upgradeGuideSavedRevision < state.upgradeGuideRevision) {
+        const revision = state.upgradeGuideRevision;
+        await saveUpgradeGuide({ range });
+        if (!sameUpgradeGuideRange(range, currentUpgradeGuideRange())) {
+          throw new Error("版本范围已更改，请重新载入后生成。");
+        }
+        if (state.upgradeGuideRevision === revision
+          && state.upgradeGuideSavedRevision === revision) break;
+      }
+      return collectUpgradeGuide();
+    }
+
+    function saveUpgradeGuide({ range = currentUpgradeGuideRange(), allowChangedRange = false } = {}) {
+      clearTimeout(upgradeGuideSaveTimer);
+      if (!state.upgradeGuideLoaded || !sameUpgradeGuideRange(state.upgradeGuideRange, range)
+        || (!allowChangedRange && !sameUpgradeGuideRange(range, currentUpgradeGuideRange()))) {
+        return Promise.reject(new Error("请先加载当前版本范围的升级指南。"));
+      }
+      const revision = state.upgradeGuideRevision;
+      const payload = {
+        repo: $("#repo").value.trim() || ".",
+        ...range,
+        guide: collectUpgradeGuide()
+      };
+      if (sameUpgradeGuideRange(range, currentUpgradeGuideRange())) setUpgradeGuideStatus("正在保存到当前版本草稿…");
+      const operation = upgradeGuideSaveChain.catch(() => {}).then(() => {
+        if (!allowChangedRange && !sameUpgradeGuideRange(range, currentUpgradeGuideRange())) return { stale: true };
+        return requestJson("/api/release-draft/upgrade-guide", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+      });
+      upgradeGuideSaveChain = operation;
+      return operation.then((result) => {
+        if (result.stale) throw new Error("版本范围已更改，请重新载入后保存。");
+        if (revision === state.upgradeGuideRevision && sameUpgradeGuideRange(range, state.upgradeGuideRange)) {
+          state.upgradeGuideSavedRevision = revision;
+          setUpgradeGuideStatus("升级指南已保存到当前版本草稿。", "success");
+        }
+        return result.guide;
+      });
+    }
+
+    function reloadUpgradeGuideForChangedRange() {
+      const previousRange = state.upgradeGuideRange;
+      const hasUnsavedChanges = state.upgradeGuideLoaded
+        && state.upgradeGuideSavedRevision < state.upgradeGuideRevision;
+      clearTimeout(upgradeGuideSaveTimer);
+      const savePreviousGuide = hasUnsavedChanges
+        ? saveUpgradeGuide({ range: previousRange, allowChangedRange: true })
+        : Promise.resolve();
+      state.upgradeGuideLoaded = false;
+      state.upgradeGuideRange = null;
+      $("#save-upgrade-guide").disabled = true;
+      invalidateChecklistOutput({ previewChanged: true });
+      savePreviousGuide
+        .catch((error) => setUpgradeGuideStatus(`保存上一版本范围的指南失败：${error.message}`, "error"))
+        .then(() => loadUpgradeGuide(currentUpgradeGuideRange()));
     }
 
     function setStatus(message, type = "") {
@@ -805,12 +1119,14 @@
     }
 
     async function generateReleaseDraft() {
+      await illustratedDraftReady;
       const fromTag = $("#from-tag").value.trim();
       const toTag = $("#to-tag").value.trim();
       if (!fromTag || !toTag) throw new Error("请先选择起始版本和目标版本。");
       if (!sameMarkdownRange(state.selectionRange, currentMarkdownRange())) {
         throw new Error("请先读取当前版本的候选提交并确认发布范围。");
       }
+      const upgradeGuide = await prepareUpgradeGuideForExport({ from_tag: fromTag, to_tag: toTag });
 
       const revision = state.releaseDraftRevision;
       const selectedCommits = state.commits.filter((commit) =>
@@ -828,6 +1144,7 @@
         download_url: $("#download-url").value.trim(),
         docs_url: $("#docs-url").value.trim(),
         acknowledgements: $("#acknowledgements").value.trim(),
+        upgrade_guide: upgradeGuide,
         commits: selectedCommits
       };
       state.releaseDraftBusy = true;
@@ -1799,6 +2116,7 @@
     async function updatePreview({ force = false } = {}) {
       await illustratedDraftReady;
       const range = currentMarkdownRange();
+      const upgradeGuide = await prepareUpgradeGuideForExport(range);
       const sameRange = sameMarkdownRange(state.markdownRange, range);
       if (sameRange) {
         state.markdowns[state.audience] = $("#markdown").value;
@@ -1814,6 +2132,7 @@
         acknowledgements: $("#acknowledgements").value,
         from_tag: $("#from-tag").value.trim(),
         to_tag: $("#to-tag").value.trim(),
+        upgrade_guide: upgradeGuide,
         repo: $("#repo").value.trim(),
         include_other: $("#include-other").checked,
         audience: state.audience,
@@ -2052,6 +2371,33 @@
         $("#release-draft-status").classList.add("error");
       }
     });
+    $("#add-upgrade-guide-step").addEventListener("click", async () => {
+      try {
+        await ensureUpgradeGuideLoaded();
+        const guide = collectUpgradeGuide();
+        guide.steps.push({ title: "", description: "", command: "" });
+        renderUpgradeGuideSteps(guide.steps);
+        handleUpgradeGuideChange();
+      } catch (error) {
+        setUpgradeGuideStatus(error.message, "error");
+      }
+    });
+    $("#save-upgrade-guide").addEventListener("click", async () => {
+      try {
+        await saveUpgradeGuide();
+      } catch (error) {
+        setUpgradeGuideStatus(error.message, "error");
+      }
+    });
+    [
+      "#upgrade-guide-applicable-versions",
+      "#upgrade-guide-preparation",
+      "#upgrade-guide-config-before",
+      "#upgrade-guide-config-after",
+      "#upgrade-guide-recovery"
+    ].forEach((selector) => {
+      $(selector).addEventListener("input", handleUpgradeGuideChange);
+    });
     $("#release-draft-copy").addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(state.releaseDraftMarkdown);
@@ -2206,6 +2552,9 @@
       $(selector).addEventListener("input", invalidate);
       $(selector).addEventListener("change", invalidate);
     });
+    ["#from-tag", "#to-tag"].forEach((selector) => {
+      $(selector).addEventListener("change", reloadUpgradeGuideForChangedRange);
+    });
     ["input", "change"].forEach((eventName) => {
       $("#body").addEventListener(eventName, () => {
         invalidateChecklistOutput({ previewChanged: true });
@@ -2222,13 +2571,15 @@
       $(selector).addEventListener("change", clearGitHubReleasePreview);
     });
 
+    const illustratedDraftReady = loadIllustratedDraft();
     requestJson("/api/config").then(async (config) => {
       $("#repo").value = config.repo || ".";
+      await illustratedDraftReady;
       await loadComparisonRefs();
       try { await loadTags(); } catch (_) { /* 用户可稍后重新读取标签 */ }
+      await loadUpgradeGuide();
       try { await loadReleaseConfig(); } catch (error) { setReleaseStatus(error.message, "error"); }
     });
-    const illustratedDraftReady = loadIllustratedDraft();
   </script>
 </body>
 </html>

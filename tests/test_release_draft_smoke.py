@@ -84,18 +84,19 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
                 "**发布日期：** 2026-12-10",
                 "本次版本包含 3 项变更",
                 "## 安装与升级提示",
+                "发布前请在预发布环境完成关键流程验证。",
                 "## 变更内容",
                 "新增批量导出",
                 "修复导出文件名",
                 "更新数据库结构",
                 "migrations/2026.sql",
-                "不兼容变更",
                 "## 下载与文档",
                 "https://example.invalid/download/v2.0",
                 "https://example.invalid/docs/v2.0",
                 "## 致谢",
             ):
                 self.assertIn(expected, markdown)
+            self.assertNotIn("检查并执行本次新增或调整的数据库迁移", markdown)
 
             candidates = list_candidates(repo, "v1.0", "v2.0")
             selected_commits = select_commits(candidates, [candidates[0]["hash"]])
@@ -139,6 +140,7 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
             self.assertNotIn("更新数据库结构", selected["body"])
             self.assertNotIn("2026.sql", selected["installation"])
             self.assertNotIn("不兼容变更", selected["installation"])
+            self.assertEqual(selected["installation"], "")
             self.assertFalse(any("更新数据库结构" in note for values in selected["sections"].values() for note in values))
 
 

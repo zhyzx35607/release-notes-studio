@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import re
 import subprocess
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
@@ -22,7 +24,12 @@ from .core import (
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
 from .release_checklist import initialize_items, pending_count, preview_items
 from .github_release_publish import create_release, local_tags, repository_from_remote
-from .upgrade_guide import generate_upgrade_guide, list_versions, render_markdown
+from .upgrade_guide import (
+    generate_upgrade_guide,
+    list_versions,
+    normalize_manual_guide,
+    render_markdown,
+)
 from .illustrated_bundle import build_bundle, load_draft, read_asset, remove_asset, save_asset, save_draft
 from .version_timeline import timeline_entries
 from .tag_compare import compare_refs, list_refs
@@ -404,6 +411,13 @@ def _version_options(repo_path: Path) -> list[dict[str, str]]:
     return options
 
 
+def _release_guide_draft_path(repository: Path, from_ref: str, to_ref: str) -> Path:
+    """Return the repository-local file for a release range's manual guide."""
+    range_key = f"{from_ref}\0{to_ref}".encode("utf-8")
+    filename = hashlib.sha256(range_key).hexdigest()[:20] + ".json"
+    return repository / ".release-notes-studio" / "release-drafts" / filename
+
+
 def _resolve_checklist_items(
     repository: Path,
     from_tag: str,
@@ -488,6 +502,24 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
             if path == "/api/config":
                 self._send_json(200, {"repo": str(repo_path)})
                 return
+            if path == "/api/release-draft/upgrade-guide":
+                try:
+                    query = parse_qs(parsed.query)
+                    repository = self._repo_for(query.get("repo", [None])[0])
+                    from_ref = str(query.get("from_tag", [""])[0]).strip()
+                    to_ref = str(query.get("to_tag", [""])[0]).strip()
+                    if not from_ref or not to_ref:
+                        raise ValueError("请先选择起始版本和目标版本。")
+                    guide_path = _release_guide_draft_path(repository, from_ref, to_ref)
+                    if guide_path.exists():
+                        saved = json.loads(guide_path.read_text(encoding="utf-8"))
+                        guide = normalize_manual_guide(saved.get("guide") if isinstance(saved, dict) else {})
+                    else:
+                        guide = normalize_manual_guide({})
+                    self._send_json(200, {"guide": guide})
+                except (OSError, ValueError, json.JSONDecodeError) as error:
+                    self._send_json(400, {"error": str(error)})
+                return
             if path == "/api/illustrated/draft":
                 try:
                     self._send_json(200, load_draft(repo_path))
@@ -570,6 +602,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 "/api/guide", "/api/commits", "/api/contributors", "/api/changed-files", "/api/preview",
                 "/api/checklist/preview", "/api/checklist/export", "/api/releases",
                 "/api/release-draft",
+                "/api/release-draft/upgrade-guide",
                 "/api/tag-compare",
                 "/api/illustrated/draft", "/api/illustrated/assets", "/api/illustrated/export",
                 "/api/timeline/detail", "/api/changelog/preview", "/api/changelog/write",
@@ -608,6 +641,23 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 payload = json.loads(self.rfile.read(length))
                 if not isinstance(payload, dict):
                     raise ValueError("请求内容必须是 JSON 对象。")
+                if path == "/api/release-draft/upgrade-guide":
+                    repository = self._repo_for(payload.get("repo"))
+                    from_ref = str(payload.get("from_tag") or "").strip()
+                    to_ref = str(payload.get("to_tag") or "").strip()
+                    if not from_ref or not to_ref:
+                        raise ValueError("请先选择起始版本和目标版本。")
+                    guide = normalize_manual_guide(payload.get("guide"))
+                    guide_path = _release_guide_draft_path(repository, from_ref, to_ref)
+                    guide_path.parent.mkdir(parents=True, exist_ok=True)
+                    temporary_path = guide_path.with_name(f"{guide_path.stem}-{uuid.uuid4().hex}.tmp")
+                    temporary_path.write_text(
+                        json.dumps({"from_ref": from_ref, "to_ref": to_ref, "guide": guide}, ensure_ascii=False),
+                        encoding="utf-8",
+                    )
+                    temporary_path.replace(guide_path)
+                    self._send_json(200, {"saved": True, "guide": guide})
+                    return
                 if path == "/api/tag-compare":
                     repository = self._repo_for(payload.get("repo"))
                     from_ref = str(payload.get("from_ref") or payload.get("from_tag") or "").strip()
@@ -874,6 +924,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         docs_url=str(payload.get("docs_url") or "").strip() or None,
                         acknowledgements=str(payload.get("acknowledgements") or "").strip() or None,
                         selected_commits=selected_commits,
+                        upgrade_guide=payload.get("upgrade_guide"),
                     )
                     self._send_json(200, {
                         "draft": draft,

@@ -4,9 +4,26 @@
 
 生成和审阅只使用 Python 标准库，在本地完成，无需账号、令牌或外部生成服务。可选的 GitHub Release 发布功能会调用 GitHub API，并使用你已有的 GitHub 凭据。
 
+## 功能亮点
+
+- 按 Git 标签、分支或提交范围读取真实变更，整理新增功能、修复和其他变更。
+- 在命令行或本地网页中编辑版本草稿、审阅提交与文件，并预览和导出 Markdown。
+- 为当前版本草稿补充可执行的升级步骤、配置项改名示例和人工恢复说明，升级指南会随版本说明一起保存和导出。
+- 比较版本范围、检查 CHANGELOG 覆盖情况、生成用户版与开发者版说明，并可选发布为 GitHub Release。
+
+## 快速运行
+
+安装后，在目标 Git 仓库中启动本地网页即可创建和编辑版本草稿：
+
+```bash
+release-notes-studio web --repo .
+```
+
+浏览器打开终端显示的本地地址，选择两个版本引用并生成草稿。无需单独部署服务或配置外部 API。
+
 ## 生成可直接发布的 Release 草稿
 
-`release` 命令会根据两个 Git 版本之间的提交，自动整理发布标题、日期、摘要、变更正文和升级提示，并补上下载地址与文档地址字段。未提供链接时，导出的 Markdown 会保留「待填写」占位；也可以传入致谢信息。
+`release` 命令会根据两个 Git 版本之间的提交，自动整理发布标题、日期、摘要和变更正文，并补上安装与升级提示、下载地址和文档地址字段。未传入 `--installation` 时，提示内容为固定的预发布验证提醒；升级步骤请在网页版本草稿中填写升级指南。未提供下载或文档链接时，导出的 Markdown 会保留「待填写」占位；也可以传入致谢信息。
 
 ```bash
 release-notes-studio release v1.2.0 v1.3.0 --repo . \
@@ -28,7 +45,7 @@ release-notes-studio release v1.2.0 v1.3.0 --repo . \
   --select-commits --output RELEASE-v1.3.0.md
 ```
 
-若已知提交哈希，也可重复传入 `--commit <提交哈希>` 精确指定纳入范围。交互选择和哈希选择都会同步限定自动生成的变更正文、升级提示及贡献者致谢，生成内容以所选提交为准。
+若已知提交哈希，也可重复传入 `--commit <提交哈希>` 精确指定纳入范围。交互选择和哈希选择会限定自动生成的变更正文以及按需生成的贡献者致谢，生成内容以所选提交为准。安装与升级提示由 `--installation` 参数提供，留空时使用固定的预发布验证提醒。
 
 ## 比较任意两个标签并送入版本草稿
 
@@ -104,6 +121,60 @@ release-notes-studio web --repo .
 2. 在变更列表中修改发布摘要和补充说明，用分类下拉框调整分类，并选择要纳入说明的条目。搜索或分类筛选用于定位条目，是否导出由条目的纳入状态决定。
 3. 在右侧编辑 Markdown，检查预览，点击「下载当前版本」导出 `.md` 文件，或点击「复制当前版本」复制正文。用户版和开发者版可分别编辑。
 
+### 为版本草稿整理升级指南
+
+在版本草稿的编辑区填写适用版本、升级前准备和恢复说明，再按执行顺序添加步骤。每一步可以包含说明和命令块，步骤顺序可调整。配置变更示例会并排展示改名前后的内容，便于审阅者确认配置项名称和值。保存后，升级指南会出现在当前草稿的审阅预览和 Markdown 导出文件中。命令仅作为文档内容展示，不会被工作台执行；迁移步骤和恢复方法由维护者填写。
+
+例如，`server.timeout_seconds` 改名为 `server.request_timeout_seconds`，升级指南可以按以下内容填写。
+
+适用版本为 `v1.2.0 → v1.3.0`。升级前备份 `/etc/demo/config.json`，确认目标版本支持新配置项，并先在预发布环境验证。
+
+改名前的配置：
+
+```json
+{
+  "server": {
+    "timeout_seconds": 30
+  }
+}
+```
+
+改名后的配置：
+
+```json
+{
+  "server": {
+    "request_timeout_seconds": 30
+  }
+}
+```
+
+按顺序执行以下步骤：
+
+1. 备份现有配置，并确认备份可读。
+
+   ```bash
+   cp /etc/demo/config.json /etc/demo/config.json.bak
+   ```
+
+2. 将 `timeout_seconds` 改为 `request_timeout_seconds`，保留原有数值 `30`，并删除旧配置项。
+
+3. 重启服务并检查健康状态。请将示例服务名和地址替换为实际部署值。
+
+   ```bash
+   sudo systemctl restart demo-api
+   curl --fail http://127.0.0.1:8000/health
+   ```
+
+如果升级失败，恢复说明可以要求从备份恢复配置并重启服务：
+
+```bash
+sudo cp /etc/demo/config.json.bak /etc/demo/config.json
+sudo systemctl restart demo-api
+```
+
+这些步骤是供维护者审阅和发布的文档示例，工作台不会根据 Git 提交推断配置迁移，也不会执行其中的命令。
+
 ### 按变更文件检查遗漏
 
 确认版本范围并生成草稿后，左侧「版本内容」区域会出现「提交记录」和「变更文件」两个视图。切换到「变更文件」即可从真实 Git 版本范围读取文件列表，并按文件所在目录分组。每个文件下会列出修改它的提交、短哈希和提交摘要，展开「查看提交摘要」可以核对提交正文。
@@ -158,11 +229,11 @@ release-notes-studio web --repo ./my-project --port 8080
 | 需求 | 命令示例 |
 | --- | --- |
 | 生成带摘要、安装提示等字段的完整发布草稿 | `release-notes-studio release v1.0.0 v1.1.0 --repo . -o Release.md` |
-| 生成版本间升级指南 | `release-notes-studio upgrade v1.0.0 v1.1.0 --repo . -o 升级指南.md` |
+| 按 Git 版本范围整理升级概览 | `release-notes-studio upgrade v1.0.0 v1.1.0 --repo . -o 升级指南.md` |
 | 预览用户版和开发者版 | `release-notes-studio audiences v1.0.0 v1.1.0 --repo . --preview both` |
 | 预览更新日志条目 | `release-notes-studio changelog v1.0.0 v1.1.0 --repo .` |
 
-`changelog` 加 `--write` 才会写入 `CHANGELOG.md`。`release` 支持 `--body-file` 使用已审阅的 Markdown，支持重复传入 `--commit` 只选取范围内的指定提交。其余参数可通过各命令的 `--help` 查看。
+`upgrade` 根据提交说明和文件差异整理新增功能、变化内容及升级注意事项，输出供维护者复核的概览。需要适用版本、准备事项、配置变更示例、有序操作步骤和恢复说明时，请在网页版本草稿中填写升级指南，该指南会随 Release Markdown 导出。`changelog` 加 `--write` 才会写入 `CHANGELOG.md`。`release` 支持 `--body-file` 使用已审阅的 Markdown，支持重复传入 `--commit` 只选取范围内的指定提交。其余参数可通过各命令的 `--help` 查看。
 
 ## 发布为 GitHub Release
 

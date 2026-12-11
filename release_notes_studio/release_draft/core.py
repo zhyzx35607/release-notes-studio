@@ -9,7 +9,11 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from ..core import classify_commits, collect_commits, render_markdown as render_change_markdown
-from ..upgrade_guide import generate_upgrade_guide
+from ..upgrade_guide import (
+    generate_upgrade_guide,
+    normalize_manual_guide,
+    render_manual_guide,
+)
 
 
 def _resolve_commit(repo_path: Path, ref: str) -> str:
@@ -53,6 +57,7 @@ def generate_release_draft(
     docs_url: str | None = None,
     acknowledgements: str | None = None,
     selected_commits: Sequence[dict[str, Any]] | None = None,
+    upgrade_guide: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """基于两个真实 Git 版本生成包含正文与升级提示的发布草稿。"""
     path = Path(repo_path).expanduser().resolve()
@@ -94,7 +99,6 @@ def generate_release_draft(
 
     final_title = (title or "").strip() or f"{project} {version} 发布说明"
     sections = guide["sections"]
-    generated_installation = "\n".join(f"- {item}" for item in sections["升级注意事项"])
     return {
         "project": project,
         "from_ref": _display_ref(from_ref),
@@ -104,11 +108,12 @@ def generate_release_draft(
         "date": (release_date or "").strip() or date.today().isoformat(),
         "summary": final_summary,
         "sections": sections,
-        "installation": (installation or "").strip() or generated_installation,
+        "installation": (installation or "").strip(),
         "body": body.strip() if body and body.strip() else generated_notes.rstrip(),
         "download_url": (download_url or "").strip(),
         "docs_url": (docs_url or "").strip(),
         "acknowledgements": (acknowledgements or "").strip(),
+        "upgrade_guide": normalize_manual_guide(upgrade_guide),
     }
 
 
@@ -143,4 +148,7 @@ def render_markdown(draft: dict[str, Any]) -> str:
     acknowledgements = str(draft.get("acknowledgements", "")).strip()
     if acknowledgements:
         lines.extend(("", "## 致谢", "", acknowledgements))
+    manual_guide = render_manual_guide(draft.get("upgrade_guide"))
+    if manual_guide:
+        lines.extend(("", manual_guide.rstrip()))
     return "\n".join(lines).rstrip() + "\n"

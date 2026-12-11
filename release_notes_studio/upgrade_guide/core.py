@@ -152,33 +152,18 @@ def _path_group(path: str) -> str:
     return parts[0] if len(parts) > 1 else path
 
 
-def _upgrade_notes(changes: list[tuple[str, str]], commits: list[dict[str, str]]) -> list[str]:
-    paths = [path for _, path in changes]
-    lower = [path.lower() for path in paths]
-    notes: list[str] = []
+def _upgrade_notes(changes: list[tuple[str, str]], _commits: list[dict[str, str]]) -> list[str]:
+    """提供中性的文件变更提示，不从路径或提交说明推断升级操作。"""
+    paths = list(dict.fromkeys(path for _, path in changes))
+    if not paths:
+        return ["请维护者根据实际发布内容填写经确认的升级操作步骤。"]
 
-    migrations = [path for path in paths if re.search(r"(^|/)(migrations?|alembic|schema)(/|$)|\.(sql|prisma)$", path, re.I)]
-    if migrations:
-        notes.append("部署前检查并执行本次新增或调整的数据库迁移：" + "、".join(migrations[:5]) + "。")
-
-    configs = [path for path, low in zip(paths, lower) if re.search(r"(^|/)(\.env|config|settings)|\.(ya?ml|toml|ini|json)$", low)]
-    if configs:
-        notes.append("核对配置文件的新增、删除和默认值，合并到现有部署配置后再发布：" + "、".join(configs[:5]) + "。")
-
-    manifests = [path for path, low in zip(paths, lower) if Path(low).name in {
-        "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "requirements.txt",
-        "pyproject.toml", "poetry.lock", "cargo.toml", "cargo.lock", "go.mod", "go.sum",
-    }]
-    if manifests:
-        notes.append("重新安装或更新运行依赖后再部署：" + "、".join(manifests[:5]) + "。")
-
-    breaking = [_subject(commit) for commit in commits if _is_breaking(commit)]
-    if breaking:
-        notes.append("发布前确认以下不兼容变更及其迁移安排：" + "；".join(breaking[:5]) + "。")
-
-    if not notes:
-        notes.append("未从本次 Git 差异中识别到强制迁移项；建议在预发布环境完成关键流程回归后再升级。")
-    return notes
+    shown_paths = "、".join(paths[:5])
+    if len(paths) > 5:
+        shown_paths += f"等共 {len(paths)} 个文件"
+    return [
+        f"版本间涉及文件变更：{shown_paths}。请维护者根据实际部署环境填写经确认的升级操作步骤。"
+    ]
 
 
 def _display_ref(ref: str) -> str:
@@ -382,4 +367,83 @@ def render_markdown(guide: dict[str, Any]) -> str:
         for title in (FEATURE, CHANGES, NOTES):
             lines.extend(["", f"## {title}", ""])
             lines.extend(f"- {item}" for item in guide["sections"][title])
+    return "\n".join(lines).rstrip() + "\n"
+
+
+_MANUAL_GUIDE_FIELDS = (
+    "applicable_versions",
+    "preparation",
+    "config_before",
+    "config_after",
+    "recovery",
+)
+
+
+def normalize_manual_guide(guide: Mapping[str, Any] | None) -> dict[str, Any]:
+    """整理草稿中手写的升级指南字段，保持步骤顺序且不补写内容。"""
+    source = guide if isinstance(guide, Mapping) else {}
+
+    def text_field(value: Any) -> str:
+        return value.strip() if isinstance(value, str) else ""
+
+    normalized: dict[str, Any] = {
+        field: text_field(source.get(field)) for field in _MANUAL_GUIDE_FIELDS
+    }
+    raw_steps = source.get("steps", ())
+    steps: list[dict[str, str]] = []
+    if isinstance(raw_steps, Sequence) and not isinstance(raw_steps, (str, bytes)):
+        for raw_step in raw_steps:
+            if not isinstance(raw_step, Mapping):
+                continue
+            step = {
+                field: text_field(raw_step.get(field))
+                for field in ("title", "description", "command")
+            }
+            if any(step.values()):
+                steps.append(step)
+    normalized["steps"] = steps
+    return normalized
+
+
+def _markdown_fence(content: str) -> str:
+    """选择长于正文中反引号序列的代码围栏。"""
+    longest = max((len(match.group(0)) for match in re.finditer(r"`+", content)), default=0)
+    return "`" * max(3, longest + 1)
+
+
+def render_manual_guide(guide: Mapping[str, Any] | None) -> str:
+    """将维护者填写的升级指南渲染为独立 Markdown 章节。"""
+    normalized = normalize_manual_guide(guide)
+    applicable = normalized["applicable_versions"]
+    preparation = normalized["preparation"]
+    config_before = normalized["config_before"]
+    config_after = normalized["config_after"]
+    steps = normalized["steps"]
+    recovery = normalized["recovery"]
+    if not any((applicable, preparation, config_before, config_after, steps, recovery)):
+        return ""
+
+    lines = ["## 升级指南", ""]
+    if applicable:
+        lines.extend(("### 适用版本", "", applicable, ""))
+    if preparation:
+        lines.extend(("### 前置准备", "", preparation, ""))
+    if config_before or config_after:
+        lines.extend(("### 配置变更示例", ""))
+        for title, content in (("修改前", config_before), ("修改后", config_after)):
+            if content:
+                fence = _markdown_fence(content)
+                lines.extend((f"#### {title}", "", f"{fence}text", content, fence, ""))
+    if steps:
+        lines.extend(("### 升级步骤", ""))
+        for index, step in enumerate(steps, start=1):
+            title = step["title"] or f"第 {index} 步"
+            lines.extend((f"#### {index}. {title}", ""))
+            if step["description"]:
+                lines.extend((step["description"], ""))
+            if step["command"]:
+                fence = _markdown_fence(step["command"])
+                lines.extend((f"{fence}bash", step["command"], fence, ""))
+    if recovery:
+        lines.extend(("### 恢复方法", "", recovery, ""))
     return "\n".join(lines).rstrip() + "\n"
