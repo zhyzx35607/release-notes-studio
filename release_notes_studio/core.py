@@ -9,17 +9,17 @@ from pathlib import Path
 from typing import Any
 
 
-_FEATURE_PATTERN = re.compile(r"^(?:feat|feature)(?:\([^)]+\))?\s*[:：]", re.IGNORECASE)
-_FIX_PATTERN = re.compile(r"^(?:fix|bugfix|hotfix)(?:\([^)]+\))?\s*[:：]", re.IGNORECASE)
+_FEATURE_PATTERN = re.compile(r"^(?:feat|feature)(?:\([^)]+\))?!?\s*[:：]", re.IGNORECASE)
+_FIX_PATTERN = re.compile(r"^(?:fix|bugfix|hotfix)(?:\([^)]+\))?!?\s*[:：]", re.IGNORECASE)
 _FEATURE_WORDS = ("新增", "增加", "添加", "支持", "实现")
 _FIX_WORDS = ("修复", "纠正", "解决", "修正")
 _COMMIT_PREFIX = re.compile(
     r"^(?:feat(?:ure)?|fix|bugfix|hotfix|docs?|chore|refactor|perf|style|test|build|ci)"
-    r"(?:\([^)]+\))?\s*[:：]\s*",
+    r"(?:\([^)]+\))?!?\s*[:：]\s*",
     re.IGNORECASE,
 )
 _INTERNAL_COMMIT_PREFIX = re.compile(
-    r"^(?:docs?|chore|refactor|test|build|ci|style)(?:\([^)]+\))?\s*[:：]\s*",
+    r"^(?:docs?|chore|refactor|test|build|ci|style)(?:\([^)]+\))?!?\s*[:：]\s*",
     re.IGNORECASE,
 )
 _UPGRADE_NOTE_PATTERN = re.compile(
@@ -29,9 +29,25 @@ _UPGRADE_NOTE_PATTERN = re.compile(
 
 
 def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[str, Any]]:
-    """按 Git 标签范围从旧到新读取提交。"""
+    """从旧到新读取 Git 版本范围：不包含起点，包含终点。"""
     repo_path = Path(repo).expanduser().resolve()
-    range_spec = f"{from_tag}..{to_tag}" if from_tag else to_tag
+    if not to_tag:
+        raise ValueError("请指定目标 Git 标签或版本")
+    resolved: dict[str, str] = {}
+    for ref in (from_tag, to_tag):
+        if not ref or ref in resolved:
+            continue
+        result = subprocess.run(
+            ["git", "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
+            cwd=repo_path,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        if result.returncode:
+            raise ValueError(f"无法在仓库中解析版本“{ref}”，请检查标签或提交是否存在")
+        resolved[ref] = result.stdout.decode("ascii").strip()
+    range_spec = f"{resolved[from_tag]}..{resolved[to_tag]}" if from_tag else resolved[to_tag]
     result = subprocess.run(
         [
             "git",
@@ -39,8 +55,10 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
             "-z",
             "--reverse",
             "--no-show-signature",
+            "--encoding=UTF-8",
             "--format=%H%x00%an%x00%ae%x00%aI%x00%s%x00%b",
             range_spec,
+            "--",
         ],
         cwd=repo_path,
         check=True,
@@ -148,10 +166,16 @@ def classify_commit(
             classified["category"] = category
             return classified
 
-    if _FEATURE_PATTERN.match(subject) or any(word in subject for word in _FEATURE_WORDS):
+    if _FEATURE_PATTERN.match(subject):
         classified["category"] = "新增功能"
-    elif _FIX_PATTERN.match(subject) or any(word in subject for word in _FIX_WORDS):
+    elif _FIX_PATTERN.match(subject):
         classified["category"] = "修复"
+    elif _COMMIT_PREFIX.match(subject):
+        classified["category"] = "其他变更"
+    elif any(word in subject for word in _FIX_WORDS):
+        classified["category"] = "修复"
+    elif any(word in subject for word in _FEATURE_WORDS):
+        classified["category"] = "新增功能"
     else:
         classified["category"] = "其他变更"
     return classified

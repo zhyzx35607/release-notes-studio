@@ -3,3 +3,10 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+.tmp/
+.venv/
+venv/
+node_modules/
+target/
+.release-notes-smoke-*/
+.release-notes-tests-*/

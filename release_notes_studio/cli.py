@@ -10,6 +10,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from datetime import date
 from pathlib import Path
 from typing import Sequence
@@ -23,7 +24,7 @@ from .contributor_credits import (
     summarize_contributors,
 )
 from .audience_variants import generate_variants, merge_variant_edits
-from .core import classify_commits, collect_commits
+from .core import classify_commits, collect_commits, render_markdown as render_changes_markdown
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
 from .upgrade_guide import generate_upgrade_guide, render_markdown
 
@@ -60,9 +61,28 @@ class _ChineseArgumentParser(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     parser = _ChineseArgumentParser(
         prog="release-notes-studio",
-        description="比较 Git 版本，生成中文升级指南和可直接发布的 Release 草稿。",
+        description="从 Git 版本范围生成发布说明，在本地网页审阅并导出 Markdown。",
     )
     commands = parser.add_subparsers(dest="command", required=True)
+
+    generate = commands.add_parser(
+        "generate", help="按 Git 版本范围生成分类发布说明草稿",
+        description="读取起始版本之后、目标版本及之前的提交，分类生成 Markdown。",
+    )
+    generate.add_argument("from_ref", metavar="起始版本", help="起始 Git 标签、分支或提交（不包含）")
+    generate.add_argument("to_ref", metavar="目标版本", help="目标 Git 标签、分支或提交（包含）")
+    generate.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
+    generate.add_argument("--title", help="发布说明标题（默认使用目标版本）")
+    generate.add_argument("--rules", type=Path, help="自定义分类规则 JSON 文件，包含 pattern 和 category")
+    generate.add_argument("--exclude-other", action="store_true", help="导出时省略“其他变更”分类")
+    generate.add_argument("-o", "--output", type=Path, help="Markdown 输出文件（默认输出到终端预览）")
+    generate.set_defaults(handler=_run_generate)
+
+    smoke = commands.add_parser(
+        "smoke", help="自动创建临时 Git 仓库，实跑生成与 Markdown 导出验证",
+    )
+    smoke.add_argument("--repo", type=Path, default=Path.cwd(), help="临时示例仓库的存放目录（验证后自动清理）")
+    smoke.set_defaults(handler=_run_smoke)
 
     upgrade = commands.add_parser(
         "upgrade", help="生成两个版本之间的升级指南", description="生成新增功能、变化内容和升级注意事项。"
@@ -205,13 +225,89 @@ def build_parser() -> argparse.ArgumentParser:
     )
     changelog_export.set_defaults(handler=_run_changelog_export)
 
-    web = commands.add_parser("web", help="启动本地网页预览和导出界面")
+    web = commands.add_parser("web", aliases=["serve"], help="启动本地网页审阅、编辑和导出界面")
     web.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
     web.add_argument("--host", default="localhost", help="监听地址（默认 localhost）")
     web.add_argument("--port", type=int, default=8000, help="监听端口（默认 8000）")
     web.set_defaults(handler=_run_web)
 
     return parser
+
+
+def _run_generate(args: argparse.Namespace) -> int:
+    try:
+        rules = json.loads(args.rules.read_text(encoding="utf-8")) if args.rules else None
+        if rules is not None and not isinstance(rules, (list, dict)):
+            raise ValueError("分类规则 JSON 必须是包含 pattern 和 category 的对象数组或分类映射")
+        commits = classify_commits(collect_commits(args.repo, args.from_ref, args.to_ref), rules=rules)
+        markdown = render_changes_markdown(
+            args.title or f"{args.to_ref} 发布说明", commits, include_other=not args.exclude_other
+        )
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(markdown, encoding="utf-8")
+            print(f"发布说明已导出：{args.output}（读取 {len(commits)} 条提交）")
+        else:
+            sys.stdout.write(markdown)
+        return 0
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_smoke(args: argparse.Namespace) -> int:
+    """使用独立的真实仓库验证安装后的命令，不修改用户提交或标签。"""
+    try:
+        directory = args.repo.expanduser().resolve()
+        with tempfile.TemporaryDirectory(prefix=".release-notes-smoke-", dir=directory) as name:
+            repo = Path(name)
+
+            def git(*arguments: str) -> None:
+                subprocess.run(
+                    ["git", *arguments], cwd=repo, check=True,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                )
+
+            git("init", "-q")
+            git("config", "user.name", "冒烟验证")
+            git("config", "user.email", "smoke@example.invalid")
+
+            def commit(message: str, path: str, content: str) -> None:
+                file_path = repo / path
+                file_path.parent.mkdir(parents=True, exist_ok=True)
+                file_path.write_text(content + "\n", encoding="utf-8")
+                git("add", "--", path)
+                git("commit", "-q", "-m", message)
+
+            commit("初始化示例仓库", "README.md", "示例项目")
+            git("tag", "v1.0.0")
+            commit("feat: 新增提交筛选", "src/filter.py", "def filter_commits(): pass")
+            commit("fix: 支持含空格的路径", "docs/发布说明 草稿.md", "修复路径导出")
+            commit("docs: 完善使用说明", "docs/README.md", "命令行使用示例")
+            git("tag", "v1.1.0")
+            commit("feat: 后续版本内容", "src/next.py", "def next_release(): pass")
+            output = repo / "发布说明.md"
+            subprocess.run(
+                [sys.executable, "-m", "release_notes_studio", "generate", "v1.0.0", "v1.1.0",
+                 "--repo", str(repo), "-o", str(output)],
+                check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            markdown = output.read_text(encoding="utf-8")
+            expected = (
+                "# v1.1.0 发布说明", "## 新增功能\n\n- feat: 新增提交筛选",
+                "## 修复\n\n- fix: 支持含空格的路径", "## 其他变更\n\n- docs: 完善使用说明",
+                "文件：`docs/发布说明 草稿.md`",
+            )
+            if not all(text in markdown for text in expected):
+                raise ValueError("冒烟验证失败：导出的 Markdown 缺少预期分类或提交")
+            if "初始化示例仓库" in markdown or "后续版本内容" in markdown:
+                raise ValueError("冒烟验证失败：导出了版本范围以外的提交")
+        print("冒烟验证通过：已验证真实 Git 标签范围、新增功能、修复、其他变更及 Markdown 文件导出；临时仓库已清理。")
+        return 0
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        detail = exc.stderr.strip() if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else str(exc)
+        print(f"错误：{detail}", file=sys.stderr)
+        return 2
 
 
 def _run_upgrade(args: argparse.Namespace) -> int:

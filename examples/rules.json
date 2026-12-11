@@ -1,0 +1,5 @@
+[
+  {"pattern": "^perf(?:\\([^)]*\\))?!?[:：]", "category": "性能优化"},
+  {"pattern": "^docs(?:\\([^)]*\\))?!?[:：]", "category": "文档"},
+  {"pattern": "安全|security", "category": "修复"}
+]
