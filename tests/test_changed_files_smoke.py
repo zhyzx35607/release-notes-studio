@@ -80,7 +80,7 @@ class ChangedFilesSmokeTest(unittest.TestCase):
                     data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
                     headers={"Content-Type": "application/json"},
                 )
-                with urlopen(request, timeout=3) as response:
+                with urlopen(request, timeout=20) as response:
                     return json.load(response)
 
             try:

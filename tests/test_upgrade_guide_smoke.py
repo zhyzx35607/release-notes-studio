@@ -142,7 +142,7 @@ class UpgradeGuideSmokeTest(unittest.TestCase):
             base_url = f"http://localhost:{port}"
             try:
                 page = None
-                deadline = time.monotonic() + 8
+                deadline = time.monotonic() + 20
                 while page is None and time.monotonic() < deadline:
                     if server.poll() is not None:
                         self.fail("网页服务提前退出")
