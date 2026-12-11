@@ -74,6 +74,23 @@ class TagCompareSmokeTest(unittest.TestCase):
             self.assertIn("补充比较用法", draft["body"])
             self.assertIn("本次版本包含 2 项变更", draft["summary"])
 
+            output_path = Path(temporary_directory) / "版本说明.md"
+            cli = subprocess.run(
+                [
+                    "python3", "-m", "release_notes_studio", "compare",
+                    "v1.0", "v2.0", "--repo", str(repo), "--draft",
+                    "--draft-output", str(output_path),
+                ],
+                cwd=ROOT,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn("版本说明草稿已生成", cli.stdout)
+            cli_markdown = output_path.read_text(encoding="utf-8")
+            self.assertIn("新增标签比较", cli_markdown)
+            self.assertIn("补充比较用法", cli_markdown)
+
 
 if __name__ == "__main__":
     unittest.main()
