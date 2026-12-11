@@ -28,6 +28,7 @@ from .upgrade_guide import (
     generate_upgrade_guide,
     list_versions,
     normalize_manual_guide,
+    render_manual_guide,
     render_markdown,
     render_manual_guide,
 )
@@ -916,6 +917,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         docs_url=str(payload.get("docs_url") or "").strip() or None,
                         acknowledgements=str(payload.get("acknowledgements") or "").strip() or None,
                         selected_commits=commits,
+                        upgrade_guide=payload.get("upgrade_guide"),
                     )
                     self._send_json(200, {
                         "markdown": markdown if markdown is not None else render_release_markdown(draft),
