@@ -28,6 +28,7 @@ from .upgrade_guide import (
     generate_upgrade_guide,
     list_versions,
     normalize_manual_guide,
+    render_manual_guide,
     render_markdown,
 )
 from .illustrated_bundle import build_bundle, load_draft, read_asset, remove_asset, save_asset, save_draft
@@ -915,6 +916,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         docs_url=str(payload.get("docs_url") or "").strip() or None,
                         acknowledgements=str(payload.get("acknowledgements") or "").strip() or None,
                         selected_commits=commits,
+                        upgrade_guide=payload.get("upgrade_guide"),
                     )
                     self._send_json(200, {
                         "markdown": markdown if markdown is not None else render_release_markdown(draft),
@@ -1005,6 +1007,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         docs_url=str(payload.get("docs_url") or "").strip() or None,
                         acknowledgements=str(payload.get("acknowledgements") or "").strip() or None,
                         selected_commits=commits,
+                        upgrade_guide=payload.get("upgrade_guide"),
                     )
                     markdowns = render_audience_views(
                         draft["title"],
@@ -1030,6 +1033,9 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         supplemental_sections.extend(("## 补充变更说明", "", str(payload["body"]).strip()))
                     if notes:
                         supplemental_sections.extend(("## 补充说明", "", notes))
+                    manual_guide = render_manual_guide(draft.get("upgrade_guide"))
+                    if manual_guide:
+                        supplemental_sections.extend(("", manual_guide.rstrip()))
                     if supplemental_sections:
                         suffix = "\n".join(supplemental_sections).strip()
                         markdowns = {

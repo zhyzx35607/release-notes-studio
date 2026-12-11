@@ -21,6 +21,10 @@ def _entry_items(body: str) -> list[dict[str, Any]]:
         heading = _HEADING.match(line)
         if heading:
             level = len(heading.group(1))
+            if level == 1:
+                # Release titles identify the document, not a change section.
+                headings.clear()
+                continue
             headings = [(current_level, title) for current_level, title in headings if current_level < level]
             headings.append((level, heading.group(2).strip()))
             continue

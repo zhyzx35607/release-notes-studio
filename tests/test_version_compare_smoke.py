@@ -13,11 +13,27 @@ import time
 from urllib.request import Request, urlopen
 import unittest
 
+from release_notes_studio.version_compare import compare_saved_versions
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class VersionCompareSmokeTest(unittest.TestCase):
+    def test_release_title_and_empty_consecutive_sections_do_not_change_item_section(self) -> None:
+        comparison = compare_saved_versions(
+            {
+                "version": "1.0.0",
+                "body": "# Release 1.0.0\n\n## Empty section\n## Features\n- Same feature",
+            },
+            {
+                "version": "1.1.0",
+                "body": "# Release 1.1.0\n\n## Features\n- Same feature",
+            },
+        )
+
+        self.assertEqual(comparison["counts"], {"added": 0, "modified": 0, "removed": 0})
+
     def test_saved_versions_compare_and_export_markdown(self) -> None:
         with tempfile.TemporaryDirectory(prefix=".version-compare-smoke-", dir=ROOT) as directory:
             temporary = Path(directory)
