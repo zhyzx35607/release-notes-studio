@@ -401,6 +401,33 @@ def _version_options(repo_path: Path) -> list[dict[str, str]]:
     return options
 
 
+def _resolve_checklist_items(
+    repository: Path,
+    from_tag: str,
+    to_tag: str,
+    items: list[dict],
+) -> list[dict]:
+    """Validate checklist Git entries against the current range and keep UI state."""
+    candidates = list_candidates(repository, from_tag, to_tag)
+    resolved = resolve_selected_commits(candidates, items)
+    submitted_by_hash = {
+        str(item.get("hash", "")).strip(): item
+        for item in items
+        if not item.get("manual") and str(item.get("hash", "")).strip()
+    }
+
+    for commit in resolved:
+        if commit.get("manual"):
+            continue
+        submitted = submitted_by_hash[str(commit["hash"])]
+        for field in ("id", "summary", "checked", "included"):
+            if field in submitted:
+                commit[field] = submitted[field]
+        if "summary" in commit and not isinstance(commit["summary"], str):
+            raise ValueError("发布条目摘要必须是文本。")
+    return resolved
+
+
 def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
     class ReleaseNotesHandler(BaseHTTPRequestHandler):
         def _repo_for(self, supplied: object = None) -> Path:
@@ -744,7 +771,12 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     items = payload.get("items")
                     if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
                         raise ValueError("发布条目列表格式无效。")
-                    final_items = preview_items(items)
+                    from_tag = str(payload.get("from_tag", ""))
+                    to_tag = str(payload.get("to_tag", ""))
+                    checked_items = _resolve_checklist_items(
+                        repository, from_tag, to_tag, initialize_items(items)
+                    )
+                    final_items = preview_items(checked_items)
                     markdown = payload.get("markdown")
                     if markdown is not None and not isinstance(markdown, str):
                         raise ValueError("版本说明必须是 Markdown 文本。")
@@ -754,8 +786,8 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     ]
                     draft = generate_release_draft(
                         repository,
-                        str(payload.get("from_tag", "")),
-                        str(payload.get("to_tag", "")),
+                        from_tag,
+                        to_tag,
                         title=str(payload.get("title") or "").strip() or None,
                         release_date=str(payload.get("release_date") or "").strip() or None,
                         summary=str(payload.get("summary") or "").strip() or None,
@@ -768,7 +800,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     self._send_json(200, {
                         "markdown": markdown if markdown is not None else render_release_markdown(draft),
                         "audience": str(payload.get("audience") or "user"),
-                        "pending_count": pending_count(items),
+                        "pending_count": pending_count(checked_items),
                         "included_count": len(final_items),
                     })
                     return
@@ -854,9 +886,12 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
                         raise ValueError("发布条目列表格式无效。")
                     checked_items = initialize_items(items)
-                    included_items = preview_items(checked_items)
                     from_tag = str(payload.get("from_tag", ""))
                     to_tag = str(payload.get("to_tag", ""))
+                    checked_items = _resolve_checklist_items(
+                        repository, from_tag, to_tag, checked_items
+                    )
+                    included_items = preview_items(checked_items)
                     draft = generate_release_draft(
                         repository,
                         from_tag,

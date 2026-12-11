@@ -99,6 +99,35 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
 
             candidates = list_candidates(repo, "v1.0", "v2.0")
             selected_commits = select_commits(candidates, [candidates[0]["hash"]])
+            selected_output = temp_path / "Release-selected.md"
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "release_notes_studio",
+                    "release",
+                    "v1.0",
+                    "v2.0",
+                    "--repo",
+                    str(repo),
+                    "--commit",
+                    candidates[0]["hash"],
+                    "--output",
+                    str(selected_output),
+                ],
+                cwd=ROOT,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            selected_markdown = selected_output.read_text(encoding="utf-8")
+            self.assertIn("本次版本包含 1 项变更", selected_markdown)
+            self.assertIn("新增批量导出", selected_markdown)
+            self.assertNotIn("修复导出文件名", selected_markdown)
+            self.assertNotIn("更新数据库结构", selected_markdown)
+            self.assertNotIn("2026.sql", selected_markdown)
+
             selected = generate_release_draft(
                 repo,
                 "v1.0",

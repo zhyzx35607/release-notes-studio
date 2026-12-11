@@ -64,6 +64,11 @@
     .candidate input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--green); }
     .candidate-summary { font-size: 13px; font-weight: 700; line-height: 1.45; overflow-wrap: anywhere; }
     .candidate-meta { margin-top: 5px; color: #78857e; font-size: 11px; }
+    details.candidate-file-details { margin-top: 7px; border: 0; padding: 0; }
+    .candidate-file-details summary { color: #536259; font-size: 11px; font-weight: 600; }
+    .candidate-files { max-height: 112px; overflow: auto; margin: 5px 0 0; padding: 0 8px 0 20px; color: #536259; font-size: 11px; line-height: 1.5; }
+    .candidate-files li { overflow-wrap: anywhere; }
+    .candidate-files-empty { margin: 5px 0 0; color: var(--muted); font-size: 11px; }
     .selection-confirm { padding: 13px 18px; border-top: 1px solid #e6ebe7; }
     .selection-note { margin: 0; padding: 0 18px 13px; color: var(--muted); font-size: 12px; line-height: 1.5; }
     .filters { display: flex; gap: 8px; flex: 1; justify-content: flex-end; }
@@ -765,6 +770,27 @@
           : (Array.isArray(commit.files) ? commit.files.length : 0);
         meta.textContent = [commit.short_hash, commit.date, commit.author, `${fileCount} 个变更文件`].filter(Boolean).join(" · ");
         details.append(subject, meta);
+        const files = Array.isArray(commit.files) ? commit.files : [];
+        if (files.length) {
+          const fileDetails = document.createElement("details");
+          fileDetails.className = "candidate-file-details";
+          const fileSummary = document.createElement("summary");
+          fileSummary.textContent = `查看变更文件（${files.length}）`;
+          const fileList = document.createElement("ul");
+          fileList.className = "candidate-files";
+          files.forEach((path) => {
+            const item = document.createElement("li");
+            item.textContent = path;
+            fileList.append(item);
+          });
+          fileDetails.append(fileSummary, fileList);
+          details.append(fileDetails);
+        } else {
+          const emptyFiles = document.createElement("p");
+          emptyFiles.className = "candidate-files-empty";
+          emptyFiles.textContent = "此提交没有可显示的变更文件";
+          details.append(emptyFiles);
+        }
         row.append(checkbox, details);
         return row;
       }));

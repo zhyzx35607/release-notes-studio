@@ -13,7 +13,12 @@ from typing import Sequence
 
 from .changelog import read_changelog, update_changelog, write_changelog
 from .changelog_export import convert_drafts, write_changelog as write_export_changelog
-from .contributor_credits import list_contributors, render_markdown as render_contributor_credits
+from .commit_picker import list_candidates, select_commits
+from .contributor_credits import (
+    list_contributors,
+    render_markdown as render_contributor_credits,
+    summarize_contributors,
+)
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
 from .upgrade_guide import generate_upgrade_guide, render_markdown
 
@@ -93,6 +98,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--contributor-credits",
         action="store_true",
         help="根据本次 Git 版本范围自动生成贡献者致谢",
+    )
+    release.add_argument(
+        "--commit",
+        action="append",
+        dest="commit_hashes",
+        metavar="提交哈希",
+        help="仅将指定提交纳入草稿；可重复传入以选择多条提交",
     )
     release.add_argument("-o", "--output", type=Path, help="将最终 Markdown 写入文件（默认输出到终端供复制）")
     release.set_defaults(handler=_run_release)
@@ -238,11 +250,18 @@ def _run_web(args: argparse.Namespace) -> int:
 
 def _run_release(args: argparse.Namespace) -> int:
     try:
+        selected_commits = None
+        if args.commit_hashes:
+            candidates = list_candidates(args.repo, args.from_ref, args.to_ref)
+            selected_commits = select_commits(candidates, args.commit_hashes)
+
         body = args.body_file.read_text(encoding="utf-8") if args.body_file else None
         acknowledgements = (args.acknowledgements or "").strip()
         if args.contributor_credits:
             generated_credits = render_contributor_credits(
-                list_contributors(args.repo, args.from_ref, args.to_ref)
+                summarize_contributors(selected_commits)
+                if selected_commits is not None
+                else list_contributors(args.repo, args.from_ref, args.to_ref)
             )
             if generated_credits:
                 acknowledgements = "\n\n".join(
@@ -261,6 +280,7 @@ def _run_release(args: argparse.Namespace) -> int:
             download_url=args.download_url,
             docs_url=args.docs_url,
             acknowledgements=acknowledgements,
+            selected_commits=selected_commits,
         )
         markdown = render_release_markdown(draft).rstrip() + "\n"
         if args.output:

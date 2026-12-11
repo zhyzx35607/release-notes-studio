@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import unittest
 
@@ -52,21 +53,22 @@ class CommitPickerSmokeTest(unittest.TestCase):
             commit("docs/internal.md", "内部维护记录\n", "补充内部维护说明")
             git("tag", "v2.0")
 
+            host = socket.gethostbyname("localhost")
             with socket.socket() as probe:
-                probe.bind(("localhost", 0))
+                probe.bind((host, 0))
                 port = probe.getsockname()[1]
             env = os.environ.copy()
             env["PYTHONPATH"] = os.pathsep.join(
                 (str(ROOT), env.get("PYTHONPATH", ""))
             ).rstrip(os.pathsep)
             server = subprocess.Popen(
-                [sys.executable, "-m", "release_notes_studio", "web", "--repo", str(repo), "--port", str(port)],
+                [sys.executable, "-m", "release_notes_studio", "web", "--repo", str(repo), "--host", host, "--port", str(port)],
                 cwd=ROOT,
                 env=env,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-            base_url = f"http://localhost:{port}"
+            base_url = f"http://{host}:{port}"
 
             def post(path: str, payload: dict) -> dict:
                 request = Request(
@@ -74,7 +76,7 @@ class CommitPickerSmokeTest(unittest.TestCase):
                     data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
                     headers={"Content-Type": "application/json"},
                 )
-                with urlopen(request, timeout=3) as response:
+                with urlopen(request, timeout=10) as response:
                     return json.load(response)
 
             try:
@@ -83,12 +85,18 @@ class CommitPickerSmokeTest(unittest.TestCase):
                     if server.poll() is not None:
                         self.fail("网页服务提前退出")
                     try:
-                        with urlopen(base_url, timeout=1):
+                        with urlopen(base_url, timeout=1) as response:
+                            page = response.read().decode("utf-8")
                             break
                     except OSError:
                         if time.monotonic() >= deadline:
                             self.fail("网页服务未在时限内启动")
                         time.sleep(0.05)
+
+                self.assertIn('id="commit-selection"', page)
+                self.assertIn('id="candidate-list"', page)
+                self.assertIn('checkbox.setAttribute("aria-label", `选择提交 ${commit.subject}`)', page)
+                self.assertIn("commit.date, commit.author", page)
 
                 candidates = post("/api/commits", {
                     "repo": str(repo), "from_tag": "v1.0", "to_tag": "v2.0", "rules": []
@@ -107,8 +115,91 @@ class CommitPickerSmokeTest(unittest.TestCase):
                     "commits": selected,
                 })
 
+                untrusted_selected = [{
+                    **selected[0],
+                    "author": "伪造作者",
+                    "date": "2099-01-01T00:00:00+00:00",
+                    "files": ["migrations/伪造.sql"],
+                    "checked": True,
+                    "included": True,
+                }]
+                reviewed_files = post("/api/changed-files", {
+                    "repo": str(repo),
+                    "from_tag": "v1.0",
+                    "to_tag": "v2.0",
+                    "commits": untrusted_selected,
+                })["groups"]
+                file_paths = [
+                    file["path"]
+                    for group in reviewed_files
+                    for file in group["files"]
+                ]
+                reviewed_commit = reviewed_files[0]["files"][0]["commits"][0]
+
+                checklist_items = [
+                    {
+                        **untrusted_selected[0],
+                        "summary": "新增批量导出",
+                    },
+                    *[
+                        {**commit, "checked": False, "included": False}
+                        for commit in candidates
+                        if commit["hash"] != selected[0]["hash"]
+                    ],
+                    {
+                        "hash": "manual-smoke",
+                        "subject": "手工补充发布说明",
+                        "summary": "手工补充发布说明",
+                        "category": "其他变更",
+                        "manual": True,
+                        "checked": True,
+                        "included": True,
+                        "files": [],
+                    },
+                ]
+                checklist_preview = post("/api/checklist/preview", {
+                    "from_tag": "v1.0",
+                    "to_tag": "v2.0",
+                    "title": "v2.0 核对版",
+                    "items": checklist_items,
+                })
+                checklist_export = post("/api/checklist/export", {
+                    "from_tag": "v1.0",
+                    "to_tag": "v2.0",
+                    "title": "v2.0 核对版",
+                    "items": [
+                        {**item, "checked": True}
+                        for item in checklist_items
+                    ],
+                })
+
+                self.assertEqual(reviewed_commit["author"], selected[0]["author"])
+                self.assertEqual(reviewed_commit["date"], selected[0]["date"])
+                self.assertEqual(file_paths, ["src/export.py"])
+                self.assertEqual(checklist_preview["pending_count"], 2)
+                self.assertEqual(checklist_export["pending_count"], 0)
+                for checklist_markdown in (checklist_preview["markdown"], checklist_export["markdown"]):
+                    self.assertIn("新增批量导出", checklist_markdown)
+                    self.assertIn("手工补充发布说明", checklist_markdown)
+                    self.assertNotIn("旧版令牌", checklist_markdown)
+                    self.assertNotIn("内部维护", checklist_markdown)
+                    self.assertNotIn("migrations/伪造.sql", checklist_markdown)
+
+                with self.assertRaises(HTTPError) as stale_error:
+                    post("/api/checklist/export", {
+                        "from_tag": "v1.0",
+                        "to_tag": "v2.0",
+                        "items": [
+                            *checklist_items,
+                            {"hash": "f" * 40, "subject": "旧范围提交", "checked": False},
+                        ],
+                    })
+                self.assertEqual(stale_error.exception.code, 400)
+
                 self.assertEqual(preview["included_commit_count"], 1)
                 self.assertEqual(preview["excluded_commit_count"], 2)
+                self.assertIn("新增批量导出", preview["draft"]["body"])
+                self.assertNotIn("旧版令牌", preview["draft"]["body"])
                 for audience_markdown in preview["markdowns"].values():
                     self.assertIn("新增批量导出", audience_markdown)
                     self.assertNotIn("旧版令牌", audience_markdown)
