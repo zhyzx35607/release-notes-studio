@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -77,7 +78,7 @@ class TagCompareSmokeTest(unittest.TestCase):
             output_path = Path(temporary_directory) / "版本说明.md"
             cli = subprocess.run(
                 [
-                    "python3", "-m", "release_notes_studio", "compare",
+                    sys.executable, "-m", "release_notes_studio", "compare",
                     "v1.0", "v2.0", "--repo", str(repo), "--draft",
                     "--draft-output", str(output_path),
                 ],
