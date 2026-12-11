@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .changelog import parse_changelog, read_changelog, update_changelog, write_changelog
 from .commit_picker import list_candidates, resolve_selected_commits
+from .audience_variants import merge_variant_edits
 from .core import (
     classify_commits,
     collect_commits,
@@ -837,6 +838,18 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                             audience: f"{markdown.rstrip()}\n\n{suffix}\n"
                             for audience, markdown in markdowns.items()
                         }
+                    generated_markdowns = markdowns
+                    previous_markdowns = payload.get("markdowns")
+                    if not isinstance(previous_markdowns, dict):
+                        previous_markdowns = None
+                    previous_generated = payload.get("generated_markdowns")
+                    if not isinstance(previous_generated, dict):
+                        previous_generated = None
+                    markdowns = merge_variant_edits(
+                        generated_markdowns,
+                        previous_markdowns,
+                        previous_generated,
+                    )
                     audience = str(payload.get("audience") or "user")
                     if audience not in markdowns:
                         audience = "user"
@@ -844,6 +857,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         "draft": draft,
                         "markdown": markdowns[audience],
                         "markdowns": markdowns,
+                        "generated_markdowns": generated_markdowns,
                         "included_commit_count": included_commit_count,
                         "excluded_commit_count": len(candidates) - included_commit_count,
                     })

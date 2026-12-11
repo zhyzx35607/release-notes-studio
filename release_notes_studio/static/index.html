@@ -401,6 +401,7 @@
       audience: "user",
       reviewView: "commits",
       markdowns: { user: "", developer: "" },
+      generatedMarkdowns: { user: "", developer: "" },
       markdownRange: null,
       legacyMarkdownAudience: null,
       checklistMarkdown: "",
@@ -630,6 +631,7 @@
       return {
         markdown: markdown || "",
         markdowns: { ...state.markdowns, [audience]: markdown || "" },
+        generated_markdowns: { ...state.generatedMarkdowns },
         title: $("#title").value.trim(),
         from_tag: range.from_tag,
         to_tag: range.to_tag,
@@ -677,6 +679,12 @@
           state.markdowns = {
             user: typeof draft.markdowns.user === "string" ? draft.markdowns.user : "",
             developer: typeof draft.markdowns.developer === "string" ? draft.markdowns.developer : ""
+          };
+        }
+        if (draft.generated_markdowns && typeof draft.generated_markdowns === "object") {
+          state.generatedMarkdowns = {
+            user: typeof draft.generated_markdowns.user === "string" ? draft.generated_markdowns.user : "",
+            developer: typeof draft.generated_markdowns.developer === "string" ? draft.generated_markdowns.developer : ""
           };
         }
         state.markdowns[state.audience] = typeof draft.markdown === "string"
@@ -1587,7 +1595,8 @@
     async function updatePreview({ force = false } = {}) {
       await illustratedDraftReady;
       const range = currentMarkdownRange();
-      if (sameMarkdownRange(state.markdownRange, range)) {
+      const sameRange = sameMarkdownRange(state.markdownRange, range);
+      if (sameRange) {
         state.markdowns[state.audience] = $("#markdown").value;
       }
       const payload = {
@@ -1604,6 +1613,8 @@
         repo: $("#repo").value.trim(),
         include_other: $("#include-other").checked,
         audience: state.audience,
+        markdowns: sameRange ? state.markdowns : { user: "", developer: "" },
+        generated_markdowns: sameRange ? state.generatedMarkdowns : { user: "", developer: "" },
         commits: state.commits.filter((commit) => commit.included !== false)
       };
       const data = await requestJson("/api/preview", {
@@ -1621,6 +1632,8 @@
       };
       renderSelectionSummary();
       state.markdowns = data.markdowns || { user: data.markdown, developer: data.markdown };
+      state.generatedMarkdowns = data.generated_markdowns || { ...state.markdowns };
+      state.markdownRange = range;
       state.previewDirty = false;
       const draft = data.draft || {};
       if (!$("#title").value.trim()) $("#title").value = draft.title || "";
@@ -1629,6 +1642,7 @@
       if (!state.manualDraftFields.installation) $("#installation").value = draft.installation || "";
       state.previewIsFresh = true;
       renderAudience();
+      await saveIllustratedDraftNow(state.audience, state.markdowns[state.audience]);
       syncChecklistControls();
       return state.markdowns[state.audience];
     }
