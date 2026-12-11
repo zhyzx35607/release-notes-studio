@@ -4,8 +4,9 @@
 
 ## 自动化测试
 
-- 执行 `python3 -m compileall -q release_notes_studio tests && python3 -m unittest discover -s tests -v`，23 项测试通过，耗时 158.167 秒，退出码为 0。
-- 执行 `python3 -m unittest tests.test_release_draft_smoke tests.test_release_draft_web_smoke tests.test_github_release_publish_smoke -v`，5 项相关测试通过，耗时 28.466 秒，退出码为 0。
+- 执行 `python3 -m compileall -q release_notes_studio tests && python3 -m unittest discover -s tests -v`，26 项测试通过，耗时 237.6 秒，退出码为 0。
+- 执行 `python3 -m unittest tests.test_github_release_publish_smoke -v`，6 项 GitHub Release 烟测相关测试通过，退出码为 0；其中覆盖创建响应中断后的安全恢复清理和回读不匹配时保留远端对象。
+- 执行 `python3 -m release_notes_studio smoke --repo .`，项目自带冒烟验证通过，退出码为 0；临时 Git 仓库已清理。
 
 ## 临时仓库 Release 导出
 
@@ -41,12 +42,13 @@ PYTHONPATH=/data/factory-workspaces/auto-20261210-release-notes-release-draft \
 
 ## GitHub API 草稿发布烟测
 
-2026-12-11 检查时，支持的 GitHub 凭据环境变量均未设置，`gh auth status --hostname github.com` 显示未登录，且未指定受控测试仓库。因此未调用 `scripts/github_release_api_smoke.py`，也未创建远程 Release 或标签。待执行环境通过 `gh auth login` 或安全凭据注入获得目标仓库的内容写入权限，并提供一次性测试仓库 `owner/repo` 后再运行。
+2026-12-11 本轮检查时，`RELEASE_NOTES_GITHUB_TOKEN`、`GH_TOKEN`、`GITHUB_TOKEN` 和 `GITHUB_ACCESS_TOKEN` 均未设置，`gh auth status --hostname github.com` 显示未登录，也未提供明确获准用于创建和删除临时对象的测试仓库。因此没有调用 `scripts/github_release_api_smoke.py`，没有创建远端 Release 或标签，也没有远端清理操作可供确认。待通过安全凭据配置获得目标仓库写权限，并明确指定受控测试仓库 `owner/repo` 后再执行真实 API 烟测；凭据值不应写入项目或聊天记录。
 
-烟测回读校验现已覆盖 API Release URL 中的目标仓库与 Release ID、标签、标题、正文和草稿状态。实际 API 创建、读取及清理结果尚未验证。
+烟测脚本已预检随机标签是否已存在；创建请求响应中断时，会按标签找回可能已创建的 Release，只有仓库、标签、标题、正文和草稿状态均与本次请求一致才会删除。清理标签前会确认 Release 已不存在，并核对标签指向本地 HEAD。相关恢复和不匹配保护由本地测试覆盖；实际 API 创建、读取及远端清理结果尚未验证。
 
 ## 脱敏与密钥扫描
 
-- 执行 `gitleaks detect --redact --no-banner --report-format json --report-path /tmp/release-notes-gitleaks-report-round2.json`，扫描 22 个提交，报告 findings 为 0，退出码为 0。
+- 执行 `gitleaks detect --redact --no-banner --report-format json --report-path /tmp/release-notes-gitleaks-report-round3.json`，扫描提交历史，报告 findings 为 0，退出码为 0。
 - 执行 `gitleaks detect --no-git --source . --redact`，工作树扫描结果为 `no leaks found`。
+- 真实 GitHub API 烟测未运行，因此没有生成包含仓库、标签、标题、标记或 Release ID 的原始结果文件。
 - 对临时导出的 Release Markdown 执行 Gitleaks 和 GitHub、云密钥及私钥格式扫描，均无命中。验证内容使用 `.invalid` 邮箱和 URL，不包含真实凭据或个人数据。

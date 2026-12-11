@@ -93,7 +93,6 @@ def run_smoke(repository: str, repo_path: Path, record_path: Path) -> dict:
     credential: str | None = None
     release_id: int | None = None
     local_tag_created = False
-    remote_tag_created = False
     verification = {
         "repository_matches": False,
         "tag_matches": False,
@@ -110,15 +109,24 @@ def run_smoke(repository: str, repo_path: Path, record_path: Path) -> dict:
         "local_tag_absent": False,
     }
     failure: str | None = None
+    commit: str | None = None
+    create_attempted = False
+    release_verified = False
+    release_by_tag_endpoint = f"{API_URL}/repos/{owner_repo}/releases/tags/{urllib.parse.quote(tag, safe='')}"
+    tag_endpoint = f"{API_URL}/repos/{owner_repo}/git/refs/tags/{urllib.parse.quote(tag, safe='')}"
 
     try:
         credential = _credential(None)
         commit = _git(repo_path, "rev-parse", "--verify", "HEAD")
+        if _request(release_by_tag_endpoint, credential) is not None:
+            raise RuntimeError("The temporary tag already has a Release; no remote object was changed.")
+        if _request(tag_endpoint, credential) is not None:
+            raise RuntimeError("The temporary tag already exists remotely; no remote object was changed.")
         _git(repo_path, "tag", tag, commit)
         local_tag_created = True
+        create_attempted = True
         release = create_release(repo_path, repository, tag, title, body, draft=True, token=credential)
         release_id = int(release["id"])
-        remote_tag_created = True
         release_endpoint = f"{API_URL}/repos/{owner_repo}/releases/{release_id}"
         created = _request(release_endpoint, credential)
         if created is None:
@@ -126,22 +134,65 @@ def run_smoke(repository: str, repo_path: Path, record_path: Path) -> dict:
         verification = _verify_release(created, release_endpoint, tag, title, body)
         if not all(verification.values()):
             raise RuntimeError("Release repository, tag, title, body, or draft status did not match the request.")
+        release_verified = True
     except Exception as error:  # record a concise failure while still attempting cleanup
         failure = str(error) or type(error).__name__
     finally:
-        if release_id is not None and credential is not None:
+        # A POST can succeed remotely even when its response is lost. Recover only
+        # the Release whose random tag and complete payload identify this run.
+        if create_attempted and credential is not None and not release_verified:
+            try:
+                recovered = _request(release_by_tag_endpoint, credential)
+                if recovered is None:
+                    if release_id is None:
+                        cleanup["release_absent"] = True
+                    else:
+                        release_endpoint = f"{API_URL}/repos/{owner_repo}/releases/{release_id}"
+                        cleanup["release_absent"] = _request(release_endpoint, credential) is None
+                else:
+                    candidate_id = recovered.get("id")
+                    if not isinstance(candidate_id, int) or isinstance(candidate_id, bool):
+                        raise RuntimeError("The temporary Release could not be safely identified for cleanup.")
+                    candidate_endpoint = f"{API_URL}/repos/{owner_repo}/releases/{candidate_id}"
+                    recovered_verification = _verify_release(recovered, candidate_endpoint, tag, title, body)
+                    if not all(recovered_verification.values()):
+                        raise RuntimeError("A Release using the temporary tag did not match this smoke test; it was left untouched.")
+                    release_id = candidate_id
+                    verification = recovered_verification
+                    release_verified = True
+            except Exception as error:
+                failure = failure or str(error) or type(error).__name__
+        if release_id is not None and credential is not None and release_verified:
             release_endpoint = f"{API_URL}/repos/{owner_repo}/releases/{release_id}"
             try:
                 deleted = _request(release_endpoint, credential, "DELETE")
                 cleanup["release_deleted"] = deleted == {"status": 204}
-                cleanup["release_absent"] = _request(release_endpoint, credential) is None
+                cleanup["release_absent"] = (
+                    _request(release_endpoint, credential) is None
+                    and _request(release_by_tag_endpoint, credential) is None
+                )
             except Exception as error:
                 failure = failure or str(error) or type(error).__name__
-        if remote_tag_created and credential is not None:
-            tag_endpoint = f"{API_URL}/repos/{owner_repo}/git/refs/tags/{urllib.parse.quote(tag, safe='')}"
+        elif create_attempted and credential is not None and not cleanup["release_absent"]:
             try:
-                deleted_tag = _request(tag_endpoint, credential, "DELETE")
-                cleanup["remote_tag_deleted"] = deleted_tag == {"status": 204}
+                release_absent = _request(release_by_tag_endpoint, credential) is None
+                if release_absent and release_id is not None:
+                    release_endpoint = f"{API_URL}/repos/{owner_repo}/releases/{release_id}"
+                    release_absent = _request(release_endpoint, credential) is None
+                cleanup["release_absent"] = release_absent
+            except Exception as error:
+                failure = failure or str(error) or type(error).__name__
+        if create_attempted and credential is not None and cleanup["release_absent"]:
+            try:
+                remote_tag = _request(tag_endpoint, credential)
+                if remote_tag is None:
+                    cleanup["remote_tag_absent"] = True
+                else:
+                    remote_tag_sha = remote_tag.get("object", {}).get("sha")
+                    if commit is None or remote_tag_sha != commit:
+                        raise RuntimeError("The remote temporary tag points to another commit; it was left untouched.")
+                    deleted_tag = _request(tag_endpoint, credential, "DELETE")
+                    cleanup["remote_tag_deleted"] = deleted_tag == {"status": 204}
                 cleanup["remote_tag_absent"] = _request(tag_endpoint, credential) is None
             except Exception as error:
                 failure = failure or str(error) or type(error).__name__
