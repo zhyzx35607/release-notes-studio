@@ -98,7 +98,7 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                 self.assertIn('id="prerelease-stage"', page)
                 self.assertIn('id="prerelease-number"', page)
                 comparison = post("/api/tag-compare", {
-                    "repo": str(repo), "from_ref": "v1.0", "to_ref": "v2.0",
+                    "repo": str(repo), "from_ref": "v1.0", "to_ref": "v2.0.0",
                 })
                 self.assertEqual(comparison["commit_count"], 3)
                 self.assertEqual(comparison["author_count"], 1)
@@ -116,8 +116,12 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                     "from_ref": comparison["from_ref"],
                     "to_ref": comparison["to_ref"],
                     "commits": comparison["commits"],
+                    "prerelease_stage": "beta",
+                    "prerelease_number": 2,
                 })
                 self.assertEqual(compared_draft["included_commit_count"], 3)
+                self.assertEqual(compared_draft["draft"]["version"], "v2.0.0-beta.2")
+                self.assertIn("**版本标签：** v2.0.0-beta.2", compared_draft["markdown"])
                 self.assertIn("新增批量导出", compared_draft["markdown"])
                 self.assertIn("更新安装指南", compared_draft["markdown"])
                 self.assertIn("修复导出文件名", compared_draft["markdown"])

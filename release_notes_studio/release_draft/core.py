@@ -9,36 +9,12 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from ..core import classify_commits, collect_commits, render_markdown as render_change_markdown
+from ..prerelease_labels import format_prerelease_version
 from ..upgrade_guide import (
     generate_upgrade_guide,
     normalize_manual_guide,
     render_manual_guide,
 )
-
-_SEMVER_BASE = re.compile(
-    r"^(?P<prefix>v?)(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)"
-    r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
-)
-_PRERELEASE_STAGES = {"alpha", "beta", "rc"}
-
-
-def _release_version(base_version: str, prerelease_stage: str | None, prerelease_number: int) -> str:
-    """为语义化基础版本生成可重复的预发布标签。"""
-    if not prerelease_stage:
-        return base_version
-
-    stage = prerelease_stage.strip().lower()
-    if stage not in _PRERELEASE_STAGES:
-        raise ValueError("预发布阶段必须是 alpha、beta 或 rc。")
-    if isinstance(prerelease_number, bool) or not isinstance(prerelease_number, int) or prerelease_number < 1:
-        raise ValueError("预发布序号必须是大于零的整数。")
-
-    match = _SEMVER_BASE.fullmatch(base_version)
-    if not match:
-        raise ValueError(f"预发布版本需要使用语义化基础版本（例如 v1.2.3），当前目标版本为“{base_version}”。")
-    stable_base = ".".join(match.group(name) for name in ("major", "minor", "patch"))
-    return f"{match.group('prefix')}{stable_base}-{stage}.{prerelease_number}"
-
 
 def _resolve_commit(repo_path: Path, ref: str) -> str:
     result = subprocess.run(
@@ -94,7 +70,7 @@ def generate_release_draft(
 
     project = project_name.strip() if project_name and project_name.strip() else path.name
     target_ref = _display_ref(to_ref)
-    version = _release_version(target_ref, prerelease_stage, prerelease_number)
+    version = format_prerelease_version(target_ref, prerelease_stage, prerelease_number)
     commits = (
         list(selected_commits)
         if selected_commits is not None

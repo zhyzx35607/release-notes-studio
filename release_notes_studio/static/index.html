@@ -876,7 +876,9 @@
         from_ref: comparison.from_ref,
         to_ref: comparison.to_ref,
         title: `${comparison.to_ref} 发布说明`,
-        commits: comparison.commits
+        commits: comparison.commits,
+        prerelease_stage: $("#prerelease-stage").value,
+        prerelease_number: Number($("#prerelease-number").value || 1)
       };
       const result = await requestJson("/api/release-draft", {
         method: "POST",

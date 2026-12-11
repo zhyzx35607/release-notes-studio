@@ -138,6 +138,17 @@ release-notes-studio web --repo .
 本次版本包含 2 项变更，重点包括：新增导出、修复登录。
 ```
 
+也可以通过命令行生成并导出同样的预发布草稿。`--prerelease-stage` 支持 `alpha`、`beta` 和 `rc`，`--prerelease-number` 指定阶段序号（默认 `1`）；省略阶段参数时使用目标版本原标签。
+
+```bash
+release-notes-studio release v2.0.0 v2.1.0 --repo ./my-project \
+  --project "示例项目" \
+  --prerelease-stage beta --prerelease-number 1 \
+  --output RELEASE-v2.1.0-beta.1.md --preview
+```
+
+该命令会把 Markdown 写入 `RELEASE-v2.1.0-beta.1.md`，并在终端预览同一份内容；标题和「版本标签」字段都会是 `v2.1.0-beta.1`。预发布阶段要求目标引用是 `v1.2.3` 这类三段式语义化版本；已有预发布或构建元数据会以 `major.minor.patch` 为基础重新生成标签。
+
 ### 为版本草稿整理升级指南
 
 在版本草稿的编辑区填写适用版本、升级前准备和恢复说明，再按执行顺序添加步骤。每一步可以包含说明和命令块，步骤顺序可调整。配置变更示例会并排展示改名前后的内容，便于审阅者确认配置项名称和值。保存后，升级指南会出现在当前草稿的审阅预览和 Markdown 导出文件中。命令仅作为文档内容展示，不会被工作台执行；迁移步骤和恢复方法由维护者填写。
