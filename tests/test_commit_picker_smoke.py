@@ -50,6 +50,7 @@ class CommitPickerSmokeTest(unittest.TestCase):
                 "移除旧版令牌格式支持",
                 "不兼容变更：旧版令牌不再受支持。",
             )
+            git("config", "user.name", "测试维护者")
             commit("docs/internal.md", "内部维护记录\n", "补充内部维护说明")
             git("tag", "v2.0")
 
@@ -114,6 +115,28 @@ class CommitPickerSmokeTest(unittest.TestCase):
                     "candidate_count": len(candidates),
                     "commits": selected,
                 })
+                release = post("/api/release-draft", {
+                    "from_tag": "v1.0", "to_tag": "v2.0", "commits": selected
+                })
+                contributors = post("/api/contributors", {
+                    "from_tag": "v1.0", "to_tag": "v2.0", "commits": selected
+                })["contributors"]
+                self.assertEqual([item["author"] for item in contributors], [selected[0]["author"]])
+                self.assertEqual(contributors[0]["commit_count"], 1)
+                self.assertEqual(contributors[0]["files"], ["src/export.py"])
+                output_path = temp_path / "所选发布说明.md"
+                selected_index = candidates.index(selected[0]) + 1
+                interactive = subprocess.run(
+                    [
+                        sys.executable, "-m", "release_notes_studio", "release",
+                        "v1.0", "v2.0", "--repo", str(repo), "--select-commits",
+                        "--output", str(output_path),
+                    ],
+                    cwd=ROOT, env=env, input=f"{selected_index}\n",
+                    check=True, capture_output=True, text=True,
+                )
+                for expected in ("测试发布者", "变更文件", "src/export.py", selected[0]["date"]):
+                    self.assertIn(expected, interactive.stdout)
 
                 untrusted_selected = [{
                     **selected[0],
@@ -200,7 +223,12 @@ class CommitPickerSmokeTest(unittest.TestCase):
                 self.assertEqual(preview["excluded_commit_count"], 2)
                 self.assertIn("新增批量导出", preview["draft"]["body"])
                 self.assertNotIn("旧版令牌", preview["draft"]["body"])
-                for audience_markdown in preview["markdowns"].values():
+                self.assertEqual(release["included_commit_count"], 1)
+                for audience_markdown in [
+                    *preview["markdowns"].values(),
+                    release["markdown"],
+                    output_path.read_text(encoding="utf-8"),
+                ]:
                     self.assertIn("新增批量导出", audience_markdown)
                     self.assertNotIn("旧版令牌", audience_markdown)
                     self.assertNotIn("不兼容变更", audience_markdown)

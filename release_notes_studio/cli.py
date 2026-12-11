@@ -131,6 +131,11 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="提交哈希",
         help="仅将指定提交纳入草稿；可重复传入以选择多条提交",
     )
+    release.add_argument(
+        "--select-commits",
+        action="store_true",
+        help="交互查看提交作者、时间和变更文件，并选择本次发布范围",
+    )
     release.add_argument("-o", "--output", type=Path, help="将最终 Markdown 写入文件（默认输出到终端供复制）")
     release.add_argument("--copy", action="store_true", help="将最终 Markdown 复制到系统剪贴板")
     release.add_argument("--preview", action="store_true", help="复制或导出后，同时在终端预览最终 Markdown")
@@ -548,9 +553,14 @@ def _copy_release_markdown(markdown: str) -> None:
 def _run_release(args: argparse.Namespace) -> int:
     try:
         selected_commits = None
-        if args.commit_hashes:
+        if args.commit_hashes and args.select_commits:
+            raise ValueError("--commit 与 --select-commits 不能同时使用")
+        if args.commit_hashes or args.select_commits:
             candidates = list_candidates(args.repo, args.from_ref, args.to_ref)
-            selected_commits = select_commits(candidates, args.commit_hashes)
+            if args.select_commits:
+                selected_commits = _prompt_commit_selection(candidates)
+            else:
+                selected_commits = select_commits(candidates, args.commit_hashes)
 
         body = args.body_file.read_text(encoding="utf-8") if args.body_file else None
         acknowledgements = (args.acknowledgements or "").strip()
@@ -589,9 +599,45 @@ def _run_release(args: argparse.Namespace) -> int:
         if args.preview or not (args.output or args.copy):
             sys.stdout.write(markdown)
         return 0
-    except (OSError, ValueError) as exc:
+    except (EOFError, OSError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
+
+
+def _prompt_commit_selection(candidates: Sequence[dict[str, object]]) -> list[dict[str, object]]:
+    """展示真实 Git 候选提交并按输入序号返回所选范围。"""
+    if not candidates:
+        print("当前版本范围内没有提交。")
+        return []
+
+    print("本次版本范围内的提交：")
+    for index, commit in enumerate(candidates, start=1):
+        short_hash = str(commit.get("short_hash") or str(commit.get("hash", ""))[:7])
+        print(
+            f"{index}. {commit.get('subject', '')} ({short_hash})"
+            f"｜作者：{commit.get('author', '未知')}"
+            f"｜时间：{commit.get('date', '未知')}"
+        )
+        files = commit.get("files", ())
+        if isinstance(files, Sequence) and not isinstance(files, (str, bytes)):
+            print(f"   变更文件：{'、'.join(str(path) for path in files) or '无'}")
+
+    answer = input("输入要纳入发布的序号（逗号分隔），或输入 all / none：").strip()
+    if answer.casefold() in {"all", "全部"}:
+        selected_hashes = [str(commit["hash"]) for commit in candidates]
+    elif answer.casefold() in {"none", "无"}:
+        selected_hashes = []
+    else:
+        parts = [part.strip() for part in answer.split(",") if part.strip()]
+        if not parts:
+            raise ValueError("请至少输入一个提交序号，或输入 all / none。")
+        if any(not part.isdecimal() for part in parts):
+            raise ValueError("提交序号须为数字，并以逗号分隔。")
+        indices = [int(part) for part in parts]
+        if any(index < 1 or index > len(candidates) for index in indices):
+            raise ValueError(f"提交序号范围为 1 至 {len(candidates)}。")
+        selected_hashes = [str(candidates[index - 1]["hash"]) for index in dict.fromkeys(indices)]
+    return select_commits(candidates, selected_hashes)
 
 
 def _run_publish(args: argparse.Namespace) -> int:

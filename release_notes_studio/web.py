@@ -29,6 +29,7 @@ from .contributor_credits.core import (
     list_contributors,
     render_markdown as render_contributor_credits,
     resolve_selected_contributors,
+    summarize_contributors,
 )
 
 
@@ -720,11 +721,21 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     return
                 if path == "/api/contributors":
                     repository = self._repo_for()
-                    contributors = list_contributors(
-                        repository,
-                        str(payload.get("from_tag", "")),
-                        str(payload.get("to_tag", "")),
-                    )
+                    from_tag = str(payload.get("from_tag", ""))
+                    to_tag = str(payload.get("to_tag", ""))
+                    if "commits" in payload:
+                        submitted_commits = payload["commits"]
+                        if not isinstance(submitted_commits, list) or any(
+                            not isinstance(item, dict) for item in submitted_commits
+                        ):
+                            raise ValueError("提交列表格式无效。")
+                        candidates = list_candidates(repository, from_tag, to_tag)
+                        commits = resolve_selected_commits(candidates, submitted_commits)
+                        contributors = summarize_contributors([
+                            commit for commit in commits if not commit.get("manual")
+                        ])
+                    else:
+                        contributors = list_contributors(repository, from_tag, to_tag)
                     selected = payload.get("contributors")
                     if selected is not None:
                         if not isinstance(selected, list) or any(not isinstance(item, dict) for item in selected):

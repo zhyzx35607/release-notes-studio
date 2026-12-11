@@ -307,7 +307,7 @@
             <button id="release-draft-copy" class="button" type="button" disabled>复制 Markdown</button>
             <button id="release-draft-download" class="button export" type="button" disabled>下载 Markdown</button>
           </div>
-          <p id="release-draft-status" class="release-draft-status" role="status">选择版本范围并生成变更草稿后，即可生成 Release Markdown。</p>
+          <p id="release-draft-status" class="release-draft-status" role="status">确认本次发布采用的提交后，即可生成 Release Markdown。</p>
           <label for="release-draft-markdown">最终 Release Markdown 预览<textarea id="release-draft-markdown" class="release-draft-markdown" readonly spellcheck="false" placeholder="生成后会显示包含标题、发布日期、升级提示、变更正文和下载链接的完整草稿。"></textarea></label>
         </section>
         <section class="contributor-editor" aria-labelledby="contributors-heading">
@@ -401,6 +401,9 @@
     const $ = (selector) => document.querySelector(selector);
     const state = {
       candidates: [],
+      candidateRange: null,
+      selectionRange: null,
+      confirmedCommitHashes: null,
       contributors: [],
       contributorsRange: null,
       contributorRequestId: 0,
@@ -681,8 +684,8 @@
     }
 
     function syncReleaseDraftControls() {
-      const hasRange = Boolean($("#from-tag").value.trim() && $("#to-tag").value.trim());
-      $("#release-draft-generate").disabled = !hasRange || state.releaseDraftBusy;
+      const selectedRange = sameMarkdownRange(state.selectionRange, currentMarkdownRange());
+      $("#release-draft-generate").disabled = !selectedRange || state.releaseDraftBusy;
       $("#release-draft-copy").disabled = !state.releaseDraftFresh || !state.releaseDraftMarkdown;
       $("#release-draft-download").disabled = !state.releaseDraftFresh || !state.releaseDraftMarkdown;
     }
@@ -700,6 +703,9 @@
       const fromTag = $("#from-tag").value.trim();
       const toTag = $("#to-tag").value.trim();
       if (!fromTag || !toTag) throw new Error("请先选择起始版本和目标版本。");
+      if (!sameMarkdownRange(state.selectionRange, currentMarkdownRange())) {
+        throw new Error("请先读取当前版本的候选提交并确认发布范围。");
+      }
 
       const revision = state.releaseDraftRevision;
       const selectedCommits = state.commits.filter((commit) =>
@@ -809,7 +815,7 @@
       $("#count").textContent = `共 ${state.commits.length} 条，当前显示 ${visible.length} 条，待核对 ${pending} 条（含隐藏项），已纳入 ${included} 条`;
       syncChecklistControls();
       if (!visible.length) {
-        list.innerHTML = `<div class="empty">${state.commits.length ? "没有符合筛选条件的提交" : "选择起止标签后生成草稿"}</div>`;
+        list.innerHTML = `<div class="empty">${state.commits.length ? "没有符合筛选条件的提交" : "本次发布未选择提交"}</div>`;
         return;
       }
       list.replaceChildren(...visible.map((commit) => {
@@ -914,7 +920,7 @@
       if (!data?.groups?.length) {
         const empty = document.createElement("div");
         empty.className = "empty";
-        empty.textContent = state.commits.length ? "此版本范围没有文件变更" : "选择起止标签后生成草稿";
+        empty.textContent = state.commits.length ? "所选提交没有文件变更" : "本次发布未选择提交，没有文件需要审阅";
         root.append(empty);
         return;
       }
@@ -1120,7 +1126,7 @@
       $("#load-contributors").disabled = state.contributorsLoading;
     }
 
-    async function loadContributors() {
+    async function loadContributors({ commits } = {}) {
       const range = currentMarkdownRange();
       if (!range.from_tag || !range.to_tag) {
         resetContributors("请先填写起止标签，再读取贡献者。");
@@ -1135,10 +1141,13 @@
       $("#load-contributors").disabled = true;
       $("#generate-acknowledgements").disabled = true;
       try {
+        const selectedCommits = commits ?? (sameMarkdownRange(state.selectionRange, range)
+          ? state.commits.filter((commit) => commit.included !== false)
+          : null);
         const data = await requestJson("/api/contributors", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(range)
+          body: JSON.stringify({ ...range, ...(selectedCommits ? { commits: selectedCommits } : {}) })
         });
         if (requestId !== state.contributorRequestId || !sameContributorRange(range, currentMarkdownRange())) return;
         state.contributorsRange = range;
@@ -1173,6 +1182,9 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...range,
+          ...(sameMarkdownRange(state.selectionRange, range)
+            ? { commits: state.commits.filter((commit) => commit.included !== false) }
+            : {}),
           contributors: state.contributors.map(({ author, display_name, selected }) => ({ author, display_name, selected }))
         })
       });
@@ -1229,6 +1241,8 @@
       }
       if (requestId !== state.contributorRequestId || !sameContributorRange(range, currentMarkdownRange())) return;
       state.candidates = data.commits;
+      state.candidateRange = range;
+      state.selectionRange = null;
       state.contributorsRange = range;
       state.contributors = contributorData.contributors.map((contributor) => {
         const previous = preserveContributorEdits
@@ -1257,30 +1271,49 @@
     }
 
     async function confirmCommitSelection() {
-      const selectedHashes = state.selectedCandidateHashes;
-      // 保留版本范围内的全部真实提交，未勾选的提交标记为隐藏。这样“变更文件”视图
-      // 仍能展示被漏选的文件，并可从对应提交一键加入当前草稿。
-      const allCommits = state.candidates.map((commit) => ({
-        ...commit,
-        checked: false,
-        included: selectedHashes.has(commit.hash),
-        selected_for_release: selectedHashes.has(commit.hash)
-      }));
+      const range = currentMarkdownRange();
+      if (!sameMarkdownRange(state.candidateRange, range)) {
+        throw new Error("版本范围已变化，请重新读取候选提交。");
+      }
+      state.selectionRange = null;
+      syncReleaseDraftControls();
+      state.contributorsLoading = true;
+      renderContributors();
+      const allCommits = state.candidates.map((commit) => {
+        const included = state.selectedCandidateHashes.has(commit.hash);
+        return { ...commit, checked: false, included, selected_for_release: included };
+      });
       const selected = allCommits.filter((commit) => commit.included);
+      const changedFiles = await requestJson("/api/changed-files", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...range,
+          commits: allCommits
+        })
+      });
+      if (!sameMarkdownRange(range, currentMarkdownRange())) {
+        throw new Error("版本范围已变化，请重新读取候选提交。");
+      }
+      const previousHashes = state.confirmedCommitHashes || new Set(state.candidates.map((commit) => commit.hash));
+      const selectionChanged = previousHashes.size !== selected.length
+        || selected.some((commit) => !previousHashes.has(commit.hash));
+      if (selectionChanged) {
+        state.markdownRange = null;
+        if (state.generatedContributorCredits !== null
+          && $("#acknowledgements").value === state.generatedContributorCredits) {
+          $("#acknowledgements").value = "";
+        }
+        state.generatedContributorCredits = null;
+        state.generatedContributorRange = null;
+      }
+      invalidateChecklistOutput({ previewChanged: true });
       state.commits = allCommits;
       state.selectionCounts = {
         included: selected.length,
         excluded: allCommits.length - selected.length
       };
-      state.changedFiles = await requestJson("/api/changed-files", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          from_tag: $("#from-tag").value.trim(),
-          to_tag: $("#to-tag").value.trim(),
-          commits: allCommits
-        })
-      });
+      state.changedFiles = changedFiles;
       state.categories = [...new Set(selected.map((commit) => commit.category).filter(Boolean))];
       renderFilters();
       renderCommits();
@@ -1290,6 +1323,17 @@
       $("#workspace").hidden = false;
       renderSelectionSummary();
       await updatePreview();
+      state.selectionRange = range;
+      state.confirmedCommitHashes = new Set(selected.map((commit) => commit.hash));
+      syncReleaseDraftControls();
+      try {
+        await loadContributors({ commits: selected });
+      } catch (error) {
+        state.contributors = [];
+        state.contributorsRange = null;
+        renderContributors();
+        $("#contributors-status").textContent = `读取所选提交贡献者失败：${error.message}`;
+      }
       setStatus(`已采用 ${selected.length} 条提交，排除 ${state.selectionCounts.excluded} 条，草稿已生成`, "success");
     }
 
@@ -1322,6 +1366,8 @@
       try {
         await confirmCommitSelection();
       } catch (error) {
+        state.contributorsLoading = false;
+        renderContributors();
         setStatus(error.message, "error");
         renderCandidates();
       }
