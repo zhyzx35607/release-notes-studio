@@ -8,7 +8,7 @@ Release Notes Studio 是一款本地运行的 Git 版本说明工具。选择起
 - 选择连续 Git 版本范围，将其中各版本的重要变更按版本顺序整理为升级指南。
 - 在网页中编辑、预览并导出简体中文 Markdown 升级指南，也可从命令行生成并保存。
 - 根据版本变更生成 Release 标题、发布日期、摘要、变更正文和升级提示。
-- 在同一版本草稿中分别编辑用户版和开发者版 Markdown，共享版本范围与变更来源。
+- 从同一 Git 版本范围生成用户版和开发者版说明；命令行与网页均支持分别编辑、预览和导出 Markdown。
 - 填写下载地址、文档地址和致谢信息，预览、复制或导出完整 Markdown。
 - 汇总当前版本范围内 Git 提交的真实作者、提交数量和变更文件，供维护者勾选贡献者、编辑展示名称并生成致谢 Markdown。
 - 发布前逐项确认、隐藏或编辑变更摘要，查看待核对数量并导出最终 Markdown。
@@ -113,9 +113,33 @@ release-notes-studio release --repo . v1.0.0 v1.1.0 \
 
 ### 同一版本维护用户版和开发者版
 
-双受众正文目前通过网页工作台编辑。运行 `release-notes-studio web --repo .`，选择起始版本和目标版本并生成草稿后，在右侧 Markdown 编辑区切换“用户版”或“开发者版”。版本号、日期和提交来源共用，正文分别保存。用户版按功能变化和使用影响整理内容，开发者版保留提交、模块、文件及技术说明，发布者可以分别继续修改。
+网页工作台和命令行都可以从同一版本范围生成两份说明。用户版突出功能变化和使用影响，开发者版保留提交、模块、文件及技术信息；版本范围和来源相同，两份 Markdown 可分别编辑。
 
-编辑时可在两个受众按钮间切换正文与预览，修改会自动保存到当前本地仓库对应的草稿。重新打开工作台后会恢复两版内容。点击“复制当前版本”复制所选受众的 Markdown，点击“下载当前版本”导出对应 `.md` 文件。需要包含效果截图时，“下载 ZIP 图文包”也会使用当前选中的正文。
+#### 命令行维护和导出
+
+在 Git 仓库目录中运行以下命令，生成并预览两份版本说明：
+
+```bash
+release-notes-studio audiences v1.0.0 v1.1.0 --repo . --preview both
+```
+
+默认工作区位于 `.release-notes-studio/audience-variants/v1.1.0/`，其中 `user.md` 和 `developer.md` 是可编辑、可直接交付的 Markdown 稿件，`draft.json` 保存共享版本信息和上次生成稿。也可以用 `--workspace drafts/v1.1.0` 指定工作区。重复运行会读取已保存的稿件；缺失的那一版会自动补生成。
+
+可用 `--preview user` 或 `--preview developer` 单独预览一版；省略 `--preview` 时命令会显示稿件保存位置。添加 `--edit` 后，命令会按顺序用 `VISUAL` 或 `EDITOR` 环境变量指定的编辑器打开 `user.md` 和 `developer.md`。例如，预览并把当前稿件复制到交付目录：
+
+```bash
+release-notes-studio audiences v1.0.0 v1.1.0 --repo . \
+  --preview both \
+  --export-dir dist/v1.1.0
+```
+
+`--export-dir` 会将当前两份 Markdown 导出为该目录下的 `user.md` 和 `developer.md`。如只需在后续流程中使用，可直接读取工作区内的 Markdown。
+
+调整版本范围或提交后，添加 `--regenerate` 重新生成两版。命令会与上次生成稿比较：未编辑的一版使用新内容，已编辑的一版保留手工修改；因此可以更新版本信息，同时继续维护各自的定制文案。
+
+#### 网页工作台
+
+运行 `release-notes-studio web --repo .`，选择起始版本和目标版本并生成草稿后，在右侧 Markdown 编辑区切换“用户版”或“开发者版”。版本号、日期和提交来源共用，正文分别保存。编辑时可在两个受众按钮间切换正文与预览，修改会自动保存到当前本地仓库对应的草稿。重新打开工作台后会恢复两版内容。点击“复制当前版本”复制所选受众的 Markdown，点击“下载当前版本”导出对应 `.md` 文件。需要包含效果截图时，“下载 ZIP 图文包”也会使用当前选中的正文。
 
 两版正文共用同一组已选变更。调整标签范围或已选提交后，先点击“重新生成两版”更新内容，再分别检查和编辑。
 
@@ -264,6 +288,7 @@ release-notes-studio upgrade --help
 release-notes-studio release --help
 release-notes-studio publish --help
 release-notes-studio web --help
+release-notes-studio audiences --help
 ```
 
 也可以不安装入口命令，改用 Python 模块形式运行，例如：

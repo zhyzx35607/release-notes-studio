@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import re
 import shlex
+import shutil
 import subprocess
 import sys
 from datetime import date
@@ -108,6 +111,44 @@ def build_parser() -> argparse.ArgumentParser:
     )
     release.add_argument("-o", "--output", type=Path, help="将最终 Markdown 写入文件（默认输出到终端供复制）")
     release.set_defaults(handler=_run_release)
+
+    audiences = commands.add_parser(
+        "audiences",
+        help="从同一版本范围生成用户版和开发者版说明",
+        description="保存、编辑、预览并导出同一版本草稿的两种受众说明。",
+    )
+    audiences.add_argument("from_ref", metavar="起始版本", help="较早的 Git 标签、分支或提交")
+    audiences.add_argument("to_ref", metavar="目标版本", help="较新的 Git 标签、分支或提交")
+    audiences.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
+    audiences.add_argument("--project", help="发布项目名称（默认使用仓库目录名）")
+    audiences.add_argument("--title", help="版本说明标题（默认使用项目名和目标版本）")
+    audiences.add_argument("--date", help="发布日期，格式 YYYY-MM-DD（默认今天）")
+    audiences.add_argument(
+        "--workspace",
+        type=Path,
+        help="草稿工作区（默认仓库内 .release-notes-studio/audience-variants/<目标版本>）",
+    )
+    audiences.add_argument(
+        "--regenerate",
+        action="store_true",
+        help="根据当前 Git 版本重新生成未编辑的稿件，并保留各自人工编辑过的稿件",
+    )
+    audiences.add_argument(
+        "--edit",
+        action="store_true",
+        help="依次使用 VISUAL 或 EDITOR 编辑用户版和开发者版 Markdown",
+    )
+    audiences.add_argument(
+        "--preview",
+        choices=("user", "developer", "both"),
+        help="在终端预览已保存的用户版、开发者版或两者",
+    )
+    audiences.add_argument(
+        "--export-dir",
+        type=Path,
+        help="将当前两份已保存稿件复制到指定目录",
+    )
+    audiences.set_defaults(handler=_run_audiences)
 
     publish = commands.add_parser(
         "publish",
@@ -233,6 +274,142 @@ def _run_changelog_export(args: argparse.Namespace) -> int:
             sys.stdout.write(markdown)
         return 0
     except (OSError, TypeError, ValueError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_audiences(args: argparse.Namespace) -> int:
+    try:
+        repo = args.repo.expanduser().resolve()
+        target = args.to_ref.removeprefix("refs/tags/").removeprefix("refs/heads/")
+        safe_target = re.sub(r"[^\w.-]+", "-", target, flags=re.UNICODE).strip(".-_") or "版本说明"
+        workspace = args.workspace.expanduser() if args.workspace else (
+            repo / ".release-notes-studio" / "audience-variants" / safe_target
+        )
+        workspace = workspace.resolve()
+        workspace.mkdir(parents=True, exist_ok=True)
+        state_path = workspace / "draft.json"
+        markdown_paths = {
+            "user": workspace / "user.md",
+            "developer": workspace / "developer.md",
+        }
+
+        if args.edit:
+            editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+            if not editor:
+                raise ValueError("请设置 VISUAL 或 EDITOR 环境变量以选择 Markdown 编辑器")
+            editor_command = shlex.split(editor)
+            if not editor_command:
+                raise ValueError("VISUAL 或 EDITOR 未指定有效的编辑器命令")
+        else:
+            editor_command = []
+
+        state: dict[str, object] = {}
+        if state_path.exists():
+            loaded = json.loads(state_path.read_text(encoding="utf-8"))
+            if not isinstance(loaded, dict):
+                raise ValueError(f"草稿状态格式无效：{state_path}")
+            state = loaded
+
+        raw_commits = classify_commits(collect_commits(repo, args.from_ref, args.to_ref))
+        # 受众稿生成不需要提交作者及邮箱；只把渲染和再次生成所需字段写入本地状态。
+        commits = [
+            {
+                key: commit[key]
+                for key in ("hash", "short_hash", "date", "subject", "body", "files", "module", "category")
+                if key in commit
+            }
+            for commit in raw_commits
+        ]
+        project = args.project or str(state.get("project") or repo.name)
+        release_date = args.date or str(state.get("release_date") or date.today().isoformat())
+        title = args.title or str(state.get("title") or f"{project} {target} 发布说明")
+        generated = generate_variants(title, commits, release_date=release_date)
+
+        saved_markdowns = state.get("markdowns")
+        if not isinstance(saved_markdowns, dict):
+            saved_markdowns = {}
+        previous_markdowns: dict[str, str] = {}
+        for audience, path in markdown_paths.items():
+            if path.exists():
+                previous_markdowns[audience] = path.read_text(encoding="utf-8")
+            else:
+                value = saved_markdowns.get(audience)
+                if isinstance(value, str):
+                    previous_markdowns[audience] = value
+
+        old_generated = state.get("generated_markdowns")
+        if not isinstance(old_generated, dict):
+            old_generated = {}
+        if args.regenerate:
+            markdowns = merge_variant_edits(generated, previous_markdowns, old_generated)
+            generated_markdowns = generated
+        elif state_path.exists():
+            markdowns = {
+                audience: previous_markdowns.get(audience, generated[audience])
+                for audience in ("user", "developer")
+            }
+            generated_markdowns = {
+                audience: old_generated.get(audience, generated[audience])
+                if isinstance(old_generated.get(audience, generated[audience]), str)
+                else generated[audience]
+                for audience in ("user", "developer")
+            }
+        else:
+            markdowns = generated
+            generated_markdowns = generated
+
+        for audience, path in markdown_paths.items():
+            path.write_text(markdowns[audience], encoding="utf-8")
+        state = {
+            "from_ref": args.from_ref,
+            "to_ref": args.to_ref,
+            "project": project,
+            "title": title,
+            "release_date": release_date,
+            "include_other": True,
+            "commits": commits,
+            "generated_markdowns": generated_markdowns,
+            "markdowns": markdowns,
+        }
+        state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+        if editor_command:
+            for path in markdown_paths.values():
+                subprocess.run([*editor_command, str(path)], check=True)
+            markdowns = {
+                audience: path.read_text(encoding="utf-8")
+                for audience, path in markdown_paths.items()
+            }
+            state["markdowns"] = markdowns
+            state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+        export_paths = markdown_paths
+        if args.export_dir:
+            export_dir = args.export_dir.expanduser().resolve()
+            export_dir.mkdir(parents=True, exist_ok=True)
+            export_paths = {
+                audience: export_dir / path.name
+                for audience, path in markdown_paths.items()
+            }
+            for audience, path in markdown_paths.items():
+                if path.resolve() != export_paths[audience].resolve():
+                    shutil.copyfile(path, export_paths[audience])
+
+        print(f"用户版已保存：{markdown_paths['user']}")
+        print(f"开发者版已保存：{markdown_paths['developer']}")
+        print(f"草稿状态已保存：{state_path}")
+        if args.export_dir:
+            print(f"用户版 Markdown 已导出：{export_paths['user']}")
+            print(f"开发者版 Markdown 已导出：{export_paths['developer']}")
+        if args.preview:
+            selected = ("user", "developer") if args.preview == "both" else (args.preview,)
+            for audience in selected:
+                if len(selected) == 2:
+                    print("\n" + ("## 用户版预览" if audience == "user" else "## 开发者版预览") + "\n")
+                sys.stdout.write(markdown_paths[audience].read_text(encoding="utf-8"))
+        return 0
+    except (OSError, subprocess.CalledProcessError, TypeError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
 

@@ -49,7 +49,7 @@ class AudienceViewsSmokeTest(unittest.TestCase):
 
             git("init", "-q")
             git("config", "user.name", "冒烟测试")
-            git("config", "user.email", "smoke@example.invalid")
+            git("config", "user.email", "smoke")
             source_dir = repo / "src"
             source_dir.mkdir()
             document = source_dir / "模块说明.py"
@@ -187,18 +187,47 @@ class AudienceViewsSmokeTest(unittest.TestCase):
                 self.assertIn(commits[0]["short_hash"], developer_markdown)
 
                 edited_user = user_markdown + "\n\n用户专属编辑。\n"
-                edited_developer = developer_markdown + "\n\n开发者专属升级兼容说明。\n"
+                regenerated_note = "重新生成：发布前再次核对配置。"
+                regenerated = post("/api/preview", {
+                    **payload,
+                    "notes": regenerated_note,
+                    "markdowns": {
+                        "user": edited_user,
+                        "developer": developer_markdown,
+                    },
+                    "generated_markdowns": preview["generated_markdowns"],
+                })
+                regenerated_markdowns = regenerated["markdowns"]
+                new_generated_markdowns = regenerated["generated_markdowns"]
+                self.assertEqual(regenerated_markdowns["user"], edited_user)
+                self.assertIn("用户专属编辑。", regenerated_markdowns["user"])
+                self.assertNotIn(regenerated_note, regenerated_markdowns["user"])
+                self.assertEqual(regenerated_markdowns["developer"], new_generated_markdowns["developer"])
+                for audience in ("user", "developer"):
+                    self.assertNotEqual(
+                        new_generated_markdowns[audience],
+                        preview["generated_markdowns"][audience],
+                    )
+                    self.assertIn(regenerated_note, new_generated_markdowns[audience])
+
+                edited_developer = (
+                    regenerated_markdowns["developer"] + "\n\n开发者专属升级兼容说明。\n"
+                )
                 post("/api/illustrated/draft", {
                     "title": "v2.0.0 发布说明",
                     "from_tag": "v1.0.0",
                     "to_tag": "v2.0.0",
                     "audience": "user",
                     "markdown": edited_user,
-                    "markdowns": {"user": edited_user, "developer": developer_markdown},
+                    "markdowns": regenerated_markdowns,
+                    "generated_markdowns": new_generated_markdowns,
                 })
                 after_user_save = get_draft()
                 self.assertEqual(after_user_save["markdowns"]["user"], edited_user)
-                self.assertEqual(after_user_save["markdowns"]["developer"], developer_markdown)
+                self.assertEqual(
+                    after_user_save["markdowns"]["developer"],
+                    regenerated_markdowns["developer"],
+                )
 
                 post("/api/illustrated/draft", {
                     "title": "v2.0.0 发布说明",
@@ -210,11 +239,13 @@ class AudienceViewsSmokeTest(unittest.TestCase):
                         "user": after_user_save["markdowns"]["user"],
                         "developer": edited_developer,
                     },
+                    "generated_markdowns": new_generated_markdowns,
                 })
                 reopened = get_draft()
                 self.assertEqual(reopened["markdowns"]["user"], edited_user)
                 self.assertEqual(reopened["markdowns"]["developer"], edited_developer)
                 self.assertEqual(reopened["markdown"], edited_developer)
+                self.assertEqual(reopened["generated_markdowns"], new_generated_markdowns)
 
                 # 以重新打开的两份正文分别导出图文 ZIP，并核对其中的 Markdown 文件。
                 user_file = temp / "用户版.md"
