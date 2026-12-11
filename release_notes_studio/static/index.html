@@ -1257,13 +1257,20 @@
     }
 
     async function confirmCommitSelection() {
-      const selected = state.candidates
-        .filter((commit) => state.selectedCandidateHashes.has(commit.hash))
-        .map((commit) => ({ ...commit, checked: false, included: true, selected_for_release: true }));
-      state.commits = selected;
+      const selectedHashes = state.selectedCandidateHashes;
+      // 保留版本范围内的全部真实提交，未勾选的提交标记为隐藏。这样“变更文件”视图
+      // 仍能展示被漏选的文件，并可从对应提交一键加入当前草稿。
+      const allCommits = state.candidates.map((commit) => ({
+        ...commit,
+        checked: false,
+        included: selectedHashes.has(commit.hash),
+        selected_for_release: selectedHashes.has(commit.hash)
+      }));
+      const selected = allCommits.filter((commit) => commit.included);
+      state.commits = allCommits;
       state.selectionCounts = {
         included: selected.length,
-        excluded: state.candidates.length - selected.length
+        excluded: allCommits.length - selected.length
       };
       state.changedFiles = await requestJson("/api/changed-files", {
         method: "POST",
@@ -1271,7 +1278,7 @@
         body: JSON.stringify({
           from_tag: $("#from-tag").value.trim(),
           to_tag: $("#to-tag").value.trim(),
-          commits: selected
+          commits: allCommits
         })
       });
       state.categories = [...new Set(selected.map((commit) => commit.category).filter(Boolean))];
