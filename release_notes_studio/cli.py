@@ -22,6 +22,8 @@ from .contributor_credits import (
     render_markdown as render_contributor_credits,
     summarize_contributors,
 )
+from .audience_variants import generate_variants, merge_variant_edits
+from .core import classify_commits, collect_commits
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
 from .upgrade_guide import generate_upgrade_guide, render_markdown
 
