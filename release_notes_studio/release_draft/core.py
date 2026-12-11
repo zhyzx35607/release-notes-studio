@@ -15,6 +15,30 @@ from ..upgrade_guide import (
     render_manual_guide,
 )
 
+_SEMVER_BASE = re.compile(
+    r"^(?P<prefix>v?)(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)"
+    r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
+)
+_PRERELEASE_STAGES = {"alpha", "beta", "rc"}
+
+
+def _release_version(base_version: str, prerelease_stage: str | None, prerelease_number: int) -> str:
+    """为语义化基础版本生成可重复的预发布标签。"""
+    if not prerelease_stage:
+        return base_version
+
+    stage = prerelease_stage.strip().lower()
+    if stage not in _PRERELEASE_STAGES:
+        raise ValueError("预发布阶段必须是 alpha、beta 或 rc。")
+    if isinstance(prerelease_number, bool) or not isinstance(prerelease_number, int) or prerelease_number < 1:
+        raise ValueError("预发布序号必须是大于零的整数。")
+
+    match = _SEMVER_BASE.fullmatch(base_version)
+    if not match:
+        raise ValueError(f"预发布版本需要使用语义化基础版本（例如 v1.2.3），当前目标版本为“{base_version}”。")
+    stable_base = ".".join(match.group(name) for name in ("major", "minor", "patch"))
+    return f"{match.group('prefix')}{stable_base}-{stage}.{prerelease_number}"
+
 
 def _resolve_commit(repo_path: Path, ref: str) -> str:
     result = subprocess.run(
@@ -58,6 +82,8 @@ def generate_release_draft(
     acknowledgements: str | None = None,
     selected_commits: Sequence[dict[str, Any]] | None = None,
     upgrade_guide: dict[str, Any] | None = None,
+    prerelease_stage: str | None = None,
+    prerelease_number: int = 1,
 ) -> dict[str, Any]:
     """基于两个真实 Git 版本生成包含正文与升级提示的发布草稿。"""
     path = Path(repo_path).expanduser().resolve()
@@ -67,7 +93,8 @@ def generate_release_draft(
         raise ValueError("起始版本和目标版本指向同一个提交，无法生成 Release 草稿")
 
     project = project_name.strip() if project_name and project_name.strip() else path.name
-    version = _display_ref(to_ref)
+    target_ref = _display_ref(to_ref)
+    version = _release_version(target_ref, prerelease_stage, prerelease_number)
     commits = (
         list(selected_commits)
         if selected_commits is not None
@@ -102,7 +129,7 @@ def generate_release_draft(
     return {
         "project": project,
         "from_ref": _display_ref(from_ref),
-        "to_ref": version,
+        "to_ref": target_ref,
         "version": version,
         "title": final_title,
         "date": (release_date or "").strip() or date.today().isoformat(),
@@ -122,13 +149,18 @@ def render_markdown(draft: dict[str, Any]) -> str:
     lines = [
         f"# {draft['title']}",
         "",
+    ]
+    version = str(draft.get("version") or draft.get("to_ref") or "").strip()
+    if version:
+        lines.extend((f"**版本标签：** {version}", ""))
+    lines.extend((
         f"**发布日期：** {draft['date']}",
         "",
         str(draft["summary"]).strip(),
         "",
         "## 安装与升级提示",
         "",
-    ]
+    ))
     installation = str(draft.get("installation", "")).strip()
     if installation:
         lines.extend(installation.splitlines())

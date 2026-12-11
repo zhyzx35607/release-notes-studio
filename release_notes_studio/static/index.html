@@ -389,6 +389,10 @@
         <section class="release-draft-export" aria-labelledby="release-draft-heading">
           <h3 id="release-draft-heading">完整 Release 草稿</h3>
           <p>根据当前版本范围、已纳入的变更内容和上方发布信息，生成可直接发布的完整 Markdown。</p>
+          <div class="preview-fields">
+            <label>预发布阶段<select id="prerelease-stage"><option value="">正式版</option><option value="alpha">Alpha 测试版</option><option value="beta">Beta 测试版</option><option value="rc">候选版（RC）</option></select></label>
+            <label>阶段序号<input id="prerelease-number" type="number" min="1" step="1" value="1" inputmode="numeric"></label>
+          </div>
           <div class="release-draft-actions">
             <button id="release-draft-generate" class="button primary" type="button" disabled>生成 Release 草稿</button>
             <button id="release-draft-copy" class="button" type="button" disabled>复制 Markdown</button>
@@ -511,6 +515,7 @@
       legacyMarkdownAudience: null,
       checklistMarkdown: "",
       checklistAudience: null,
+      generatedTitle: "",
       releaseDraftMarkdown: "",
       releaseDraftTitle: "",
       releaseDraftFresh: false,
@@ -1136,8 +1141,12 @@
         repo: $("#repo").value.trim() || ".",
         from_tag: fromTag,
         to_tag: toTag,
-        title: $("#title").value.trim(),
+        title: state.generatedTitle && $("#title").value.trim() === state.generatedTitle
+          ? ""
+          : $("#title").value.trim(),
         release_date: $("#release-date").value,
+        prerelease_stage: $("#prerelease-stage").value,
+        prerelease_number: Number($("#prerelease-number").value || 1),
         summary: $("#summary").value.trim(),
         installation: $("#installation").value.trim(),
         body: $("#body").value.trim(),
@@ -1162,10 +1171,14 @@
         }
         state.releaseDraftMarkdown = data.markdown || "";
         state.releaseDraftTitle = data.draft?.title || payload.title || "release-notes";
+        if (data.draft?.title && (!payload.title || payload.title === state.generatedTitle)) {
+          $("#title").value = data.draft.title;
+          state.generatedTitle = data.draft.title;
+        }
         state.releaseDraftFresh = Boolean(state.releaseDraftMarkdown.trim());
         $("#release-draft-markdown").value = state.releaseDraftMarkdown;
         $("#release-draft-status").textContent = state.releaseDraftFresh
-          ? `已生成 ${data.draft?.to_ref || toTag} 的 Release 草稿，可复制或下载 Markdown。`
+          ? `已生成 ${data.draft?.version || data.draft?.to_ref || toTag} 的 Release 草稿，可复制或下载 Markdown。`
           : "没有生成 Markdown，请检查版本范围和变更内容。";
       } finally {
         state.releaseDraftBusy = false;
@@ -2118,11 +2131,14 @@
       const range = currentMarkdownRange();
       const upgradeGuide = await prepareUpgradeGuideForExport(range);
       const sameRange = sameMarkdownRange(state.markdownRange, range);
+      const generatedTitleBefore = state.generatedTitle;
       if (sameRange) {
         state.markdowns[state.audience] = $("#markdown").value;
       }
       const payload = {
-        title: $("#title").value.trim(),
+        title: state.generatedTitle && $("#title").value.trim() === state.generatedTitle
+          ? ""
+          : $("#title").value.trim(),
         release_date: $("#release-date").value,
         summary: state.manualDraftFields.summary ? $("#summary").value : "",
         installation: state.manualDraftFields.installation ? $("#installation").value : "",
@@ -2132,6 +2148,8 @@
         acknowledgements: $("#acknowledgements").value,
         from_tag: $("#from-tag").value.trim(),
         to_tag: $("#to-tag").value.trim(),
+        prerelease_stage: $("#prerelease-stage").value,
+        prerelease_number: Number($("#prerelease-number").value || 1),
         upgrade_guide: upgradeGuide,
         repo: $("#repo").value.trim(),
         include_other: $("#include-other").checked,
@@ -2159,7 +2177,11 @@
       state.markdownRange = range;
       state.previewDirty = false;
       const draft = data.draft || {};
-      if (!$("#title").value.trim()) $("#title").value = draft.title || "";
+      if (draft.title && (!$("#title").value.trim()
+        || (generatedTitleBefore && $("#title").value.trim() === generatedTitleBefore))) {
+        $("#title").value = draft.title;
+        state.generatedTitle = draft.title;
+      }
       if (!$("#release-date").value) $("#release-date").value = draft.date || "";
       if (!state.manualDraftFields.summary) $("#summary").value = draft.summary || "";
       if (!state.manualDraftFields.installation) $("#installation").value = draft.installation || "";
@@ -2543,8 +2565,11 @@
     $("#category-filter").addEventListener("change", renderCommits);
     $("#checklist-filter").addEventListener("change", renderCommits);
     $("#categories").addEventListener("input", () => { renderFilters(); renderCommits(); });
-    ["#from-tag", "#to-tag", "#title", "#release-date", "#summary", "#installation", "#download-url", "#docs-url", "#acknowledgements"].forEach((selector) => {
+    ["#from-tag", "#to-tag", "#title", "#release-date", "#prerelease-stage", "#prerelease-number", "#summary", "#installation", "#download-url", "#docs-url", "#acknowledgements"].forEach((selector) => {
       const invalidate = () => {
+        if (selector === "#title" && $("#title").value.trim() !== state.generatedTitle) {
+          state.generatedTitle = "";
+        }
         invalidateChecklistOutput({ previewChanged: true });
         if (["#from-tag", "#to-tag"].includes(selector)) clearContributorsForChangedRange();
         if (["#from-tag", "#to-tag", "#title"].includes(selector)) scheduleIllustratedDraftSave();

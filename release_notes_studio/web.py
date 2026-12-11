@@ -29,6 +29,7 @@ from .upgrade_guide import (
     list_versions,
     normalize_manual_guide,
     render_markdown,
+    render_manual_guide,
 )
 from .illustrated_bundle import build_bundle, load_draft, read_asset, remove_asset, save_asset, save_draft
 from .version_timeline import timeline_entries
@@ -961,6 +962,8 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         acknowledgements=str(payload.get("acknowledgements") or "").strip() or None,
                         selected_commits=selected_commits,
                         upgrade_guide=payload.get("upgrade_guide"),
+                        prerelease_stage=str(payload.get("prerelease_stage") or "").strip() or None,
+                        prerelease_number=payload.get("prerelease_number", 1),
                     )
                     self._send_json(200, {
                         "draft": draft,
@@ -1005,6 +1008,9 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         docs_url=str(payload.get("docs_url") or "").strip() or None,
                         acknowledgements=str(payload.get("acknowledgements") or "").strip() or None,
                         selected_commits=commits,
+                        upgrade_guide=payload.get("upgrade_guide"),
+                        prerelease_stage=str(payload.get("prerelease_stage") or "").strip() or None,
+                        prerelease_number=payload.get("prerelease_number", 1),
                     )
                     markdowns = render_audience_views(
                         draft["title"],
@@ -1012,6 +1018,12 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         release_date=draft["date"],
                         include_other=bool(payload.get("include_other", True)),
                     )
+                    version_line = f"**版本标签：** {draft['version']}"
+                    for audience, markdown in markdowns.items():
+                        lines = markdown.splitlines()
+                        insert_at = 2 if len(lines) > 1 and lines[1] == "" else 1
+                        lines[insert_at:insert_at] = [version_line, ""]
+                        markdowns[audience] = "\n".join(lines).rstrip() + "\n"
                     supplemental_sections = []
                     if draft["summary"]:
                         supplemental_sections.extend(("## 发布摘要", "", draft["summary"]))
@@ -1030,6 +1042,9 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         supplemental_sections.extend(("## 补充变更说明", "", str(payload["body"]).strip()))
                     if notes:
                         supplemental_sections.extend(("## 补充说明", "", notes))
+                    manual_guide = render_manual_guide(draft.get("upgrade_guide"))
+                    if manual_guide:
+                        supplemental_sections.extend((manual_guide.rstrip(),))
                     if supplemental_sections:
                         suffix = "\n".join(supplemental_sections).strip()
                         markdowns = {

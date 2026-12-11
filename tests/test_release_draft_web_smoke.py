@@ -46,6 +46,7 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
             commit("docs/guide.md", "安装指南\n", "docs: 更新安装指南")
             commit("app.py", "修复文件名\n", "fix: 修复导出文件名")
             git("tag", "v2.0")
+            git("tag", "v2.0.0")
 
             git("checkout", "-q", "v1.0")
             commit("branch-left.txt", "左分支\n", "feat: 左分支独有变更")
@@ -94,6 +95,8 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                         time.sleep(0.05)
 
                 self.assertIn('id="tag-comparison"', page)
+                self.assertIn('id="prerelease-stage"', page)
+                self.assertIn('id="prerelease-number"', page)
                 comparison = post("/api/tag-compare", {
                     "repo": str(repo), "from_ref": "v1.0", "to_ref": "v2.0",
                 })
@@ -172,6 +175,38 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                 ):
                     self.assertIn(expected, markdown)
                 self.assertNotIn("更新安装指南", markdown)
+
+                prerelease = post("/api/release-draft", {
+                    "repo": str(repo),
+                    "from_tag": "v1.0",
+                    "to_tag": "v2.0.0",
+                    "project": "示例项目",
+                    "prerelease_stage": "beta",
+                    "prerelease_number": 2,
+                })
+                prerelease_markdown = prerelease["markdown"]
+                self.assertEqual(prerelease["draft"]["version"], "v2.0.0-beta.2")
+                self.assertEqual(prerelease["draft"]["title"], "示例项目 v2.0.0-beta.2 发布说明")
+                self.assertIn("# 示例项目 v2.0.0-beta.2 发布说明", prerelease_markdown)
+                self.assertIn("**版本标签：** v2.0.0-beta.2", prerelease_markdown)
+                self.assertNotIn("**版本标签：** v2.0.0\n", prerelease_markdown)
+
+                prerelease_preview = post("/api/preview", {
+                    "from_tag": "v1.0",
+                    "to_tag": "v2.0.0",
+                    "commits": comparison["commits"],
+                    "prerelease_stage": "beta",
+                    "prerelease_number": 2,
+                })
+                self.assertEqual(prerelease_preview["draft"]["version"], prerelease["draft"]["version"])
+                self.assertEqual(prerelease_preview["draft"]["title"], prerelease["draft"]["title"])
+                for audience_markdown in prerelease_preview["markdowns"].values():
+                    self.assertIn("**版本标签：** v2.0.0-beta.2", audience_markdown)
+                    self.assertIn("# 示例项目 v2.0.0-beta.2 发布说明", audience_markdown)
+                self.assertIn(
+                    "**版本标签：** v2.0.0-beta.2",
+                    prerelease_markdown,
+                )
             finally:
                 server.terminate()
                 server.wait(timeout=5)

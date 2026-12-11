@@ -153,6 +153,17 @@ def build_parser() -> argparse.ArgumentParser:
     release.add_argument("--date", help="发布日期，格式 YYYY-MM-DD（默认今天）")
     release.add_argument("--summary", help="自定义发布摘要（默认根据版本变更生成）")
     release.add_argument(
+        "--prerelease-stage",
+        choices=("alpha", "beta", "rc"),
+        help="预发布阶段；留空时生成正式版本标签",
+    )
+    release.add_argument(
+        "--prerelease-number",
+        type=int,
+        default=None,
+        help="预发布阶段序号（默认 1；需同时指定 --prerelease-stage）",
+    )
+    release.add_argument(
         "--body-file", "--notes-file", dest="body_file", type=Path,
         help="使用已整理的 Markdown 文件作为变更正文",
     )
@@ -679,6 +690,8 @@ def _copy_release_markdown(markdown: str) -> None:
 
 def _run_release(args: argparse.Namespace) -> int:
     try:
+        if not args.prerelease_stage and args.prerelease_number is not None:
+            raise ValueError("使用 --prerelease-number 时，请同时指定 --prerelease-stage。")
         selected_commits = None
         if args.commit_hashes and args.select_commits:
             raise ValueError("--commit 与 --select-commits 不能同时使用")
@@ -708,6 +721,8 @@ def _run_release(args: argparse.Namespace) -> int:
             project_name=args.project,
             title=args.title,
             release_date=args.date,
+            prerelease_stage=args.prerelease_stage,
+            prerelease_number=args.prerelease_number if args.prerelease_number is not None else 1,
             summary=args.summary,
             body=body,
             installation=args.installation,
