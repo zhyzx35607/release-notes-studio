@@ -14,12 +14,31 @@ from urllib.request import Request, urlopen
 import unittest
 from unittest.mock import patch
 
+from scripts.github_release_api_smoke import _verify_release
 from release_notes_studio.github_release_publish import create_release
 from release_notes_studio.github_release_publish import core as publish_core
 from release_notes_studio import web
 
 
 class GitHubReleasePublishSmokeTest(unittest.TestCase):
+    def test_api_smoke_readback_checks_repository_and_tag(self) -> None:
+        endpoint = "https://api.github.com/repos/octo/demo/releases/42"
+        response = {
+            "url": endpoint,
+            "tag_name": "v1.2.3",
+            "name": "测试版本 1.2.3",
+            "body": "新增示例功能",
+            "draft": True,
+        }
+        verification = _verify_release(response, endpoint, "v1.2.3", "测试版本 1.2.3", "新增示例功能")
+        self.assertTrue(all(verification.values()))
+
+        response["url"] = "https://api.github.com/repos/octo/other/releases/42"
+        response["tag_name"] = "v1.2.2"
+        verification = _verify_release(response, endpoint, "v1.2.3", "测试版本 1.2.3", "新增示例功能")
+        self.assertFalse(verification["repository_matches"])
+        self.assertFalse(verification["tag_matches"])
+
     def test_rejects_remote_tag_that_points_to_a_different_commit(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             repo = Path(temporary_directory)

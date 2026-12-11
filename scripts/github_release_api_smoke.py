@@ -54,6 +54,22 @@ def _api_repository(repository: str) -> str:
     return f"{urllib.parse.quote(owner, safe='')}/{urllib.parse.quote(name, safe='')}"
 
 
+def _verify_release(created: dict, endpoint: str, tag: str, title: str, body: str) -> dict[str, bool]:
+    returned_release_url = urllib.parse.urlsplit(str(created.get("url", "")))
+    expected_release_path = urllib.parse.urlsplit(endpoint).path
+    return {
+        "repository_matches": (
+            returned_release_url.scheme == "https"
+            and returned_release_url.hostname == "api.github.com"
+            and returned_release_url.path.rstrip("/").casefold() == expected_release_path.casefold()
+        ),
+        "tag_matches": created.get("tag_name") == tag,
+        "title_matches": created.get("name") == title,
+        "body_matches": created.get("body") == body,
+        "draft": created.get("draft") is True,
+    }
+
+
 def _git(repo: Path, *args: str) -> str:
     result = subprocess.run(
         ["git", "-C", str(repo), *args],
@@ -78,7 +94,13 @@ def run_smoke(repository: str, repo_path: Path, record_path: Path) -> dict:
     release_id: int | None = None
     local_tag_created = False
     remote_tag_created = False
-    verification = {"title_matches": False, "body_matches": False, "draft": False}
+    verification = {
+        "repository_matches": False,
+        "tag_matches": False,
+        "title_matches": False,
+        "body_matches": False,
+        "draft": False,
+    }
     cleanup = {
         "release_deleted": False,
         "release_absent": False,
@@ -101,13 +123,9 @@ def run_smoke(repository: str, repo_path: Path, record_path: Path) -> dict:
         created = _request(release_endpoint, credential)
         if created is None:
             raise RuntimeError("Created Release could not be read back.")
-        verification = {
-            "title_matches": created.get("name") == title,
-            "body_matches": created.get("body") == body,
-            "draft": created.get("draft") is True,
-        }
+        verification = _verify_release(created, release_endpoint, tag, title, body)
         if not all(verification.values()):
-            raise RuntimeError("Release title, body, or draft status did not match the request.")
+            raise RuntimeError("Release repository, tag, title, body, or draft status did not match the request.")
     except Exception as error:  # record a concise failure while still attempting cleanup
         failure = str(error) or type(error).__name__
     finally:

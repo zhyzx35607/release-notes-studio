@@ -39,6 +39,12 @@ PYTHONPATH=/data/factory-workspaces/auto-20261210-release-notes-release-draft \
 
 命令退出码为 0，导出的 Markdown 经断言核对包含版本标题、发布日期、安装与升级提示、新增及修复正文、下载地址和文档地址。命令输出 `PASS: release title/date/upgrade/body/download/docs validated`。临时 Release 文件位于 `/tmp/release-cli-validation.VxmAJR/RELEASE-v1.1.0.md`，未加入仓库。
 
+## GitHub API 草稿发布烟测
+
+2026-12-11 检查时，支持的 GitHub 凭据环境变量均未设置，`gh auth status --hostname github.com` 显示未登录，且未指定受控测试仓库。因此未调用 `scripts/github_release_api_smoke.py`，也未创建远程 Release 或标签。待执行环境通过 `gh auth login` 或安全凭据注入获得目标仓库的内容写入权限，并提供一次性测试仓库 `owner/repo` 后再运行。
+
+烟测回读校验现已覆盖 API Release URL 中的目标仓库与 Release ID、标签、标题、正文和草稿状态。实际 API 创建、读取及清理结果尚未验证。
+
 ## 脱敏与密钥扫描
 
 - 执行 `gitleaks detect --redact --no-banner --report-format json --report-path /tmp/release-notes-gitleaks-report-round2.json`，扫描 22 个提交，报告 findings 为 0，退出码为 0。
