@@ -132,6 +132,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="仅将指定提交纳入草稿；可重复传入以选择多条提交",
     )
     release.add_argument("-o", "--output", type=Path, help="将最终 Markdown 写入文件（默认输出到终端供复制）")
+    release.add_argument("--copy", action="store_true", help="将最终 Markdown 复制到系统剪贴板")
+    release.add_argument("--preview", action="store_true", help="复制或导出后，同时在终端预览最终 Markdown")
     release.set_defaults(handler=_run_release)
 
     audiences = commands.add_parser(
@@ -523,6 +525,26 @@ def _run_web(args: argparse.Namespace) -> int:
         return 2
 
 
+def _copy_release_markdown(markdown: str) -> None:
+    if sys.platform == "darwin":
+        commands = (("pbcopy",),)
+    elif sys.platform == "win32":
+        commands = (("clip",),)
+    else:
+        commands = (("wl-copy",), ("xclip", "-selection", "clipboard"), ("xsel", "--clipboard", "--input"))
+    command = next((command for command in commands if shutil.which(command[0])), None)
+    if command is None:
+        raise ValueError("未找到可用的系统剪贴板命令，请安装 wl-copy、xclip 或 xsel，或使用 --output 导出 Markdown。")
+    result = subprocess.run(
+        command,
+        input=markdown.encode("utf-16" if sys.platform == "win32" else "utf-8"),
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode:
+        raise ValueError("复制失败，请确认系统剪贴板可用，或使用 --output 导出 Markdown。")
+
+
 def _run_release(args: argparse.Namespace) -> int:
     try:
         selected_commits = None
@@ -561,7 +583,10 @@ def _run_release(args: argparse.Namespace) -> int:
         if args.output:
             args.output.write_text(markdown, encoding="utf-8")
             print(f"Release 草稿已导出：{args.output}")
-        else:
+        if args.copy:
+            _copy_release_markdown(markdown)
+            print("Release 草稿已复制到剪贴板。")
+        if args.preview or not (args.output or args.copy):
             sys.stdout.write(markdown)
         return 0
     except (OSError, ValueError) as exc:
