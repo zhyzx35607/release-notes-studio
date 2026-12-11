@@ -558,6 +558,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
             if path not in {
                 "/api/guide", "/api/commits", "/api/contributors", "/api/changed-files", "/api/preview",
                 "/api/checklist/preview", "/api/checklist/export", "/api/releases",
+                "/api/release-draft",
                 "/api/illustrated/draft", "/api/illustrated/assets", "/api/illustrated/export",
                 "/api/timeline/detail", "/api/changelog/preview", "/api/changelog/write",
             }:
@@ -803,6 +804,53 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         "audience": str(payload.get("audience") or "user"),
                         "pending_count": pending_count(checked_items),
                         "included_count": len(final_items),
+                    })
+                    return
+                if path == "/api/release-draft":
+                    """按真实 Git 版本范围生成完整 Release Markdown。"""
+                    repository = self._repo_for(payload.get("repo"))
+                    from_ref = str(payload.get("from_tag") or payload.get("from_ref") or "").strip()
+                    to_ref = str(payload.get("to_tag") or payload.get("to_ref") or "").strip()
+                    if not from_ref or not to_ref:
+                        raise ValueError("请提供起始版本和目标版本。")
+
+                    rules = payload.get("rules") or []
+                    if not isinstance(rules, (list, dict)):
+                        raise ValueError("分类规则格式无效。")
+                    candidates = list_candidates(repository, from_ref, to_ref, rules)
+                    submitted = payload.get("commits", payload.get("selected_commits"))
+                    if submitted is not None:
+                        if not isinstance(submitted, list) or any(not isinstance(item, dict) for item in submitted):
+                            raise ValueError("提交列表格式无效。")
+                        selected_commits = resolve_selected_commits(candidates, submitted)
+                    elif rules:
+                        # 使用自定义规则时保留分类后的候选提交，确保正文体现规则结果。
+                        selected_commits = candidates
+                    else:
+                        selected_commits = None
+
+                    draft = generate_release_draft(
+                        repository,
+                        from_ref,
+                        to_ref,
+                        project_name=str(payload.get("project") or payload.get("project_name") or "").strip() or None,
+                        release_date=str(payload.get("release_date") or payload.get("date") or "").strip() or None,
+                        title=str(payload.get("title") or "").strip() or None,
+                        summary=str(payload.get("summary") or "").strip() or None,
+                        body=str(payload.get("body") or "").strip() or None,
+                        installation=str(payload.get("installation") or "").strip() or None,
+                        download_url=str(payload.get("download_url") or "").strip() or None,
+                        docs_url=str(payload.get("docs_url") or "").strip() or None,
+                        acknowledgements=str(payload.get("acknowledgements") or "").strip() or None,
+                        selected_commits=selected_commits,
+                    )
+                    self._send_json(200, {
+                        "draft": draft,
+                        "markdown": render_release_markdown(draft),
+                        "from_ref": draft["from_ref"],
+                        "to_ref": draft["to_ref"],
+                        "included_commit_count": len(selected_commits) if selected_commits is not None else len(candidates),
+                        "candidate_count": len(candidates),
                     })
                     return
                 if path == "/api/preview":

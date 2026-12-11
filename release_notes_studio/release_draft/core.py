@@ -78,6 +78,8 @@ def generate_release_draft(
 
     generated_notes = render_change_markdown(f"{project} {version}", commits)
     generated_notes = generated_notes.split("\n", 2)[2] if "\n" in generated_notes else ""
+    # Release 正文自身已有“变更内容”二级标题，分类标题降一级以保持 Markdown 层级。
+    generated_notes = re.sub(r"(?m)^## (?=\S)", "### ", generated_notes)
     final_summary = (summary or "").strip()
     if not final_summary:
         notable = [_display_subject(str(item.get("subject", ""))) for item in commits]

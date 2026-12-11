@@ -1,0 +1,126 @@
+"""真实 Git 范围经 Web 入口导出可发布 Release Markdown。"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.request import Request, urlopen
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ReleaseDraftWebSmokeTest(unittest.TestCase):
+    def test_web_exports_selected_commits_as_complete_release_markdown(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary_directory:
+            temp_path = Path(temporary_directory)
+            repo = temp_path / "示例项目"
+            repo.mkdir()
+
+            def git(*args: str) -> str:
+                result = subprocess.run(
+                    ["git", *args], cwd=repo, check=True, capture_output=True, text=True
+                )
+                return result.stdout.strip()
+
+            def commit(path: str, content: str, subject: str) -> None:
+                destination = repo / path
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_text(content, encoding="utf-8")
+                git("add", path)
+                git("commit", "-q", "-m", subject)
+
+            git("init", "-q")
+            git("config", "user.name", "测试发布者")
+            git("config", "user.email", "release-smoke@example.invalid")
+            commit("app.py", "初始版本\n", "建立初始版本")
+            git("tag", "v1.0")
+            commit("app.py", "支持批量导出\n", "feat: 新增批量导出")
+            commit("docs/guide.md", "安装指南\n", "docs: 更新安装指南")
+            commit("app.py", "修复文件名\n", "fix: 修复导出文件名")
+            git("tag", "v2.0")
+
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", 0))
+                port = probe.getsockname()[1]
+            env = os.environ.copy()
+            env["PYTHONPATH"] = os.pathsep.join(
+                (str(ROOT), env.get("PYTHONPATH", ""))
+            ).rstrip(os.pathsep)
+            server = subprocess.Popen(
+                [sys.executable, "-m", "release_notes_studio", "web", "--repo", str(repo), "--host", "127.0.0.1", "--port", str(port)],
+                cwd=ROOT,
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            base_url = f"http://127.0.0.1:{port}"
+
+            def post(path: str, payload: dict) -> dict:
+                request = Request(
+                    f"{base_url}{path}",
+                    data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urlopen(request, timeout=5) as response:
+                    return json.load(response)
+
+            try:
+                deadline = time.monotonic() + 8
+                while True:
+                    if server.poll() is not None:
+                        self.fail("网页服务提前退出")
+                    try:
+                        with urlopen(base_url, timeout=1):
+                            break
+                    except OSError:
+                        if time.monotonic() >= deadline:
+                            self.fail("网页服务未在时限内启动")
+                        time.sleep(0.05)
+
+                candidates = post("/api/commits", {
+                    "repo": str(repo), "from_tag": "v1.0", "to_tag": "v2.0", "rules": []
+                })["commits"]
+                selected = [item for item in candidates if "安装指南" not in item["subject"]]
+                result = post("/api/release-draft", {
+                    "repo": str(repo),
+                    "from_tag": "v1.0",
+                    "to_tag": "v2.0",
+                    "commits": selected,
+                    "release_date": "2026-12-11",
+                    "download_url": "https://example.invalid/download/v2.0",
+                    "docs_url": "https://example.invalid/docs/v2.0",
+                    "acknowledgements": "感谢所有参与测试的用户。",
+                })
+
+                self.assertEqual(result["included_commit_count"], 2)
+                markdown = result["markdown"]
+                for expected in (
+                    "# 示例项目 v2.0 发布说明",
+                    "**发布日期：** 2026-12-11",
+                    "## 安装与升级提示",
+                    "## 变更内容",
+                    "新增批量导出",
+                    "修复导出文件名",
+                    "## 下载与文档",
+                    "https://example.invalid/download/v2.0",
+                    "https://example.invalid/docs/v2.0",
+                    "## 致谢",
+                    "感谢所有参与测试的用户。",
+                ):
+                    self.assertIn(expected, markdown)
+                self.assertNotIn("更新安装指南", markdown)
+            finally:
+                server.terminate()
+                server.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    unittest.main()

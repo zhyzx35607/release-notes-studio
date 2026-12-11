@@ -4,6 +4,31 @@
 
 运行时只使用 Python 标准库，不需要账号、令牌或外部生成服务。生成和审阅在本地完成。
 
+## 生成可直接发布的 Release 草稿
+
+`release` 命令会根据两个 Git 版本之间的提交，自动整理发布标题、日期、摘要、变更正文和升级提示，并补上下载地址与文档地址字段。未提供链接时，导出的 Markdown 会保留「待填写」占位；也可以传入致谢信息。
+
+```bash
+release-notes-studio release v1.2.0 v1.3.0 --repo . \
+  --title "示例项目 v1.3.0" \
+  --summary "改进项目管理体验并修复若干问题。" \
+  --installation "升级前请备份数据；部署后检查后台登录。" \
+  --download-url "https://example.com/releases/v1.3.0" \
+  --docs-url "https://example.com/docs/upgrade" \
+  --acknowledgements "感谢所有参与本次发布的贡献者。" \
+  --output RELEASE-v1.3.0.md --preview
+```
+
+不传 `--title`、`--summary` 或 `--installation` 时，工具会按仓库名称和版本、提交记录及版本差异生成默认内容；发布日期默认为当天。已有整理好的变更正文可以通过 `--body-file notes.md` 使用。`--copy` 可将完整 Markdown 复制到系统剪贴板，`--output` 可导出文件，二者都可与 `--preview` 一起使用。省略 `--output` 和 `--copy` 时，Markdown 会输出到终端，方便直接复制。
+
+也可以通过网页审阅并导出 Release 草稿：
+
+```bash
+release-notes-studio web --repo .
+```
+
+打开终端显示的本地地址，在「选择提交范围」中读取并选择起止标签之间的提交，点击「确认选择并生成草稿」。在「编辑与预览」中完善标题、发布日期、摘要、安装与升级提示、变更正文、下载地址、文档地址和致谢；「复制当前版本」复制当前 Markdown，「下载当前版本」导出 Markdown 文件。默认会为用户版和开发者版生成预览，可分别审阅和编辑。
+
 ## 安装
 
 需要 **Python 3.10+、Git**。已安装 [pipx](https://pipx.pypa.io/) 时，一条命令即可从本仓库安装，随后可在任意本地 Git 仓库运行：
