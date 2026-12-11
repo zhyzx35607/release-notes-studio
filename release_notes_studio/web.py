@@ -33,6 +33,7 @@ from .upgrade_guide import (
 from .illustrated_bundle import build_bundle, load_draft, read_asset, remove_asset, save_asset, save_draft
 from .version_timeline import timeline_entries
 from .tag_compare import compare_refs, list_refs
+from .version_compare import compare_saved_versions, render_markdown as render_version_comparison
 from .contributor_credits.core import (
     list_contributors,
     render_markdown as render_contributor_credits,
@@ -605,7 +606,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 "/api/release-draft/upgrade-guide",
                 "/api/tag-compare",
                 "/api/illustrated/draft", "/api/illustrated/assets", "/api/illustrated/export",
-                "/api/timeline/detail", "/api/changelog/preview", "/api/changelog/write",
+                "/api/timeline/detail", "/api/version-compare", "/api/changelog/preview", "/api/changelog/write",
             }:
                 self._send_json(404, {"error": "未找到该页面。"})
                 return
@@ -702,6 +703,41 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         "tag": entry["tag_name"] or entry["tag_ref"],
                     }
                     self._send_json(200, {"entry": public_entry, "markdowns": markdowns})
+                    return
+                if path == "/api/version-compare":
+                    old_version = payload.get("old_version")
+                    new_version = payload.get("new_version")
+                    if not isinstance(old_version, str) or not old_version.strip():
+                        raise ValueError("请选择旧版本。")
+                    if not isinstance(new_version, str) or not new_version.strip():
+                        raise ValueError("请选择新版本。")
+                    entries = timeline_entries(repo_path)
+
+                    def find_saved_version(requested: str) -> dict[str, str]:
+                        entry = next(
+                            (
+                                item for item in entries
+                                if requested.strip() in {
+                                    item["version"], item["tag_name"], item["tag_ref"]
+                                }
+                            ),
+                            None,
+                        )
+                        if entry is None:
+                            raise ValueError(f"未找到版本 {requested.strip()}。")
+                        if not entry["body"].strip():
+                            raise ValueError(f"版本 {entry['version']} 没有已保存的发布说明正文。")
+                        return entry
+
+                    old_entry = find_saved_version(old_version)
+                    new_entry = find_saved_version(new_version)
+                    if old_entry is new_entry:
+                        raise ValueError("请选择两个不同的版本。")
+                    comparison = compare_saved_versions(old_entry, new_entry)
+                    self._send_json(200, {
+                        "comparison": comparison,
+                        "markdown": render_version_comparison(comparison),
+                    })
                     return
                 if path in {"/api/changelog/preview", "/api/changelog/write"}:
                     version = payload.get("version")

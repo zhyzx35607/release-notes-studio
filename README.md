@@ -191,6 +191,14 @@ release-notes-studio web --repo ./my-project --port 8080
 
 网页从 `--repo` 指定的仓库读取 Git 数据；网页中的图文草稿和图片保存在系统临时目录下的 `release-notes-studio/illustrated-bundle/`，不会写入项目仓库。命令行 `audiences` 工作区默认保存在仓库内的 `.release-notes-studio/audience-variants/<目标版本>/`。下载后的 Markdown 是普通文本文件，可继续用任意编辑器修改，再粘贴到项目发布页。
 
+### 并排比较两个已保存版本
+
+启动网页后，点击顶部的「版本时间线」进入已发布版本列表。时间线会合并本地 Git 标签与 `CHANGELOG.md` 条目；比较仅支持有已保存正文的 `CHANGELOG.md` 版本，列表中的 Git 标签若没有对应正文则不可选。在版本卡片上点击「设为旧版本」和「设为新版本」，或打开版本说明后使用同名按钮，再点击列表下方的「比较版本」。页面会分类展示新增、修改和移除的条目，并提供「查看某版本第 N 行」按钮跳回对应正文位置。比较结果同时显示 Markdown 预览，可点击「导出差异 Markdown」下载简体中文文件。
+
+```bash
+release-notes-studio web --repo ./my-project
+```
+
 ## 自定义提交分类
 
 默认识别 `feat:`、`feat(模块):`、`feat!:` 等新增功能前缀，以及 `fix:`、`bugfix:`、`hotfix:` 等修复前缀。`docs:`、`chore:`、`refactor:` 等归入「其他变更」；无标准前缀的中文说明会按「修复」「新增」「支持」等关键词分类。
