@@ -25,6 +25,7 @@ from .github_release_publish import create_release, local_tags, repository_from_
 from .upgrade_guide import generate_upgrade_guide, list_versions, render_markdown
 from .illustrated_bundle import build_bundle, load_draft, read_asset, remove_asset, save_asset, save_draft
 from .version_timeline import timeline_entries
+from .tag_compare import compare_refs, list_refs
 from .contributor_credits.core import (
     list_contributors,
     render_markdown as render_contributor_credits,
@@ -535,6 +536,15 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     detail = error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) and error.stderr else str(error)
                     self._send_json(400, {"error": detail or "读取 Git 标签失败。"})
                 return
+            if path == "/api/refs":
+                try:
+                    query = parse_qs(urlsplit(self.path).query)
+                    repository = self._repo_for(query.get("repo", [None])[0])
+                    self._send_json(200, {"refs": list_refs(repository)})
+                except (OSError, subprocess.CalledProcessError, ValueError) as error:
+                    detail = error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) and error.stderr else str(error)
+                    self._send_json(400, {"error": detail or "读取 Git 引用失败。"})
+                return
             if path == "/api/versions":
                 try:
                     self._send_json(200, {"versions": _version_options(repo_path)})
@@ -560,6 +570,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 "/api/guide", "/api/commits", "/api/contributors", "/api/changed-files", "/api/preview",
                 "/api/checklist/preview", "/api/checklist/export", "/api/releases",
                 "/api/release-draft",
+                "/api/tag-compare",
                 "/api/illustrated/draft", "/api/illustrated/assets", "/api/illustrated/export",
                 "/api/timeline/detail", "/api/changelog/preview", "/api/changelog/write",
             }:
@@ -597,6 +608,15 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 payload = json.loads(self.rfile.read(length))
                 if not isinstance(payload, dict):
                     raise ValueError("请求内容必须是 JSON 对象。")
+                if path == "/api/tag-compare":
+                    repository = self._repo_for(payload.get("repo"))
+                    from_ref = str(payload.get("from_ref") or payload.get("from_tag") or "").strip()
+                    to_ref = str(payload.get("to_ref") or payload.get("to_tag") or "").strip()
+                    rules = payload.get("rules") or []
+                    if not isinstance(rules, (list, dict)):
+                        raise ValueError("分类规则格式无效。")
+                    self._send_json(200, compare_refs(repository, from_ref, to_ref, rules))
+                    return
                 if path == "/api/timeline/detail":
                     repository = self._repo_for()
                     requested_version = payload.get("version")

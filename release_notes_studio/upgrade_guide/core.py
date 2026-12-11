@@ -277,10 +277,13 @@ def generate_upgrade_guide(
     to_commit = _resolve(repo_path, to_ref)
     if from_commit == to_commit:
         raise ValueError("起始版本和目标版本指向同一个提交，无法生成升级指南")
+    is_ancestor = True
     try:
         _git(repo_path, "merge-base", "--is-ancestor", from_commit, to_commit)
     except ValueError as error:
-        raise ValueError("起始版本必须早于目标版本，且目标版本必须包含起始版本的历史") from error
+        if selected_commits is None:
+            raise ValueError("起始版本必须早于目标版本，且目标版本必须包含起始版本的历史") from error
+        is_ancestor = False
 
     if selected_commits is None:
         commits = _read_commits(repo_path, f"{from_commit}..{to_commit}")
@@ -294,14 +297,21 @@ def generate_upgrade_guide(
             }
             for commit in selected_commits
         ]
-        selected_paths: set[str] = set()
-        for commit in selected_commits:
-            files = commit.get("files", ())
-            if not isinstance(files, Sequence) or isinstance(files, (str, bytes)):
-                continue
-            selected_paths.update(str(file_path) for file_path in files if isinstance(file_path, str) and file_path)
-        changes = [("M", path) for path in sorted(selected_paths)]
-    edges = _version_edges(repo_path, from_ref, to_ref, from_commit, to_commit)
+        if is_ancestor:
+            # 在线性范围内，沿用所选提交的文件，避免排除提交后仍把其文件带入说明。
+            selected_paths: set[str] = set()
+            for commit in selected_commits:
+                files = commit.get("files", ())
+                if not isinstance(files, Sequence) or isinstance(files, (str, bytes)):
+                    continue
+                selected_paths.update(
+                    str(file_path) for file_path in files if isinstance(file_path, str) and file_path
+                )
+            changes = [("M", path) for path in sorted(selected_paths)]
+        else:
+            # 分叉范围无法构造线性版本链，文件概览采用两端树的实际净差异。
+            changes = _read_changes(repo_path, from_commit, to_commit)
+    edges = _version_edges(repo_path, from_ref, to_ref, from_commit, to_commit) if is_ancestor else []
     versions: list[dict[str, Any]] = []
     selected_hashes = {
         str(commit.get("hash") or commit.get("short_hash") or "").strip()

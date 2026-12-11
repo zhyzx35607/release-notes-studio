@@ -47,6 +47,13 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
             commit("app.py", "修复文件名\n", "fix: 修复导出文件名")
             git("tag", "v2.0")
 
+            git("checkout", "-q", "v1.0")
+            commit("branch-left.txt", "左分支\n", "feat: 左分支独有变更")
+            git("tag", "v2.1-left")
+            git("checkout", "-q", "v1.0")
+            commit("branch-right.txt", "右分支\n", "feat: 右分支独有变更")
+            git("tag", "v2.1-right")
+
             with socket.socket() as probe:
                 probe.bind(("127.0.0.1", 0))
                 port = probe.getsockname()[1]
@@ -78,12 +85,60 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                     if server.poll() is not None:
                         self.fail("网页服务提前退出")
                     try:
-                        with urlopen(base_url, timeout=1):
+                        with urlopen(base_url, timeout=1) as response:
+                            page = response.read().decode("utf-8")
                             break
                     except OSError:
                         if time.monotonic() >= deadline:
                             self.fail("网页服务未在时限内启动")
                         time.sleep(0.05)
+
+                self.assertIn('id="tag-comparison"', page)
+                comparison = post("/api/tag-compare", {
+                    "repo": str(repo), "from_ref": "v1.0", "to_ref": "v2.0",
+                })
+                self.assertEqual(comparison["commit_count"], 3)
+                self.assertEqual(comparison["author_count"], 1)
+                self.assertEqual(comparison["changed_file_count"], 2)
+                self.assertEqual(
+                    {item["path"] for item in comparison["files"]},
+                    {"app.py", "docs/guide.md"},
+                )
+                self.assertEqual(
+                    {commit["author"] for commit in comparison["commits"]},
+                    {"测试发布者"},
+                )
+                compared_draft = post("/api/release-draft", {
+                    "repo": str(repo),
+                    "from_ref": comparison["from_ref"],
+                    "to_ref": comparison["to_ref"],
+                    "commits": comparison["commits"],
+                })
+                self.assertEqual(compared_draft["included_commit_count"], 3)
+                self.assertIn("新增批量导出", compared_draft["markdown"])
+                self.assertIn("更新安装指南", compared_draft["markdown"])
+                self.assertIn("修复导出文件名", compared_draft["markdown"])
+
+                branch_comparison = post("/api/tag-compare", {
+                    "repo": str(repo),
+                    "from_ref": "v2.1-left",
+                    "to_ref": "v2.1-right",
+                })
+                self.assertEqual(branch_comparison["commit_count"], 1)
+                self.assertEqual(branch_comparison["changed_file_count"], 2)
+                self.assertEqual(
+                    {item["path"] for item in branch_comparison["files"]},
+                    {"branch-left.txt", "branch-right.txt"},
+                )
+                branch_draft = post("/api/release-draft", {
+                    "repo": str(repo),
+                    "from_ref": branch_comparison["from_ref"],
+                    "to_ref": branch_comparison["to_ref"],
+                    "commits": branch_comparison["commits"],
+                })
+                self.assertEqual(branch_draft["included_commit_count"], 1)
+                self.assertIn("右分支独有变更", branch_draft["markdown"])
+                self.assertNotIn("左分支独有变更", branch_draft["markdown"])
 
                 candidates = post("/api/commits", {
                     "repo": str(repo), "from_tag": "v1.0", "to_tag": "v2.0", "rules": []

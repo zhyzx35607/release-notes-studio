@@ -27,6 +27,7 @@ from .audience_variants import generate_variants, merge_variant_edits
 from .core import classify_commits, collect_commits, render_markdown as render_changes_markdown
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
 from .upgrade_guide import generate_upgrade_guide, render_markdown
+from .tag_compare import compare_refs
 
 
 class _ChineseHelpFormatter(argparse.HelpFormatter):
@@ -77,6 +78,31 @@ def build_parser() -> argparse.ArgumentParser:
     generate.add_argument("--exclude-other", action="store_true", help="导出时省略“其他变更”分类")
     generate.add_argument("-o", "--output", type=Path, help="Markdown 输出文件（默认输出到终端预览）")
     generate.set_defaults(handler=_run_generate)
+
+    compare = commands.add_parser(
+        "compare",
+        help="选择两个 Git 标签或引用，预览提交、作者和变更文件",
+        description="比较两个 Git 标签、分支或提交，确认范围后可直接生成或更新版本说明草稿。",
+    )
+    compare.add_argument("from_ref", metavar="起始引用", help="较早的 Git 标签、分支或提交（不包含）")
+    compare.add_argument("to_ref", metavar="目标引用", help="较新的 Git 标签、分支或提交（包含）")
+    compare.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
+    compare.add_argument("--rules", type=Path, help="自定义分类规则 JSON 文件，包含 pattern 和 category")
+    compare.add_argument("--json", action="store_true", help="以 JSON 输出完整比较结果，便于脚本使用")
+    compare.add_argument(
+        "--draft", "--create-draft", "--update-draft", dest="draft", action="store_true",
+        help="使用当前比较范围生成或更新版本说明草稿",
+    )
+    compare.add_argument(
+        "--draft-output", "--output", dest="draft_output", type=Path,
+        help="草稿输出文件；与 --draft 一起使用时写入 Markdown，不指定则输出到终端",
+    )
+    compare.add_argument("--project", help="发布项目名称（默认使用仓库目录名）")
+    compare.add_argument("--title", help="版本说明标题（默认使用项目名和目标版本）")
+    compare.add_argument("--date", help="发布日期，格式 YYYY-MM-DD（默认今天）")
+    compare.add_argument("--summary", help="自定义发布摘要")
+    compare.add_argument("--body-file", type=Path, help="使用指定 Markdown 文件作为草稿正文")
+    compare.set_defaults(handler=_run_compare)
 
     smoke = commands.add_parser(
         "smoke", help="自动创建临时 Git 仓库，实跑生成与 Markdown 导出验证",
@@ -258,6 +284,92 @@ def _run_generate(args: argparse.Namespace) -> int:
             sys.stdout.write(markdown)
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _format_compare_preview(comparison: dict[str, object]) -> str:
+    commits = comparison.get("commits", [])
+    files = comparison.get("files", [])
+    authors = comparison.get("authors", [])
+    lines = [
+        f"比较范围：{comparison.get('from_ref')} → {comparison.get('to_ref')}",
+        f"提交：{comparison.get('commit_count', len(commits))} 条；变更文件：{comparison.get('changed_file_count', len(files))} 个；作者：{comparison.get('author_count', len(authors))} 位",
+        "",
+        "提交列表：",
+    ]
+    if commits:
+        for commit in commits:
+            short_hash = str(commit.get("short_hash") or str(commit.get("hash", ""))[:7])
+            lines.append(f"- {commit.get('subject', '')}（{short_hash}；作者：{commit.get('author') or '未知'}；{commit.get('date') or '时间未知'}）")
+    else:
+        lines.append("- 此范围内没有提交。")
+
+    lines.extend(("", "变更文件："))
+    if files:
+        for entry in files:
+            path = str(entry.get("path", ""))
+            old_path = entry.get("old_path")
+            if old_path:
+                path = f"{old_path} → {path}"
+            lines.append(f"- [{entry.get('status', '?')}] {path}")
+    else:
+        lines.append("- 此范围内没有变更文件。")
+
+    lines.extend(("", "作者："))
+    if authors:
+        for author in authors:
+            lines.append(f"- {author.get('author', '未知')}（{author.get('commit_count', 0)} 条提交）")
+    else:
+        lines.append("- 无")
+    return "\n".join(lines) + "\n"
+
+
+def _run_compare(args: argparse.Namespace) -> int:
+    try:
+        if args.draft_output and not args.draft:
+            raise ValueError("指定草稿输出文件时，请同时使用 --draft")
+        rules = json.loads(args.rules.read_text(encoding="utf-8")) if args.rules else None
+        if rules is not None and not isinstance(rules, (list, dict)):
+            raise ValueError("分类规则 JSON 必须是包含 pattern 和 category 的对象数组或分类映射")
+
+        comparison = compare_refs(args.repo, args.from_ref, args.to_ref, rules=rules)
+        draft_markdown = None
+        draft = None
+        if args.draft:
+            body = args.body_file.read_text(encoding="utf-8") if args.body_file else None
+            draft = generate_release_draft(
+                args.repo,
+                args.from_ref,
+                args.to_ref,
+                project_name=args.project,
+                title=args.title,
+                release_date=args.date,
+                summary=args.summary,
+                body=body,
+                selected_commits=comparison["commits"],
+            )
+            draft_markdown = render_release_markdown(draft).rstrip() + "\n"
+            if args.draft_output:
+                args.draft_output.parent.mkdir(parents=True, exist_ok=True)
+                args.draft_output.write_text(draft_markdown, encoding="utf-8")
+
+        if args.json:
+            result = dict(comparison)
+            if draft is not None:
+                result["draft"] = draft
+                if args.draft_output:
+                    result["draft_output"] = str(args.draft_output)
+            json.dump(result, sys.stdout, ensure_ascii=False, indent=2)
+            sys.stdout.write("\n")
+        elif args.draft and not args.draft_output:
+            sys.stdout.write(draft_markdown or "")
+        else:
+            sys.stdout.write(_format_compare_preview(comparison))
+            if args.draft_output:
+                print(f"\n版本说明草稿已生成：{args.draft_output}")
+        return 0
+    except (OSError, TypeError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
 

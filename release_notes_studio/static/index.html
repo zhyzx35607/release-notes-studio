@@ -119,6 +119,17 @@
     .release-draft-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .release-draft-status { min-height: 18px; margin: 9px 0 0 !important; }
     .release-draft-markdown { min-height: 270px; margin-top: 12px; font: 12px/1.6 ui-monospace, "SFMono-Regular", Consolas, monospace; }
+    .tag-comparison { margin-bottom: 18px; }
+    .tag-comparison-controls { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+    .tag-comparison-result { margin-top: 14px; }
+    .tag-comparison-result h3 { margin: 14px 0 8px; font-size: 14px; }
+    .tag-comparison-list { max-height: 260px; overflow: auto; padding-left: 22px; }
+    .tag-comparison-list li { margin: 7px 0; }
+    .tag-comparison-files { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tag-comparison-files code { padding: 3px 6px; border-radius: 4px; background: #f1f5f2; }
+    .tag-comparison-status { min-height: 18px; color: var(--muted); }
+    .tag-comparison-draft { min-height: 240px; margin-top: 10px; font: 12px/1.6 ui-monospace, "SFMono-Regular", Consolas, monospace; }
+    @media (max-width: 700px) { .tag-comparison-controls { grid-template-columns: 1fr; } }
     .contributor-list { display: grid; gap: 8px; }
     .contributor-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, .65fr); gap: 4px 10px; padding: 8px; border: 1px solid #e8eee9; border-radius: 7px; background: #fff; }
     .contributor-toggle { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12px; }
@@ -219,6 +230,23 @@
     </div>
   </header>
   <main>
+    <section id="tag-comparison" class="panel tag-comparison" aria-labelledby="tag-comparison-heading">
+      <div class="section-title"><h2 id="tag-comparison-heading">比较两个 Git 引用</h2><span id="tag-comparison-status" class="tag-comparison-status" role="status">正在读取仓库标签、分支和近期提交…</span></div>
+      <div class="tag-comparison-controls">
+        <label>起始引用<select id="tag-comparison-from"><option value="">选择起始标签或引用</option></select></label>
+        <label>目标引用<select id="tag-comparison-to"><option value="">选择目标标签或引用</option></select></label>
+        <button id="tag-comparison-run" class="button" type="button">预览差异</button>
+      </div>
+      <div id="tag-comparison-result" class="tag-comparison-result" hidden>
+        <p id="tag-comparison-summary"></p>
+        <h3>提交与作者</h3>
+        <ol id="tag-comparison-commits" class="tag-comparison-list"></ol>
+        <h3>变更文件</h3>
+        <div id="tag-comparison-files" class="tag-comparison-files"></div>
+        <div class="actions"><button id="tag-comparison-draft" class="button primary" type="button" disabled>将此范围用于版本草稿</button></div>
+        <label for="tag-comparison-markdown">版本草稿 Markdown<textarea id="tag-comparison-markdown" class="tag-comparison-draft" readonly spellcheck="false" placeholder="预览范围后，可直接生成对应的版本草稿。"></textarea></label>
+      </div>
+    </section>
     <section class="panel setup" aria-labelledby="source-heading">
       <div class="section-title"><h2 id="source-heading">选择提交范围</h2><span id="status" class="status" role="status"></span></div>
       <div class="form-grid">
@@ -429,6 +457,7 @@
       releaseDraftFresh: false,
       releaseDraftBusy: false,
       releaseDraftRevision: 0,
+      tagComparison: null,
       releasePreview: null,
       releaseCreated: false,
       manualDraftFields: { summary: false, installation: false },
@@ -461,6 +490,82 @@
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || `请求失败（${response.status}）`);
       return data;
+    }
+
+    async function loadComparisonRefs() {
+      const status = $("#tag-comparison-status");
+      try {
+        const data = await requestJson("/api/refs");
+        const options = data.refs.map((item) => {
+          const kind = { tag: "标签", branch: "分支", commit: "提交" }[item.kind] || "引用";
+          const label = `${kind} · ${item.name || item.label || item.ref}${item.short_hash ? `（${item.short_hash}）` : ""}`;
+          return new Option(label, item.ref);
+        });
+        for (const selector of ["#tag-comparison-from", "#tag-comparison-to"]) {
+          const select = $(selector);
+          const placeholder = selector.endsWith("from") ? "选择起始标签或引用" : "选择目标标签或引用";
+          select.replaceChildren(new Option(placeholder, ""), ...options.map((option) => option.cloneNode(true)));
+        }
+        if (options.length > 1) {
+          $("#tag-comparison-from").value = options[1].value;
+          $("#tag-comparison-to").value = options[0].value;
+        }
+        status.textContent = `${options.length} 个本地标签、分支或近期提交可供比较。`;
+      } catch (error) {
+        status.textContent = `读取 Git 引用失败：${error.message}`;
+      }
+    }
+
+    function renderTagComparison(data) {
+      $("#tag-comparison-summary").textContent = `${data.from_ref} → ${data.to_ref}：${data.commit_count} 条提交、${data.author_count} 位作者、${data.changed_file_count} 个变更文件。`;
+      const commits = $("#tag-comparison-commits");
+      commits.replaceChildren(...data.commits.map((commit) => {
+        const item = document.createElement("li");
+        item.textContent = `${commit.subject} — ${commit.author || "未知作者"} · ${commit.short_hash || String(commit.hash || "").slice(0, 7)}`;
+        return item;
+      }));
+      const files = $("#tag-comparison-files");
+      files.replaceChildren(...data.files.map((file) => {
+        const item = document.createElement("code");
+        item.textContent = `${file.status} ${file.path}`;
+        return item;
+      }));
+      $("#tag-comparison-result").hidden = false;
+      $("#tag-comparison-draft").disabled = !data.commit_count;
+      $("#tag-comparison-markdown").value = "";
+    }
+
+    async function compareTagRefs() {
+      const fromRef = $("#tag-comparison-from").value;
+      const toRef = $("#tag-comparison-to").value;
+      if (!fromRef || !toRef) throw new Error("请选择起始和目标 Git 引用。");
+      const result = await requestJson("/api/tag-compare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ from_ref: fromRef, to_ref: toRef })
+      });
+      state.tagComparison = result;
+      renderTagComparison(result);
+      $("#tag-comparison-status").textContent = "差异预览已更新；确认范围后可直接生成版本草稿。";
+    }
+
+    async function createComparedDraft() {
+      const comparison = state.tagComparison;
+      if (!comparison) throw new Error("请先预览两个 Git 引用之间的差异。");
+      const payload = {
+        repo: $("#repo").value.trim() || ".",
+        from_ref: comparison.from_ref,
+        to_ref: comparison.to_ref,
+        title: `${comparison.to_ref} 发布说明`,
+        commits: comparison.commits
+      };
+      const result = await requestJson("/api/release-draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      $("#tag-comparison-markdown").value = result.markdown || "";
+      $("#tag-comparison-status").textContent = `已按 ${comparison.from_ref} → ${comparison.to_ref} 生成版本草稿（${result.included_commit_count} 条提交）。`;
     }
 
     function setIllustratedStatus(message, type = "") {
@@ -1956,6 +2061,32 @@
       }
     });
     $("#release-draft-download").addEventListener("click", downloadReleaseDraft);
+    $("#tag-comparison-run").addEventListener("click", async () => {
+      const button = $("#tag-comparison-run");
+      button.disabled = true;
+      $("#tag-comparison-status").textContent = "正在比较 Git 范围…";
+      try { await compareTagRefs(); }
+      catch (error) { $("#tag-comparison-status").textContent = `比较失败：${error.message}`; }
+      finally { button.disabled = false; }
+    });
+    $("#tag-comparison-draft").addEventListener("click", async () => {
+      const button = $("#tag-comparison-draft");
+      button.disabled = true;
+      $("#tag-comparison-status").textContent = "正在生成版本草稿…";
+      try { await createComparedDraft(); }
+      catch (error) {
+        $("#tag-comparison-status").textContent = `生成草稿失败：${error.message}`;
+        button.disabled = !state.tagComparison?.commit_count;
+      }
+    });
+    ["#tag-comparison-from", "#tag-comparison-to"].forEach((selector) => {
+      $(selector).addEventListener("change", () => {
+        state.tagComparison = null;
+        $("#tag-comparison-result").hidden = true;
+        $("#tag-comparison-markdown").value = "";
+        $("#tag-comparison-status").textContent = "引用已更改，请重新预览差异。";
+      });
+    });
     $("#github-release-load").addEventListener("click", async () => {
       try {
         const data = await loadReleaseConfig();
@@ -2093,6 +2224,7 @@
 
     requestJson("/api/config").then(async (config) => {
       $("#repo").value = config.repo || ".";
+      await loadComparisonRefs();
       try { await loadTags(); } catch (_) { /* 用户可稍后重新读取标签 */ }
       try { await loadReleaseConfig(); } catch (error) { setReleaseStatus(error.message, "error"); }
     });
