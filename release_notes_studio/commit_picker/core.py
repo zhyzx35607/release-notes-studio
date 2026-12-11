@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core import classify_commits, collect_commits
+from ..reference_links import normalize_reference_links
 
 
 def list_candidates(
@@ -45,7 +46,7 @@ def resolve_selected_commits(
     candidates: Sequence[Mapping[str, Any]],
     submitted_commits: Sequence[Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
-    """校验网页提交的选择，并只接纳摘要、正文和分类编辑。
+    """校验网页提交的选择，并接纳条目文案、分类和参考链接编辑。
 
     哈希、作者、时间和变更文件等信息始终以当前版本范围中的 Git 结果为准，
     避免浏览器提交旧候选或伪造文件清单。标记为 manual 的人工条目会保留在末尾。
@@ -56,7 +57,9 @@ def resolve_selected_commits(
         if not isinstance(submitted, Mapping):
             raise ValueError("提交列表格式无效。")
         if submitted.get("manual"):
-            manual_commits.append(dict(submitted))
+            manual = dict(submitted)
+            manual["references"] = normalize_reference_links(manual.get("references"))
+            manual_commits.append(manual)
             continue
         commit_hash = str(submitted.get("hash", "")).strip()
         if not commit_hash:
@@ -74,6 +77,8 @@ def resolve_selected_commits(
                 if not isinstance(value, str):
                     raise ValueError(f"提交的 {field} 字段必须是字符串。")
                 commit[field] = value
+        if "references" in submitted:
+            commit["references"] = normalize_reference_links(submitted["references"])
         merged.append(commit)
 
     return merged + manual_commits

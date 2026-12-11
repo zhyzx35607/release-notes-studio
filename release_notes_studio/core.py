@@ -8,6 +8,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from .reference_links import normalize_reference_links, render_reference_links
+
 
 _FEATURE_PATTERN = re.compile(r"^(?:feat|feature)(?:\([^)]+\))?!?\s*[:：]", re.IGNORECASE)
 _FIX_PATTERN = re.compile(r"^(?:fix|bugfix|hotfix)(?:\([^)]+\))?!?\s*[:：]", re.IGNORECASE)
@@ -218,6 +220,9 @@ def render_markdown(title: str, commits: Sequence[Mapping[str, Any]], include_ot
             body = str(commit.get("body", "")).strip()
             if body:
                 lines.extend(f"  {line}" if line else "  " for line in body.splitlines())
+            references = render_reference_links(commit.get("references"))
+            if references:
+                lines.extend(f"  {line}" if line else "  " for line in references.splitlines())
         lines.append("")
 
     if len(lines) == 2:
@@ -246,7 +251,7 @@ def render_audience_views(
         developer_lines[insert_at:insert_at] = [f"发布日期：{date}", ""]
         developer_markdown = "\n".join(developer_lines).rstrip() + "\n"
 
-    grouped: dict[str, list[str]] = {
+    grouped: dict[str, list[tuple[str, list[dict[str, str]]]]] = {
         "新功能": [],
         "修复与体验优化": [],
         "其他变更": [],
@@ -265,7 +270,7 @@ def render_audience_views(
         summary = _COMMIT_PREFIX.sub("", subject).strip() or subject
         if not _INTERNAL_COMMIT_PREFIX.match(subject):
             target = category_map.get(category, "其他变更")
-            grouped[target].append(summary)
+            grouped[target].append((summary, normalize_reference_links(commit.get("references"))))
         body = str(commit.get("body", "")).strip()
         if _UPGRADE_NOTE_PATTERN.search(f"{subject}\n{body}"):
             upgrade_notes.append(f"{summary}：{body}" if body else summary)
@@ -274,7 +279,13 @@ def render_audience_views(
     for category, items in grouped.items():
         user_lines.extend((f"## {category}", ""))
         if items:
-            user_lines.extend(f"- {item}" for item in items)
+            for summary, references in items:
+                user_lines.append(f"- {summary}")
+                rendered_references = render_reference_links(references)
+                if rendered_references:
+                    user_lines.extend(
+                        f"  {line}" if line else "  " for line in rendered_references.splitlines()
+                    )
         else:
             user_lines.append("（本版本暂无相关变更。）")
         user_lines.append("")

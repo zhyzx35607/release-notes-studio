@@ -95,6 +95,16 @@
     .body-editor { margin-top: 8px; }
     .body-editor summary { font-size: 11px; font-weight: 500; color: #758279; }
     .body-edit { min-height: 56px; padding: 7px; font-size: 12px; }
+    .reference-editor { margin-top: 12px; padding-top: 10px; border-top: 1px solid #edf0ed; }
+    .reference-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 7px; color: #405148; font-size: 11px; }
+    .reference-entry { display: grid; grid-template-columns: minmax(90px, .8fr) minmax(140px, 1.4fr) auto; gap: 6px; margin-top: 6px; }
+    .reference-entry input { min-width: 0; margin: 0; padding: 6px 7px; font-size: 11px; }
+    .reference-entry .button { padding: 5px 8px; font-size: 11px; }
+    .reference-links { display: grid; gap: 4px; margin-top: 7px; font-size: 11px; }
+    .reference-preview { overflow-wrap: anywhere; }
+    .reference-preview a { color: var(--green-dark); font-weight: 700; }
+    .reference-preview small { display: block; color: var(--muted); }
+    .reference-error { margin: 5px 0 0; color: var(--red); font-size: 11px; }
     .files-intro { padding: 12px 18px; color: var(--muted); font-size: 12px; border-bottom: 1px solid #edf0ed; }
     .changed-files { max-height: 660px; overflow: auto; }
     .file-directory { padding: 12px 18px 4px; color: var(--green-dark); font-size: 12px; font-weight: 800; background: #f7faf7; }
@@ -1220,6 +1230,119 @@
       syncChecklistControls();
     }
 
+    function isReferenceUrl(value) {
+      try {
+        const url = new URL(value);
+        return (url.protocol === "http:" || url.protocol === "https:") && Boolean(url.hostname);
+      } catch {
+        return false;
+      }
+    }
+
+    function createReferenceEditor(commit) {
+      const editor = document.createElement("section");
+      editor.className = "reference-editor";
+      const heading = document.createElement("div");
+      heading.className = "reference-heading";
+      const label = document.createElement("strong");
+      label.textContent = "参考链接";
+      const count = document.createElement("span");
+      const references = Array.isArray(commit.references) ? commit.references : [];
+      count.textContent = references.length ? `${references.length} 条` : "可添加 issue、合并请求或外部链接";
+      heading.append(label, count);
+      editor.append(heading);
+
+      const preview = document.createElement("div");
+      preview.className = "reference-links";
+      references.forEach((reference) => {
+        const item = document.createElement("div");
+        item.className = "reference-preview";
+        if (reference && isReferenceUrl(String(reference.url || ""))) {
+          const link = document.createElement("a");
+          link.href = reference.url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = reference.title || reference.url;
+          const address = document.createElement("small");
+          address.textContent = reference.url;
+          item.append(link, address);
+        } else {
+          item.textContent = `${reference?.title || "未命名链接"}：${reference?.url || "地址无效"}`;
+        }
+        preview.append(item);
+      });
+      if (references.length) editor.append(preview);
+
+      references.forEach((reference, index) => {
+        const row = document.createElement("div");
+        row.className = "reference-entry";
+        const title = document.createElement("input");
+        title.type = "text";
+        title.value = reference.title || "";
+        title.placeholder = "链接标题";
+        title.setAttribute("aria-label", `编辑参考链接 ${index + 1} 的标题`);
+        const url = document.createElement("input");
+        url.type = "url";
+        url.value = reference.url || "";
+        url.placeholder = "https://…";
+        url.setAttribute("aria-label", `编辑参考链接 ${index + 1} 的地址`);
+        const save = () => {
+          reference.title = title.value.trim();
+          reference.url = url.value.trim();
+          invalidateChecklistOutput({ previewChanged: true });
+          renderCommits();
+        };
+        title.addEventListener("change", save);
+        url.addEventListener("change", save);
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "button";
+        remove.textContent = "删除";
+        remove.setAttribute("aria-label", `删除参考链接 ${reference.title || index + 1}`);
+        remove.addEventListener("click", () => {
+          commit.references.splice(index, 1);
+          invalidateChecklistOutput({ previewChanged: true });
+          renderCommits();
+        });
+        row.append(title, url, remove);
+        editor.append(row);
+      });
+
+      const addRow = document.createElement("div");
+      addRow.className = "reference-entry";
+      const newTitle = document.createElement("input");
+      newTitle.type = "text";
+      newTitle.placeholder = "链接标题";
+      newTitle.setAttribute("aria-label", "新参考链接标题");
+      const newUrl = document.createElement("input");
+      newUrl.type = "url";
+      newUrl.placeholder = "https://…";
+      newUrl.setAttribute("aria-label", "新参考链接地址");
+      const add = document.createElement("button");
+      add.type = "button";
+      add.className = "button";
+      add.textContent = "添加";
+      addRow.append(newTitle, newUrl, add);
+      editor.append(addRow);
+      const error = document.createElement("p");
+      error.className = "reference-error";
+      error.hidden = true;
+      editor.append(error);
+      add.addEventListener("click", () => {
+        const title = newTitle.value.trim();
+        const address = newUrl.value.trim();
+        if (!title || !isReferenceUrl(address)) {
+          error.textContent = "请填写链接标题和完整的 http:// 或 https:// 地址。";
+          error.hidden = false;
+          return;
+        }
+        commit.references = [...(Array.isArray(commit.references) ? commit.references : []), { title, url: address }];
+        invalidateChecklistOutput({ previewChanged: true });
+        renderCommits();
+      });
+      return editor;
+    }
+
     function setReleaseStatus(message, type = "") {
       const element = $("#github-release-status");
       element.textContent = message;
@@ -1331,7 +1454,7 @@
           invalidateChecklistOutput({ previewChanged: true });
         });
         bodyDetails.append(bodySummary, body);
-        main.append(line, meta, category, bodyDetails);
+        main.append(line, meta, category, bodyDetails, createReferenceEditor(commit));
         row.append(controls, main);
         return row;
       }));
@@ -1838,7 +1961,7 @@
     }
 
     function appendSafeInlineText(parent, text) {
-      const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+|mailto:[^)\s]+)\))/g;
+      const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|\[((?:\\.|[^\]])+)\]\((<https?:\/\/[^>\s]+>|https?:\/\/[^)\s]+|mailto:[^)\s]+)\))/g;
       let position = 0;
       for (const match of text.matchAll(pattern)) {
         parent.append(document.createTextNode(text.slice(position, match.index)));
@@ -1856,10 +1979,10 @@
           parent.append(emphasis);
         } else {
           const link = document.createElement("a");
-          link.href = match[3];
+          link.href = match[3].replace(/^<|>$/g, "");
           link.target = "_blank";
           link.rel = "noopener noreferrer";
-          link.textContent = match[2];
+          link.textContent = match[2].replace(/\\([\\[\]])/g, "$1");
           parent.append(link);
         }
         position = match.index + match[0].length;
@@ -1949,7 +2072,7 @@
         let contentOffset = 0;
         let listPrefix = "";
         let block;
-        const heading = /^(#{1,6})\s+(.+)$/.exec(line);
+        const heading = /^\s*(#{1,6})\s+(.+)$/.exec(line);
         const listItem = /^(\s*)([-*+]\s+|\d+[.)]\s+)(.*)$/.exec(line);
         if (heading) {
           block = document.createElement(`h${heading[1].length}`);

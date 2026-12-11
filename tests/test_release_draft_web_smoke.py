@@ -151,6 +151,17 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                     "repo": str(repo), "from_tag": "v1.0", "to_tag": "v2.0", "rules": []
                 })["commits"]
                 selected = [item for item in candidates if "安装指南" not in item["subject"]]
+                target_commit = next(item for item in selected if "批量导出" in item["subject"])
+                target_commit["references"] = [
+                    {
+                        "title": "问题 #123",
+                        "url": "https://github.com/example/project/issues/123",
+                    },
+                    {
+                        "title": "合并请求 #45",
+                        "url": "https://github.com/example/project/pull/45",
+                    },
+                ]
                 result = post("/api/release-draft", {
                     "repo": str(repo),
                     "from_tag": "v1.0",
@@ -176,9 +187,27 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                     "https://example.invalid/docs/v2.0",
                     "## 致谢",
                     "感谢所有参与测试的用户。",
+                    "[问题 #123](<https://github.com/example/project/issues/123>)",
+                    "[合并请求 #45](<https://github.com/example/project/pull/45>)",
                 ):
                     self.assertIn(expected, markdown)
                 self.assertNotIn("更新安装指南", markdown)
+
+                preview = post("/api/preview", {
+                    "from_tag": "v1.0",
+                    "to_tag": "v2.0",
+                    "commits": selected,
+                    "release_date": "2026-12-11",
+                })
+                for audience_markdown in preview["markdowns"].values():
+                    self.assertIn(
+                        "[问题 #123](<https://github.com/example/project/issues/123>)",
+                        audience_markdown,
+                    )
+                    self.assertIn(
+                        "[合并请求 #45](<https://github.com/example/project/pull/45>)",
+                        audience_markdown,
+                    )
 
                 prerelease = post("/api/release-draft", {
                     "repo": str(repo),
