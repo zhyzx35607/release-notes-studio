@@ -2,7 +2,7 @@
 
 从本地 Git 历史生成可审阅、可编辑的中文发布说明。给定起止标签，工具会读取真实提交，按「新增功能」「修复」「其他变更」整理草稿；你可以在命令行导出 Markdown，也可以在本地网页中筛选提交、调整分类、修改文字并预览最终内容。
 
-运行时只使用 Python 标准库，不需要账号、令牌或外部生成服务。生成和审阅在本地完成。
+生成和审阅只使用 Python 标准库，在本地完成，无需账号、令牌或外部生成服务。可选的 GitHub Release 发布功能会调用 GitHub API，并使用你已有的 GitHub 凭据。
 
 ## 生成可直接发布的 Release 草稿
 
@@ -135,7 +135,22 @@ release-notes-studio web --repo ./my-project --port 8080
 
 `changelog` 加 `--write` 才会写入 `CHANGELOG.md`。`release` 支持 `--body-file` 使用已审阅的 Markdown，支持重复传入 `--commit` 只选取范围内的指定提交。其余参数可通过各命令的 `--help` 查看。
 
-如果使用可选的 `publish` 命令创建 GitHub Release，需要另行配置 GitHub 凭据。它会在发布前展示仓库、标签和正文并要求确认；本地生成、网页审阅和 Markdown 导出无需 GitHub 凭据。
+## 发布为 GitHub Release
+
+在网页中完成草稿编辑并生成发布核对版 Markdown 后，逐项确认所有发布核对项；核对完成后会显示「发布到 GitHub」区域。点击「读取仓库与本地标签」，默认从 `origin` 读取 GitHub 仓库，也可以填写 `所有者/仓库名`，再从本地标签列表选择目标标签。选择用户版或开发者版正文，以及「创建草稿 Release」或「正式发布」，点击「预览 GitHub Release」检查仓库、标签、标题、发布方式和完整 Markdown 正文。确认这些信息后勾选确认框并创建；成功时页面会显示 GitHub 返回的 Release 地址。
+
+网页和命令行都使用已有 GitHub 凭据，不会把令牌写入项目文件。可先运行 `gh auth login` 登录 GitHub CLI，也可设置 `RELEASE_NOTES_GITHUB_TOKEN`、`GH_TOKEN`、`GITHUB_TOKEN` 或 `GITHUB_ACCESS_TOKEN` 环境变量。令牌需要对目标仓库有内容写入权限。若本地标签已存在于 GitHub，工具会核对标签指向的提交；两端提交不一致时不会创建 Release。
+
+已有审阅好的 Markdown 文件时，也可以用 `publish` 命令发布。默认只创建草稿；加入 `--publish` 才会正式发布。运行前会预览内容并要求确认，`--yes` 可用于已确认内容的自动化流程：
+
+```bash
+release-notes-studio publish v1.3.0 --repo . \
+  --repository octocat/Hello-World \
+  --title "示例项目 v1.3.0" \
+  --body-file RELEASE-v1.3.0.md
+```
+
+将 `--repository` 替换为目标仓库；若当前仓库的 `origin` 已指向 GitHub，可省略它。加入 `--publish` 会立即正式发布；省略 `--repository` 时也可通过 `GITHUB_REPOSITORY=所有者/仓库名` 指定仓库。网页和命令行创建成功后都会返回实际 Release 地址。
 
 ## 自带冒烟验证
 

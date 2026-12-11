@@ -343,7 +343,7 @@
         </div>
         <section id="github-release" class="github-release" aria-labelledby="github-release-heading" hidden>
           <h3 id="github-release-heading">发布到 GitHub</h3>
-          <p>使用当前标题、已核对的变更项和所选受众版本正文。凭据来自 gh 登录或 GH_TOKEN、GITHUB_TOKEN、GITHUB_ACCESS_TOKEN、RELEASE_NOTES_GITHUB_TOKEN 环境变量。</p>
+          <p>使用当前标题和已核对版本的最终 Markdown 正文。凭据来自 gh 登录或 GH_TOKEN、GITHUB_TOKEN、GITHUB_ACCESS_TOKEN、RELEASE_NOTES_GITHUB_TOKEN 环境变量。</p>
           <div class="github-release-grid">
             <label>GitHub 仓库<input id="github-repository" type="text" placeholder="所有者/仓库名" autocomplete="off"></label>
             <label>本地 Git 标签<select id="github-release-tag"><option value="">请选择标签</option></select></label>
@@ -1759,9 +1759,9 @@
       state.markdowns[state.audience] = currentMarkdown;
       await saveIllustratedDraftNow(state.audience, currentMarkdown);
       const audience = $("#github-release-audience").value;
-      const markdown = state.markdowns[audience];
-      if (!state.checklistMarkdown || !markdown || state.commits.some((commit) => !commit.checked)) {
-        throw new Error("请先确认所有核对条目并生成核对版 Markdown。");
+      const markdown = state.checklistMarkdown;
+      if (!markdown || state.checklistAudience !== audience || state.commits.some((commit) => !commit.checked)) {
+        throw new Error("请先切换到要发布的版本，确认所有核对条目并重新生成核对版 Markdown。");
       }
       const repository = $("#github-repository").value.trim();
       const tag = $("#github-release-tag").value;
