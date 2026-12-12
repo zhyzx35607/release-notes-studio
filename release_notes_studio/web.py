@@ -42,6 +42,7 @@ from .contributor_credits.core import (
     resolve_selected_contributors,
     summarize_contributors,
 )
+from .component_overview import build_overview, load_component_draft
 
 
 _PAGE = r"""<!doctype html>
@@ -421,6 +422,73 @@ def _release_guide_draft_path(repository: Path, from_ref: str, to_ref: str) -> P
     return repository / ".release-notes-studio" / "release-drafts" / filename
 
 
+def _overview_source_paths(repository: Path) -> list[Path]:
+    """查找仓库中已经保存的版本草稿，排除工作台自身的文档文件。"""
+
+    roots = (
+        repository / ".release-notes-studio" / "release-drafts",
+        repository / ".release-notes-studio" / "drafts",
+        repository / "release-drafts",
+        repository / "release-notes",
+        repository / "drafts",
+    )
+    paths: set[Path] = set()
+    suffixes = {".md", ".markdown", ".json"}
+    for root in roots:
+        if not root.is_dir():
+            continue
+        paths.update(
+            path
+            for path in root.rglob("*")
+            if path.is_file() and path.suffix.casefold() in suffixes
+        )
+
+    # CLI 的 --output 常用于仓库根目录；只把名称明显表示草稿/发布说明的
+    # 文件加入列表，避免 README、CHANGELOG 等项目文档出现在选择器中。
+    for path in repository.iterdir():
+        if not path.is_file() or path.suffix.casefold() not in suffixes:
+            continue
+        lowered = path.name.casefold()
+        if lowered in {"readme.md", "changelog.md", "contributing.md", "license.md"}:
+            continue
+        if any(token in lowered for token in ("release", "draft", "版本", "发布")):
+            paths.add(path)
+    return sorted(paths, key=lambda item: str(item).casefold())
+
+
+def _overview_source_entry(repository: Path, path: Path) -> dict[str, object] | None:
+    """读取一个草稿的可展示元数据；无版本内容的升级指南会被忽略。"""
+
+    try:
+        draft = load_component_draft(path)
+    except (OSError, ValueError, json.JSONDecodeError, UnicodeError):
+        return None
+    body = str(draft.get("body") or "").strip()
+    sections = draft.get("sections") or {}
+    item_count = int(draft.get("item_count") or 0)
+    version = str(draft.get("version") or "").strip()
+    # .release-notes-studio/release-drafts 也可能包含升级指南 JSON；它没有
+    # 组件版本和发布条目，不应混入组件总览选择器。
+    if not version or (item_count == 0 and not body):
+        return None
+    try:
+        relative = str(path.resolve().relative_to(repository.resolve()))
+    except ValueError:
+        relative = str(path)
+    return {
+        "source": str(path.resolve()),
+        "path": relative,
+        "component": str(draft.get("component") or path.stem).strip() or path.stem,
+        "version": version,
+        "date": str(draft.get("date") or draft.get("release_date") or "").strip(),
+        "release_date": str(draft.get("release_date") or draft.get("date") or "").strip(),
+        "summary": str(draft.get("summary") or "").strip(),
+        "item_count": item_count,
+        "sections": sections,
+        "links": draft.get("links") or [],
+    }
+
+
 def _resolve_checklist_items(
     repository: Path,
     from_tag: str,
@@ -491,6 +559,14 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 self.end_headers()
                 self.wfile.write(body)
                 return
+            if path == "/overview":
+                body = (Path(__file__).parent / "static" / "overview.html").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if path == "/api/timeline":
                 try:
                     entries = timeline_entries(repo_path)
@@ -501,6 +577,19 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     self._send_json(200, {"entries": entries})
                 except (OSError, subprocess.CalledProcessError, ValueError) as error:
                     self._send_json(400, {"error": str(error) or "读取版本时间线失败。"})
+                return
+            if path in {"/api/overview/sources", "/api/component-overview/sources"}:
+                try:
+                    query = parse_qs(parsed.query)
+                    repository = self._repo_for(query.get("repo", [None])[0])
+                    entries = [
+                        entry
+                        for source_path in _overview_source_paths(repository)
+                        if (entry := _overview_source_entry(repository, source_path)) is not None
+                    ]
+                    self._send_json(200, {"sources": entries, "drafts": entries})
+                except (OSError, ValueError) as error:
+                    self._send_json(400, {"error": str(error)})
                 return
             if path == "/api/config":
                 self._send_json(200, {"repo": str(repo_path)})
@@ -603,6 +692,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
             path = urlsplit(self.path).path
             if path not in {
                 "/api/guide", "/api/commits", "/api/contributors", "/api/changed-files", "/api/preview",
+                "/api/overview/preview", "/api/component-overview",
                 "/api/checklist/preview", "/api/checklist/export", "/api/releases",
                 "/api/release-draft",
                 "/api/release-draft/upgrade-guide",
@@ -644,6 +734,57 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 payload = json.loads(self.rfile.read(length))
                 if not isinstance(payload, dict):
                     raise ValueError("请求内容必须是 JSON 对象。")
+                if path in {"/api/overview/preview", "/api/component-overview"}:
+                    repository = self._repo_for(payload.get("repo"))
+                    requested_sources = payload.get("sources")
+                    if not isinstance(requested_sources, list) or not requested_sources:
+                        raise ValueError("请至少选择一份组件发布草稿。")
+                    sources: list[object] = []
+                    components: list[str] = []
+                    for item in requested_sources:
+                        if isinstance(item, str):
+                            source_path = Path(item).expanduser()
+                            sources.append(source_path if source_path.is_absolute() else repository / source_path)
+                            components.append("")
+                            continue
+                        if not isinstance(item, dict):
+                            raise ValueError("组件草稿来源格式无效。")
+                        source_value = item.get("source") or item.get("path")
+                        draft = item.get("draft")
+                        component = str(
+                            item.get("component") or item.get("component_name") or item.get("name") or ""
+                        ).strip()
+                        if source_value:
+                            source_path = Path(str(source_value)).expanduser()
+                            resolved_source = source_path if source_path.is_absolute() else repository / source_path
+                            sources.append({"source": str(resolved_source), "component": component} if component else str(resolved_source))
+                            components.append(component)
+                        elif isinstance(draft, dict):
+                            sources.append({"draft": draft, "component": component})
+                            components.append(component)
+                        elif any(key in item for key in ("version", "sections", "body", "markdown", "notes")):
+                            sources.append({**item, "component": component} if component else item)
+                            components.append(component)
+                        else:
+                            raise ValueError("每个组件都需要提供草稿路径或草稿内容。")
+                    raw_components = payload.get("components")
+                    if raw_components is not None:
+                        if not isinstance(raw_components, list) or any(not isinstance(value, str) for value in raw_components):
+                            raise ValueError("组件名称列表格式无效。")
+                        components = [value.strip() for value in raw_components]
+                    raw_order = payload.get("order")
+                    if raw_order is not None and (not isinstance(raw_order, list) or any(not isinstance(value, (int, str)) for value in raw_order)):
+                        raise ValueError("组件顺序格式无效。")
+                    overview = build_overview(
+                        sources,
+                        components=components or None,
+                        title=str(payload.get("title") or "版本总览"),
+                        release_date=str(payload.get("release_date") or payload.get("date") or "") or None,
+                        summary=str(payload.get("summary") or "") or None,
+                        order=raw_order,
+                    )
+                    self._send_json(200, {"overview": overview, "markdown": overview["markdown"]})
+                    return
                 if path == "/api/release-draft/upgrade-guide":
                     repository = self._repo_for(payload.get("repo"))
                     from_ref = str(payload.get("from_tag") or "").strip()

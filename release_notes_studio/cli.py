@@ -24,6 +24,11 @@ from .contributor_credits import (
     summarize_contributors,
 )
 from .audience_variants import generate_variants, merge_variant_edits
+from .component_overview import (
+    build_overview,
+    load_component_drafts,
+    render_markdown as render_overview_markdown,
+)
 from .core import classify_commits, collect_commits, render_markdown as render_changes_markdown
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
 from .upgrade_guide import generate_upgrade_guide, render_markdown
@@ -74,9 +79,9 @@ class _ChineseArgumentParser(argparse.ArgumentParser):
         self.exit(2, f"{self.prog}: 错误：{message}\n")
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     parser = _ChineseArgumentParser(
-        prog="release-notes-studio",
+        prog=prog,
         description="从 Git 版本范围生成发布说明，在本地网页审阅并导出 Markdown。",
     )
     commands = parser.add_subparsers(dest="command", required=True)
@@ -283,6 +288,60 @@ def build_parser() -> argparse.ArgumentParser:
         help="将生成的 CHANGELOG.md 保存到指定路径（默认输出到终端预览）",
     )
     changelog_export.set_defaults(handler=_run_changelog_export)
+
+    overview = commands.add_parser(
+        "overview",
+        aliases=["component-overview"],
+        help="将多个组件的版本草稿合并为一份版本总览",
+        description="读取现有 Markdown 或 JSON 草稿，填写组件名称、排序和总览信息后导出统一版本总览。",
+    )
+    overview.add_argument(
+        "sources",
+        nargs="+",
+        type=Path,
+        metavar="版本草稿",
+        help="组件发布草稿路径（Markdown 或 JSON），可一次指定多个文件或目录",
+    )
+    component_names = overview.add_mutually_exclusive_group()
+    component_names.add_argument(
+        "--component",
+        "--component-name",
+        dest="components",
+        action="append",
+        metavar="组件名称",
+        help="按草稿顺序填写组件名称；可重复指定，未填写时读取草稿中的名称",
+    )
+    component_names.add_argument(
+        "--components",
+        dest="components_csv",
+        metavar="组件名称列表",
+        help="用逗号分隔的一组组件名称，按草稿顺序覆盖名称（与 --component 二选一）",
+    )
+    overview.add_argument(
+        "--title", default="版本总览", metavar="标题", help="总览标题（默认：版本总览）"
+    )
+    overview.add_argument(
+        "--date",
+        "--release-date",
+        dest="release_date",
+        metavar="发布日期",
+        help="总览发布日期，格式 YYYY-MM-DD（默认今天）",
+    )
+    overview.add_argument("--summary", metavar="简短说明", help="总览顶部的简短说明")
+    overview.add_argument(
+        "--order",
+        action="append",
+        metavar="组件顺序",
+        help="组件排列顺序；填写名称或从 0 开始的序号并用逗号分隔（可重复指定）",
+    )
+    overview.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        metavar="输出文件",
+        help="将总览 Markdown 写入文件（默认输出到终端预览）",
+    )
+    overview.set_defaults(handler=_run_overview)
 
     web = commands.add_parser("web", aliases=["serve"], help="启动本地网页审阅、编辑和导出界面")
     web.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
@@ -517,6 +576,76 @@ def _run_changelog_export(args: argparse.Namespace) -> int:
             sys.stdout.write(markdown)
         return 0
     except (OSError, TypeError, ValueError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _split_overview_values(values: Sequence[str] | None) -> list[str]:
+    """拆开可重复的逗号分隔 CLI 值，并忽略空白项。"""
+
+    result: list[str] = []
+    for value in values or ():
+        result.extend(item.strip() for item in str(value).split(",") if item.strip())
+    return result
+
+
+def _parse_overview_order(values: Sequence[str] | None) -> list[str | int]:
+    """将排序参数中的纯数字转换为组件的零基索引。"""
+
+    parsed: list[str | int] = []
+    for value in _split_overview_values(values):
+        parsed.append(int(value) if value.isdecimal() else value)
+    return parsed
+
+
+def _run_overview(args: argparse.Namespace) -> int:
+    try:
+        components = _split_overview_values(
+            args.components
+            if args.components is not None
+            else ([args.components_csv] if args.components_csv else None)
+        )
+        # 目录参数会展开成多份草稿，先按 API 的规则计算实际条目数再校验名称数量。
+        source_drafts = load_component_drafts(args.sources)
+        source_count = len(source_drafts)
+        if not source_count:
+            raise ValueError("至少需要选择一份组件发布草稿")
+        if len(components) > source_count:
+            raise ValueError(
+                f"组件名称数量（{len(components)}）不能多于草稿数量（{source_count}）"
+            )
+        if args.output:
+            output_path = args.output.expanduser().resolve()
+            source_paths = [
+                Path(str(draft["source"])).expanduser().resolve()
+                for draft in source_drafts
+                if draft.get("source")
+            ]
+            aliases_source = output_path in source_paths or any(
+                path.exists() and output_path.exists() and os.path.samefile(output_path, path)
+                for path in source_paths
+            )
+            if aliases_source:
+                raise ValueError("总览输出文件不能覆盖来源草稿")
+
+        order = _parse_overview_order(args.order)
+        overview = build_overview(
+            args.sources,
+            components=components or None,
+            title=args.title,
+            release_date=args.release_date,
+            summary=args.summary,
+            order=order or None,
+        )
+        markdown = render_overview_markdown(overview).rstrip() + "\n"
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(markdown, encoding="utf-8")
+            print(f"版本总览已导出：{args.output}（包含 {len(overview['components'])} 个组件）")
+        else:
+            sys.stdout.write(markdown)
+        return 0
+    except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
 
@@ -820,6 +949,8 @@ def _run_publish(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = build_parser()
+    executable = Path(sys.argv[0]).name if argv is None else "release-notes-studio"
+    prog = executable if executable in {"release-notes", "release-notes-studio"} else "release-notes-studio"
+    parser = build_parser(prog=prog)
     args = parser.parse_args(argv)
     return args.handler(args)

@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>组件版本总览</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.55 system-ui, -apple-system, "Microsoft YaHei", sans-serif; color: #18212b; background: #f4f6f8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(1080px, calc(100% - 32px)); margin: 34px auto 60px; }
+    h1 { margin: 0 0 6px; font-size: 30px; }
+    h2 { margin: 0 0 14px; font-size: 21px; }
+    h3 { margin: 20px 0 7px; font-size: 18px; }
+    .intro { margin: 0 0 22px; color: #536170; }
+    .panel, .result { background: #fff; border: 1px solid #dce2e8; border-radius: 12px; padding: 22px; box-shadow: 0 4px 18px #15202b0a; }
+    .panel + .panel, .result { margin-top: 18px; }
+    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    label { display: block; font-weight: 650; }
+    input, textarea { width: 100%; margin-top: 6px; padding: 9px 11px; border: 1px solid #b9c3ce; border-radius: 7px; background: #fff; color: inherit; font: inherit; }
+    textarea { min-height: 84px; resize: vertical; }
+    button { padding: 8px 13px; border: 0; border-radius: 7px; background: #155eef; color: white; font: inherit; font-weight: 650; cursor: pointer; }
+    button.secondary { border: 1px solid #c7d0da; background: white; color: #22303e; }
+    button.small { padding: 4px 9px; font-size: 14px; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .actions { display: flex; gap: 9px; margin-top: 16px; flex-wrap: wrap; }
+    #status { min-height: 1.6em; margin: 10px 0 0; color: #526170; }
+    #status.error { color: #b42318; }
+    .source-list { display: grid; gap: 10px; }
+    .source { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding: 13px; border: 1px solid #dce2e8; border-radius: 9px; background: #fbfcfd; }
+    .source input[type=checkbox] { margin-top: 7px; width: 18px; height: 18px; }
+    .source-name { margin-top: 0; }
+    .source-meta { margin-top: 4px; color: #536170; font-size: 14px; }
+    .source-actions { display: flex; gap: 5px; }
+    .source-actions button { background: #fff; color: #22303e; border: 1px solid #c7d0da; }
+    .empty { padding: 16px; border: 1px dashed #b9c3ce; border-radius: 8px; color: #536170; }
+    .markdown { margin-top: 16px; padding: 18px; border: 1px solid #dce2e8; border-radius: 9px; background: #fbfcfd; }
+    .markdown h1, .markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 { margin: 14px 0 6px; }
+    .markdown h1:first-child, .markdown h2:first-child, .markdown h3:first-child { margin-top: 0; }
+    .markdown p { margin: 8px 0; }
+    .markdown ul { margin: 5px 0 10px; padding-left: 24px; }
+    pre { margin: 12px 0 0; padding: 12px; max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: #f1f4f7; border-radius: 7px; font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    [hidden] { display: none !important; }
+    @media (max-width: 680px) { main { margin: 22px auto; } .fields { grid-template-columns: 1fr; } .panel, .result { padding: 16px; } .source { grid-template-columns: auto 1fr; } .source-actions { grid-column: 2; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>组件版本总览</h1>
+    <p class="intro">选择已有的客户端、服务端或命令行工具发布草稿，合并成一份可审阅、可下载的版本总览。</p>
+    <p class="intro"><a href="/">返回发布说明工作台</a>　<a href="/timeline">查看版本时间线</a></p>
+
+    <section class="panel" aria-label="选择组件草稿">
+      <h2>选择组件草稿</h2>
+      <div id="sources" class="source-list" aria-live="polite"><p class="empty">正在读取已保存的发布草稿…</p></div>
+      <div class="actions"><button id="reload" class="secondary">重新读取草稿</button></div>
+      <p id="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="panel" aria-label="总览信息">
+      <h2>总览信息</h2>
+      <div class="fields">
+        <label for="title">总览标题
+          <input id="title" value="版本总览">
+        </label>
+        <label for="release-date">发布日期
+          <input id="release-date" type="date">
+        </label>
+      </div>
+      <label for="summary" style="margin-top:14px">简短说明
+        <textarea id="summary" placeholder="例如：客户端、服务端和命令行工具同步发布，包含以下更新。"></textarea>
+      </label>
+      <div class="actions"><button id="preview">生成总览预览</button></div>
+    </section>
+
+    <section id="result" class="result" hidden aria-live="polite">
+      <h2 id="result-title">总览预览</h2>
+      <div id="markdown-preview" class="markdown"></div>
+      <details style="margin-top:16px"><summary>查看 Markdown 源文</summary><pre id="markdown-source"></pre></details>
+      <div class="actions"><button id="download" class="secondary">下载 Markdown</button><button id="copy" class="secondary">复制 Markdown</button></div>
+    </section>
+  </main>
+  <script>
+    const sourceRoot = document.querySelector('#sources');
+    const status = document.querySelector('#status');
+    let markdown = '';
+
+    function setStatus(message, error = false) {
+      status.textContent = message;
+      status.classList.toggle('error', error);
+    }
+
+    function sourceRows() {
+      return [...sourceRoot.querySelectorAll('.source')];
+    }
+
+    function moveRow(row, direction) {
+      const rows = sourceRows();
+      const index = rows.indexOf(row);
+      const target = rows[index + direction];
+      if (!target) return;
+      if (direction < 0) sourceRoot.insertBefore(row, target);
+      else sourceRoot.insertBefore(target, row);
+    }
+
+    function renderSources(sources) {
+      sourceRoot.replaceChildren();
+      if (!sources.length) {
+        sourceRoot.innerHTML = '<p class="empty">没有找到已保存的组件发布草稿。请先用 release 命令的 --output 保存 Markdown 草稿，再点击“重新读取草稿”。</p>';
+        return;
+      }
+      for (const item of sources) {
+        const row = document.createElement('div');
+        row.className = 'source';
+        row.dataset.source = item.source || item.path || '';
+        row.dataset.defaultComponent = item.component || '';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = true;
+        checkbox.setAttribute('aria-label', `选择 ${item.component || item.path || '组件'}`);
+        const content = document.createElement('div');
+        const name = document.createElement('input');
+        name.className = 'source-name';
+        name.value = item.component || item.path || '未命名组件';
+        name.setAttribute('aria-label', '组件名称');
+        const meta = document.createElement('div');
+        meta.className = 'source-meta';
+        const version = item.version ? `版本 ${item.version}` : '版本待填写';
+        const date = item.date ? ` · ${item.date}` : '';
+        meta.textContent = `${version}${date} · ${item.item_count || 0} 条发布条目`;
+        const path = document.createElement('div');
+        path.className = 'source-meta';
+        path.textContent = item.path || item.source || '';
+        content.append(name, meta, path);
+        const actions = document.createElement('div');
+        actions.className = 'source-actions';
+        const up = document.createElement('button');
+        up.className = 'small'; up.type = 'button'; up.textContent = '上移'; up.title = '上移组件';
+        up.addEventListener('click', () => moveRow(row, -1));
+        const down = document.createElement('button');
+        down.className = 'small'; down.type = 'button'; down.textContent = '下移'; down.title = '下移组件';
+        down.addEventListener('click', () => moveRow(row, 1));
+        actions.append(up, down);
+        row.append(checkbox, content, actions);
+        sourceRoot.append(row);
+      }
+    }
+
+    async function loadSources() {
+      setStatus('正在读取已保存的发布草稿…');
+      try {
+        const response = await fetch('/api/overview/sources');
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '读取发布草稿失败。');
+        renderSources(data.sources || data.drafts || []);
+        setStatus(data.sources?.length ? '已读取草稿，可调整组件名称和顺序。' : '暂时没有可选择的发布草稿。');
+      } catch (error) {
+        renderSources([]);
+        setStatus(error.message || '读取发布草稿失败。', true);
+      }
+    }
+
+    function appendInline(parent, text) {
+      parent.append(document.createTextNode(text));
+    }
+
+    function renderMarkdownPreview(text) {
+      const root = document.querySelector('#markdown-preview');
+      root.replaceChildren();
+      let list = null;
+      let paragraph = [];
+      const flush = () => {
+        if (!paragraph.length) return;
+        const element = document.createElement('p');
+        appendInline(element, paragraph.join(' '));
+        root.append(element); paragraph = [];
+      };
+      for (const line of text.split('\n')) {
+        const heading = line.match(/^(#{1,6})\s+(.+)$/);
+        const bullet = line.match(/^\s*[-*+]\s+(.+)$/);
+        if (heading) {
+          flush(); list = null;
+          const element = document.createElement(`h${heading[1].length}`);
+          appendInline(element, heading[2]); root.append(element);
+        } else if (bullet) {
+          flush();
+          if (!list) { list = document.createElement('ul'); root.append(list); }
+          const item = document.createElement('li'); appendInline(item, bullet[1]); list.append(item);
+        } else if (!line.trim()) { flush(); list = null; }
+        else { list = null; paragraph.push(line.trim()); }
+      }
+      flush();
+    }
+
+    async function createPreview() {
+      const selected = sourceRows().filter(row => row.querySelector('input[type=checkbox]').checked);
+      if (!selected.length) { setStatus('请至少选择一份组件发布草稿。', true); return; }
+      const sources = selected.map(row => ({ source: row.dataset.source, component: row.querySelector('.source-name').value.trim() }));
+      const button = document.querySelector('#preview');
+      button.disabled = true; setStatus('正在生成组件总览…');
+      try {
+        const response = await fetch('/api/overview/preview', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            sources,
+            title: document.querySelector('#title').value,
+            release_date: document.querySelector('#release-date').value,
+            summary: document.querySelector('#summary').value,
+            order: sources.map((_, index) => index)
+          })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '生成组件总览失败。');
+        markdown = data.markdown || data.overview?.markdown || '';
+        document.querySelector('#result').hidden = false;
+        document.querySelector('#result-title').textContent = data.overview?.title || '总览预览';
+        document.querySelector('#markdown-source').textContent = markdown;
+        renderMarkdownPreview(markdown);
+        setStatus('总览已生成，来源草稿未被修改。');
+      } catch (error) { setStatus(error.message || '生成组件总览失败。', true); }
+      finally { button.disabled = false; }
+    }
+
+    document.querySelector('#reload').addEventListener('click', loadSources);
+    document.querySelector('#preview').addEventListener('click', createPreview);
+    document.querySelector('#download').addEventListener('click', () => {
+      if (!markdown) return;
+      const blob = new Blob([markdown], {type: 'text/markdown;charset=utf-8'});
+      const url = URL.createObjectURL(blob); const link = document.createElement('a');
+      link.href = url; link.download = `${document.querySelector('#title').value.trim() || '版本总览'}.md`; link.click(); URL.revokeObjectURL(url);
+    });
+    document.querySelector('#copy').addEventListener('click', async () => {
+      if (!markdown) return;
+      try { await navigator.clipboard.writeText(markdown); setStatus('Markdown 已复制到剪贴板。'); }
+      catch (_) { setStatus('无法访问剪贴板，请从 Markdown 源文中手动复制。', true); }
+    });
+    loadSources();
+  </script>
+</body>
+</html>

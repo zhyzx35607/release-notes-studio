@@ -269,6 +269,41 @@ release-notes-studio web --repo ./my-project --port 8080
 | 预览用户版和开发者版 | `release-notes-studio audiences v1.0.0 v1.1.0 --repo . --preview both` |
 | 预览更新日志条目 | `release-notes-studio changelog v1.0.0 v1.1.0 --repo .` |
 
+### 合并多个组件的版本总览
+
+客户端、服务端和命令行工具可以继续各自维护版本草稿，再把已经审阅过的草稿合并为一份总览。总览只读取来源文件，不会改写原始草稿；每个组件会保留名称、版本、原始条目和链接，并显示条目数量。
+
+先按项目实际的版本范围分别导出三份草稿（下面的路径可以替换为已有草稿）：
+
+```bash
+mkdir -p drafts
+release-notes-studio release v2.3.0 v2.4.0 --repo ./client \
+  --project "客户端" --output drafts/client.md
+release-notes-studio release v2.3.0 v2.4.0 --repo ./server \
+  --project "服务端" --output drafts/server.md
+release-notes-studio release v2.3.0 v2.4.0 --repo ./cli \
+  --project "命令行工具" --output drafts/cli.md
+```
+
+使用 `overview` 指定草稿、显示名称和排列顺序。`--order` 使用从 `0` 开始的草稿序号，因此下面的 `1,0,2` 会把服务端放在最前面：
+
+```bash
+release-notes overview \
+  drafts/client.md drafts/server.md drafts/cli.md \
+  --component "客户端" \
+  --component "服务端" \
+  --component "命令行工具" \
+  --order 1,0,2 \
+  --title "产品 2.4.0 版本总览" \
+  --date 2026-12-12 \
+  --summary "客户端、服务端和命令行工具同步更新。" \
+  --output 产品-2.4.0-总览.md
+```
+
+省略 `--output` 会把 Markdown 输出到终端，便于在流水线中继续处理。导出的结构以一级标题作为总览标题，每个组件使用二级标题，组件版本和条目数量位于标题下方；组件原有的分类条目及 `下载地址`、`文档地址` 等链接会原样保留。
+
+也可以直接在网页中完成同一流程。先把 Markdown 或 JSON 草稿保存到项目的 `drafts/`、`release-drafts/` 或 `release-notes/` 目录，再运行 `release-notes-studio web --repo .` 并打开「组件版本总览」。页面会列出这些草稿；勾选要汇总的组件，为每份填写组件名称，并使用「上移」「下移」调整顺序，再编辑总览标题、发布日期和简短说明。点击「生成总览预览」核对二级标题、版本、条目数量和链接，最后使用「下载 Markdown」导出。网页保存和导出只产生总览文件，来源草稿保持不变；CLI 与网页使用相同的渲染格式，组件顺序和正文一致。
+
 `upgrade` 根据提交说明和文件差异整理新增功能、变化内容及升级注意事项，输出供维护者复核的概览。需要适用版本、准备事项、配置变更示例、有序操作步骤和恢复说明时，请在网页版本草稿中填写升级指南，该指南会随 Release Markdown 导出。`changelog` 加 `--write` 才会写入 `CHANGELOG.md`。`release` 支持 `--body-file` 使用已审阅的 Markdown，支持重复传入 `--commit` 只选取范围内的指定提交。其余参数可通过各命令的 `--help` 查看。
 
 ## 发布为 GitHub Release

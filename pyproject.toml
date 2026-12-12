@@ -12,6 +12,7 @@ license = { file = "LICENSE" }
 dependencies = []
 
 [project.scripts]
+release-notes = "release_notes_studio.cli:main"
 release-notes-studio = "release_notes_studio.cli:main"
 
 [tool.setuptools.packages.find]
