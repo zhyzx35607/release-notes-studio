@@ -22,6 +22,7 @@ from .core import (
     render_markdown as render_changes_markdown,
 )
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
+from .announcement_widget import build_widget_archive, build_widget_files
 from .release_checklist import initialize_items, pending_count, preview_items
 from .github_release_publish import create_release, local_tags, repository_from_remote
 from .upgrade_guide import (
@@ -535,6 +536,99 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(body)
 
+        @staticmethod
+        def _announcement_widget_preview_html(files: dict[str, str]) -> str:
+            def lookup(path: str) -> str | None:
+                normalized = path.replace("\\", "/").split("?", 1)[0].split("#", 1)[0].lstrip("./")
+                if normalized in files:
+                    return files[normalized]
+                basename = normalized.rsplit("/", 1)[-1].lower()
+                return next((content for name, content in files.items() if name.rsplit("/", 1)[-1].lower() == basename), None)
+
+            html_files = [
+                (name, content) for name, content in files.items()
+                if name.lower().endswith(".html")
+            ]
+            preferred = next(
+                (
+                    item for item in html_files
+                    if Path(item[0]).name.lower() in {"preview.html", "index.html", "demo.html"}
+                ),
+                html_files[0] if html_files else None,
+            )
+            if preferred:
+                document = preferred[1]
+
+                def inline_stylesheet(match: re.Match[str]) -> str:
+                    resource = lookup(match.group(1))
+                    return f"<style>{resource}</style>" if resource is not None else ""
+
+                def inline_script(match: re.Match[str]) -> str:
+                    resource = lookup(match.group(1))
+                    return f"<script>{resource}</script>" if resource is not None else ""
+
+                document = re.sub(
+                    r"<link\b(?=[^>]*\brel\s*=\s*['\"]stylesheet['\"])[^>]*\bhref\s*=\s*['\"]([^'\"]+)['\"][^>]*>",
+                    inline_stylesheet,
+                    document,
+                    flags=re.IGNORECASE,
+                )
+                document = re.sub(
+                    r"<script\b[^>]*\bsrc\s*=\s*['\"]([^'\"]+)['\"][^>]*>\s*</script\s*>",
+                    inline_script,
+                    document,
+                    flags=re.IGNORECASE,
+                )
+                csp = (
+                    '<meta http-equiv="Content-Security-Policy" '
+                    'content="default-src \'none\'; img-src data: blob:; '
+                    'style-src \'unsafe-inline\' data:; script-src \'unsafe-inline\'; '
+                    'font-src data:; connect-src \'none\';">'
+                )
+                if re.search(r"<head\b[^>]*>", document, flags=re.IGNORECASE):
+                    document = re.sub(r"(<head\b[^>]*>)", rf"\1{csp}", document, count=1, flags=re.IGNORECASE)
+                else:
+                    document = f"<!doctype html><html><head>{csp}</head><body>{document}</body></html>"
+                return document
+
+            styles = "\n".join(content for name, content in files.items() if name.lower().endswith(".css"))
+            scripts = "\n".join(content for name, content in files.items() if name.lower().endswith(".js"))
+            if not styles and not scripts:
+                raise ValueError("公告组件文件中没有可用于预览的 HTML、CSS 或 JavaScript。")
+            csp = (
+                '<meta http-equiv="Content-Security-Policy" '
+                'content="default-src \'none\'; img-src data: blob:; '
+                'style-src \'unsafe-inline\' data:; script-src \'unsafe-inline\'; '
+                'font-src data:; connect-src \'none\';">'
+            )
+            return (
+                "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
+                "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+                f"{csp}<style>{styles}</style><title>公告组件预览</title></head>"
+                f"<body><div id=\"announcement-widget\"></div><script>{scripts}</script></body></html>"
+            )
+
+        @staticmethod
+        def _announcement_widget_options(payload: dict) -> tuple[dict, str, object, str, str]:
+            draft = payload.get("draft")
+            markdown = payload.get("markdown", "")
+            highlights = payload.get("highlights", [])
+            details_url = payload.get("details_url", "")
+            theme = payload.get("theme", "light")
+            if not isinstance(draft, dict):
+                raise ValueError("请先生成 Release 草稿，再预览或导出公告组件。")
+            if not isinstance(markdown, str):
+                raise ValueError("Release Markdown 必须是文本。")
+            if isinstance(highlights, str):
+                highlights = [line.strip() for line in highlights.splitlines() if line.strip()]
+            elif not isinstance(highlights, list) or any(not isinstance(item, str) for item in highlights):
+                raise ValueError("重点内容请按行填写，或提供文本列表。")
+            if not isinstance(details_url, str):
+                raise ValueError("详情链接必须是文本。")
+            if not isinstance(theme, str):
+                raise ValueError("主题格式无效。")
+            return draft, markdown, highlights, details_url.strip(), theme
+
         def do_GET(self) -> None:
             parsed = urlsplit(self.path)
             path = parsed.path
@@ -698,6 +792,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 "/api/overview/preview", "/api/component-overview",
                 "/api/checklist/preview", "/api/checklist/export", "/api/releases",
                 "/api/release-draft",
+                "/api/announcement-widget/preview", "/api/announcement-widget/export",
                 "/api/release-draft/upgrade-guide",
                 "/api/tag-compare",
                 "/api/illustrated/draft", "/api/illustrated/assets", "/api/illustrated/export",
@@ -737,6 +832,37 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 payload = json.loads(self.rfile.read(length))
                 if not isinstance(payload, dict):
                     raise ValueError("请求内容必须是 JSON 对象。")
+                if path in {"/api/announcement-widget/preview", "/api/announcement-widget/export"}:
+                    draft, markdown, highlights, details_url, theme = self._announcement_widget_options(payload)
+                    if path == "/api/announcement-widget/preview":
+                        files = build_widget_files(
+                            draft,
+                            markdown=markdown,
+                            highlights=highlights,
+                            details_url=details_url or None,
+                            theme=theme,
+                        )
+                        self._send_json(200, {"html": self._announcement_widget_preview_html(files)})
+                        return
+
+                    archive, filename = build_widget_archive(
+                        draft,
+                        markdown=markdown,
+                        highlights=highlights,
+                        details_url=details_url or None,
+                        theme=theme,
+                    )
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/zip")
+                    self.send_header("Content-Length", str(len(archive)))
+                    self.send_header(
+                        "Content-Disposition",
+                        f"attachment; filename*=UTF-8''{quote(filename)}",
+                    )
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(archive)
+                    return
                 if path in {"/api/overview/preview", "/api/component-overview"}:
                     repository = self._repo_for(payload.get("repo"))
                     requested_sources = payload.get("sources")
