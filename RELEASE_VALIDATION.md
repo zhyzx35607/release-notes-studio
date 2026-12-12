@@ -1,5 +1,11 @@
 # Release 草稿验证记录
 
+## 2026-12-12 第二轮：参考链接生命周期 Web 烟测
+
+- 扩展 `tests/test_release_draft_web_smoke.py`，启动真实 `release_notes_studio web` 服务并经 HTTP 入口创建草稿、逐步添加多个参考链接、编辑 issue 标题和地址、删除临时链接；分别检查草稿 Markdown 和预览中的可点击标题/地址，并断言旧地址及已删除链接不再出现。
+- 执行 `.github/workflows/ci.yml` 中全部命令：`python -m pip install .`、`python -m compileall -q release_notes_studio tests`、`python -m unittest discover -s tests -v`、`release-notes overview --help`、`release-notes-studio smoke --repo .`，均退出码为 0；完整测试套件 39 项通过。
+- 执行 `gitleaks detect --redact --no-banner --report-format json` 检查提交历史，以及 `gitleaks detect --no-git --source . --redact` 检查工作树，均无密钥发现。
+
 验证日期为 2026-12-11。以下检查在本地完成，Release 导出使用一次性真实 Git 仓库。
 
 ## 自动化测试
