@@ -27,6 +27,11 @@ class ComponentOverviewSmokeTest(unittest.TestCase):
             draft_directory.mkdir(parents=True)
             client_path = draft_directory / "client-release.md"
             server_path = draft_directory / "server-release.md"
+            (repository / "RELEASE_VALIDATION.md").write_text(
+                "# Release 草稿验证记录 v9.9.9\n\n"
+                "## 问题修复\n- 临时验证说明\n",
+                encoding="utf-8",
+            )
             self._create_release_draft(
                 workspace / "client-repo",
                 project="客户端",
@@ -168,6 +173,15 @@ class ComponentOverviewSmokeTest(unittest.TestCase):
                     "https://example.com/docs/client",
                 ):
                     self.assertIn(preserved, web_markdown)
+                # 链接在总览中仍是可点击的 Markdown，且不会被渲染成孤立 URL。
+                self.assertIn(
+                    "[下载版本](https://example.com/server/v5.1.0)",
+                    web_markdown,
+                )
+                self.assertIn(
+                    "[查看文档](https://example.com/docs/client)",
+                    web_markdown,
+                )
 
                 output_path = repository / "统一版本总览.md"
                 result = subprocess.run(
@@ -213,6 +227,82 @@ class ComponentOverviewSmokeTest(unittest.TestCase):
                 except subprocess.TimeoutExpired:
                     server.kill()
                     server.wait(timeout=5)
+
+    def test_json_draft_preserves_custom_entry_and_source_bytes(self):
+        """JSON 草稿也能直接进入 CLI 总览，且来源文件保持不变。"""
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary_directory:
+            workspace = Path(temporary_directory)
+            client = workspace / "客户端.json"
+            server = workspace / "服务端.json"
+            client.write_text(
+                json.dumps(
+                    {
+                        "component": "客户端",
+                        "version": "v2.4.0",
+                        "date": "2026-12-01",
+                        "sections": {
+                            "新增功能": ["支持离线缓存"],
+                            "兼容性": ["保留旧版配置格式"],
+                        },
+                        "references": [
+                            {"title": "升级文档", "url": "https://example.com/client/upgrade"}
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            server.write_text(
+                json.dumps(
+                    {
+                        "component": "服务端",
+                        "version": "v7.0.0",
+                        "date": "2026-12-02",
+                        "sections": {"问题修复": ["修复任务重试"]},
+                        "download_url": "https://example.com/server/v7.0.0",
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            originals = {path: path.read_bytes() for path in (client, server)}
+            output = workspace / "总览.md"
+            env = os.environ.copy()
+            env["PYTHONPATH"] = os.pathsep.join(
+                (str(ROOT), env.get("PYTHONPATH", ""))
+            ).rstrip(os.pathsep)
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "release_notes_studio",
+                    "overview",
+                    str(client),
+                    str(server),
+                    "--order",
+                    "1,0",
+                    "--title",
+                    "整套产品 v7.0 总览",
+                    "--date",
+                    "2026-12-12",
+                    "--summary",
+                    "客户端与服务端更新。",
+                    "--output",
+                    str(output),
+                ],
+                cwd=ROOT,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            markdown = output.read_text(encoding="utf-8")
+            self.assertLess(markdown.index("## 服务端"), markdown.index("## 客户端"))
+            self.assertIn("### 兼容性", markdown)
+            self.assertIn("保留旧版配置格式", markdown)
+            self.assertIn("[升级文档](https://example.com/client/upgrade)", markdown)
+            self.assertIn("[下载版本](https://example.com/server/v7.0.0)", markdown)
+            self.assertEqual({path: path.read_bytes() for path in originals}, originals)
 
     def _create_release_draft(
         self,

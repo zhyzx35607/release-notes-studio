@@ -39,6 +39,7 @@
     .markdown h1:first-child, .markdown h2:first-child, .markdown h3:first-child { margin-top: 0; }
     .markdown p { margin: 8px 0; }
     .markdown ul { margin: 5px 0 10px; padding-left: 24px; }
+    .markdown a { color: #155eef; }
     pre { margin: 12px 0 0; padding: 12px; max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: #f1f4f7; border-radius: 7px; font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
     [hidden] { display: none !important; }
     @media (max-width: 680px) { main { margin: 22px auto; } .fields { grid-template-columns: 1fr; } .panel, .result { padding: 16px; } .source { grid-template-columns: auto 1fr; } .source-actions { grid-column: 2; } }
@@ -84,6 +85,7 @@
     const sourceRoot = document.querySelector('#sources');
     const status = document.querySelector('#status');
     let markdown = '';
+    let previewSignature = '';
 
     function setStatus(message, error = false) {
       status.textContent = message;
@@ -94,6 +96,34 @@
       return [...sourceRoot.querySelectorAll('.source')];
     }
 
+    // 预览对应的是一次确定的选择和编辑内容。任何修改都会使旧 Markdown
+    // 失效，避免用户下载到仍包含旧顺序或旧标题的文件。
+    function currentSignature() {
+      return JSON.stringify({
+        title: document.querySelector('#title').value,
+        release_date: document.querySelector('#release-date').value,
+        summary: document.querySelector('#summary').value,
+        sources: sourceRows().map(row => ({
+          source: row.dataset.source,
+          component: row.querySelector('.source-name').value,
+          selected: row.querySelector('input[type=checkbox]').checked
+        }))
+      });
+    }
+
+    function setExportEnabled(enabled) {
+      document.querySelector('#download').disabled = !enabled;
+      document.querySelector('#copy').disabled = !enabled;
+    }
+
+    function invalidatePreview() {
+      markdown = '';
+      previewSignature = '';
+      setExportEnabled(false);
+      const result = document.querySelector('#result');
+      if (!result.hidden) setStatus('内容已修改，请重新生成总览后再下载。');
+    }
+
     function moveRow(row, direction) {
       const rows = sourceRows();
       const index = rows.indexOf(row);
@@ -101,6 +131,7 @@
       if (!target) return;
       if (direction < 0) sourceRoot.insertBefore(row, target);
       else sourceRoot.insertBefore(target, row);
+      invalidatePreview();
     }
 
     function renderSources(sources) {
@@ -127,7 +158,8 @@
         meta.className = 'source-meta';
         const version = item.version ? `版本 ${item.version}` : '版本待填写';
         const date = item.date ? ` · ${item.date}` : '';
-        meta.textContent = `${version}${date} · ${item.item_count || 0} 条发布条目`;
+        const count = item.item_count ?? item.entry_count ?? item.count ?? 0;
+        meta.textContent = `${version}${date} · ${count} 条发布条目`;
         const path = document.createElement('div');
         path.className = 'source-meta';
         path.textContent = item.path || item.source || '';
@@ -147,6 +179,7 @@
     }
 
     async function loadSources() {
+      invalidatePreview();
       setStatus('正在读取已保存的发布草稿…');
       try {
         const response = await fetch('/api/overview/sources');
@@ -161,7 +194,34 @@
     }
 
     function appendInline(parent, text) {
-      parent.append(document.createTextNode(text));
+      const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|\[((?:\\.|[^\]])+)\]\((<https?:\/\/[^>\s]+>|https?:\/\/[^)\s]+)\))/g;
+      let position = 0;
+      for (const match of text.matchAll(pattern)) {
+        parent.append(document.createTextNode(text.slice(position, match.index)));
+        const token = match[1];
+        if (token.startsWith('**')) {
+          const strong = document.createElement('strong');
+          strong.textContent = token.slice(2, -2);
+          parent.append(strong);
+        } else if (token.startsWith('`')) {
+          const code = document.createElement('code');
+          code.textContent = token.slice(1, -1);
+          parent.append(code);
+        } else if (token.startsWith('*')) {
+          const emphasis = document.createElement('em');
+          emphasis.textContent = token.slice(1, -1);
+          parent.append(emphasis);
+        } else {
+          const link = document.createElement('a');
+          link.href = match[3].replace(/^<|>$/g, '');
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = match[2].replace(/\\([\\[\]])/g, '$1');
+          parent.append(link);
+        }
+        position = match.index + match[0].length;
+      }
+      parent.append(document.createTextNode(text.slice(position)));
     }
 
     function renderMarkdownPreview(text) {
@@ -196,6 +256,7 @@
       const selected = sourceRows().filter(row => row.querySelector('input[type=checkbox]').checked);
       if (!selected.length) { setStatus('请至少选择一份组件发布草稿。', true); return; }
       const sources = selected.map(row => ({ source: row.dataset.source, component: row.querySelector('.source-name').value.trim() }));
+      const requestSignature = currentSignature();
       const button = document.querySelector('#preview');
       button.disabled = true; setStatus('正在生成组件总览…');
       try {
@@ -211,7 +272,15 @@
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || '生成组件总览失败。');
+        // 输入在请求期间发生变化时，丢弃响应，防止旧请求覆盖新编辑。
+        if (requestSignature !== currentSignature()) {
+          invalidatePreview();
+          setStatus('生成期间内容发生变化，请重新生成总览。', true);
+          return;
+        }
         markdown = data.markdown || data.overview?.markdown || '';
+        previewSignature = requestSignature;
+        setExportEnabled(Boolean(markdown));
         document.querySelector('#result').hidden = false;
         document.querySelector('#result-title').textContent = data.overview?.title || '总览预览';
         document.querySelector('#markdown-source').textContent = markdown;
@@ -224,16 +293,31 @@
     document.querySelector('#reload').addEventListener('click', loadSources);
     document.querySelector('#preview').addEventListener('click', createPreview);
     document.querySelector('#download').addEventListener('click', () => {
-      if (!markdown) return;
+      if (!markdown || previewSignature !== currentSignature()) {
+        invalidatePreview();
+        setStatus('请先重新生成总览，再下载 Markdown。', true);
+        return;
+      }
       const blob = new Blob([markdown], {type: 'text/markdown;charset=utf-8'});
       const url = URL.createObjectURL(blob); const link = document.createElement('a');
-      link.href = url; link.download = `${document.querySelector('#title').value.trim() || '版本总览'}.md`; link.click(); URL.revokeObjectURL(url);
+      link.href = url; link.download = `${document.querySelector('#title').value.trim() || '版本总览'}.md`; link.click(); link.remove(); URL.revokeObjectURL(url);
     });
     document.querySelector('#copy').addEventListener('click', async () => {
-      if (!markdown) return;
+      if (!markdown || previewSignature !== currentSignature()) {
+        invalidatePreview();
+        setStatus('请先重新生成总览，再复制 Markdown。', true);
+        return;
+      }
       try { await navigator.clipboard.writeText(markdown); setStatus('Markdown 已复制到剪贴板。'); }
       catch (_) { setStatus('无法访问剪贴板，请从 Markdown 源文中手动复制。', true); }
     });
+    document.addEventListener('input', event => {
+      if (event.target.matches('#title, #release-date, #summary, .source-name')) invalidatePreview();
+    });
+    document.addEventListener('change', event => {
+      if (event.target.matches('#release-date, .source input[type=checkbox]')) invalidatePreview();
+    });
+    setExportEnabled(false);
     loadSources();
   </script>
 </body>

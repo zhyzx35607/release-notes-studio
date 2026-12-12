@@ -302,7 +302,44 @@ release-notes overview \
 
 省略 `--output` 会把 Markdown 输出到终端，便于在流水线中继续处理。导出的结构以一级标题作为总览标题，每个组件使用二级标题，组件版本和条目数量位于标题下方；组件原有的分类条目及 `下载地址`、`文档地址` 等链接会原样保留。
 
-也可以直接在网页中完成同一流程。先把 Markdown 或 JSON 草稿保存到项目的 `drafts/`、`release-drafts/` 或 `release-notes/` 目录，再运行 `release-notes-studio web --repo .` 并打开「组件版本总览」。页面会列出这些草稿；勾选要汇总的组件，为每份填写组件名称，并使用「上移」「下移」调整顺序，再编辑总览标题、发布日期和简短说明。点击「生成总览预览」核对二级标题、版本、条目数量和链接，最后使用「下载 Markdown」导出。网页保存和导出只产生总览文件，来源草稿保持不变；CLI 与网页使用相同的渲染格式，组件顺序和正文一致。
+也可以直接在网页中完成同一流程。先把 Markdown 或 JSON 草稿保存到项目的 `drafts/`、`release-drafts/` 或 `release-notes/` 目录，再运行 `release-notes-studio web --repo .` 并打开「组件版本总览」。页面会列出这些草稿；勾选要汇总的组件，为每份填写组件名称，并使用「上移」「下移」调整顺序，再编辑总览标题、发布日期和简短说明。点击「生成总览预览」核对二级标题、版本、条目数量和链接，最后使用「下载 Markdown」导出。网页保存和导出只产生总览文件，来源草稿保持不变；CLI 与网页使用相同的渲染格式，组件顺序和正文一致。仓库中提供了可直接运行的三份示例草稿（`examples/component-overview/client.md`、`server.md`、`cli.md`），它们包含版本、分类条目和下载/文档链接：
+
+```bash
+release-notes overview examples/component-overview/client.md \
+  examples/component-overview/server.md examples/component-overview/cli.md \
+  --component 客户端 --component 服务端 --component 命令行工具 \
+  --order 1,0,2 --title "产品 2.4.0 版本总览" --date 2026-12-12 \
+  --summary "三个组件同步更新。" --output /tmp/产品-2.4.0-总览.md
+cat /tmp/产品-2.4.0-总览.md
+```
+
+这条命令会把服务端、客户端、命令行工具按 `1,0,2` 顺序输出；检查结果应包含三个二级组件标题、各自的版本和条目数量，并保留每份草稿中的下载和文档两个链接（总计六个）。
+
+#### 网页端两份草稿冒烟验证
+
+下面的步骤使用真实 Git 版本生成客户端和服务端草稿，适合在发布前检查网页流程（把版本引用换成两个仓库中实际存在的标签）：
+
+```bash
+mkdir -p drafts
+release-notes release v2.3.0 v2.4.0 --repo ./client --project 客户端 \
+  --download-url https://example.com/downloads/client-2.4.0 \
+  --docs-url https://example.com/docs/client-2.4.0 --output drafts/client.md
+release-notes release v2.3.0 v2.4.0 --repo ./server --project 服务端 \
+  --download-url https://example.com/downloads/server-2.4.0 \
+  --docs-url https://example.com/docs/server-2.4.0 --output drafts/server.md
+release-notes-studio web --repo .
+```
+
+打开终端显示的地址，进入「组件版本总览」，勾选 `drafts/client.md` 和 `drafts/server.md`，把服务端点「上移」到客户端之前，填写总览标题、发布日期和说明，点击「生成总览预览」再点「下载 Markdown」。核对导出内容中的 `## 服务端`、`## 客户端`、两个 `组件版本`、条目数量及下载/文档链接；随后运行下面的 CLI 命令，顺序、条目和链接应与网页导出完全一致：
+
+```bash
+release-notes overview drafts/client.md drafts/server.md \
+  --component 客户端 --component 服务端 --order 1,0 \
+  --title "客户端与服务端 2.4.0 版本总览" --date 2026-12-12 \
+  --summary "客户端与服务端同步更新。" --output drafts/cli-overview.md
+```
+
+网页和 CLI 都只读取 `drafts/client.md`、`drafts/server.md`；可以在导出前后比较两个来源文件的校验和，确认它们没有被总览流程覆盖。
 
 `upgrade` 根据提交说明和文件差异整理新增功能、变化内容及升级注意事项，输出供维护者复核的概览。需要适用版本、准备事项、配置变更示例、有序操作步骤和恢复说明时，请在网页版本草稿中填写升级指南，该指南会随 Release Markdown 导出。`changelog` 加 `--write` 才会写入 `CHANGELOG.md`。`release` 支持 `--body-file` 使用已审阅的 Markdown，支持重复传入 `--commit` 只选取范围内的指定提交。其余参数可通过各命令的 `--help` 查看。
 

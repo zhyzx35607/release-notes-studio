@@ -24,5 +24,7 @@ jobs:
         run: python -m compileall -q release_notes_studio tests
       - name: 验证真实 Git 与本地网页功能
         run: python -m unittest discover -s tests -v
+      - name: 检查组件总览命令帮助
+        run: release-notes overview --help
       - name: 实跑已安装的发布说明工具
         run: release-notes-studio smoke --repo .

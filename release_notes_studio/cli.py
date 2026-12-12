@@ -294,6 +294,11 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
         aliases=["component-overview"],
         help="将多个组件的版本草稿合并为一份版本总览",
         description="读取现有 Markdown 或 JSON 草稿，填写组件名称、排序和总览信息后导出统一版本总览。",
+        epilog=(
+            f"示例：{prog} overview drafts/client.md drafts/server.md "
+            '--component "客户端" --component "服务端" --order 1,0 '
+            '--title "产品版本总览" --output overview.md'
+        ),
     )
     overview.add_argument(
         "sources",
@@ -309,7 +314,7 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
         dest="components",
         action="append",
         metavar="组件名称",
-        help="按草稿顺序填写组件名称；可重复指定，未填写时读取草稿中的名称",
+        help="按草稿顺序填写一个组件名称；可重复指定，未填写时读取草稿中的名称",
     )
     component_names.add_argument(
         "--components",
@@ -614,8 +619,8 @@ def _run_overview(args: argparse.Namespace) -> int:
             raise ValueError(
                 f"组件名称数量（{len(components)}）不能多于草稿数量（{source_count}）"
             )
-        if args.output:
-            output_path = args.output.expanduser().resolve()
+        output_path = args.output.expanduser().resolve() if args.output else None
+        if output_path:
             source_paths = [
                 Path(str(draft["source"])).expanduser().resolve()
                 for draft in source_drafts
@@ -638,10 +643,10 @@ def _run_overview(args: argparse.Namespace) -> int:
             order=order or None,
         )
         markdown = render_overview_markdown(overview).rstrip() + "\n"
-        if args.output:
-            args.output.parent.mkdir(parents=True, exist_ok=True)
-            args.output.write_text(markdown, encoding="utf-8")
-            print(f"版本总览已导出：{args.output}（包含 {len(overview['components'])} 个组件）")
+        if output_path:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(markdown, encoding="utf-8")
+            print(f"版本总览已导出：{output_path}（包含 {len(overview['components'])} 个组件）")
         else:
             sys.stdout.write(markdown)
         return 0

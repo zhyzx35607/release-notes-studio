@@ -13,10 +13,12 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
-from ..changelog_export import parse_draft
-
-
 _LINK_PATTERN = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)|(https?://[^\s)>]+)")
+_VERSION_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9])v?(?P<version>\d+(?:\.\d+)+(?:[-+][0-9A-Za-z.-]+)?)(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+_DATE_PATTERN = re.compile(r"(?<!\d)(?P<date>\d{4}-\d{2}-\d{2})(?!\d)")
 _CATEGORY_NAMES = {
     "Added": "新增功能",
     "Feature": "新增功能",
@@ -128,6 +130,10 @@ def _parse_original_sections(markdown: str) -> dict[str, list[str]]:
     """读取 Markdown 条目时保留原始文字及列表格式。"""
     sections: dict[str, list[str]] = {}
     current: str | None = None
+    # 条目下面常有两格缩进的模块、文件或嵌套列表说明。它们属于上一条
+    # 发布条目，不能被误算成新的条目；同时保留原文字，方便总览核对来源。
+    last_section: str | None = None
+    last_index: int | None = None
     ignored = {
         "安装与升级提示", "安装提示", "下载与文档", "致谢", "related links",
         "相关链接", "下载", "文档", "summary", "摘要",
@@ -147,14 +153,28 @@ def _parse_original_sections(markdown: str) -> dict[str, list[str]]:
                 # 自定义栏目也是用户原始条目的一部分，保留栏目名并在
                 # 标准栏目之后渲染，避免未知分类被悄悄丢弃。
                 current = label
+            last_section = None
+            last_index = None
             continue
-        if current is None:
-            continue
-        item = re.match(r"^\s*(?:[-+*]|\d+[.)])\s+(.+?)\s*$", line)
+        item = re.match(r"^(?P<indent>\s*)(?:[-+*]|\d+[.)])\s+(?P<text>.+?)\s*$", line)
         if item:
-            value = item.group(1).strip()
+            if current is None:
+                continue
+            value = item.group("text").strip()
             if value:
-                sections.setdefault(current, []).append(value)
+                indent = len(item.group("indent").replace("\t", "    "))
+                # 缩进列表是当前条目的补充内容。用换行保留其原始层级，
+                # 但只计入一条，避免“条目数量”被嵌套列表放大。
+                if indent and last_section == current and last_index is not None:
+                    sections[current][last_index] += "\n" + line.strip()
+                else:
+                    sections.setdefault(current, []).append(value)
+                    last_section = current
+                    last_index = len(sections[current]) - 1
+            continue
+        if current is not None and last_section == current and last_index is not None and line.strip() and line[:1].isspace():
+            # 条目后的缩进行也是原始条目的一部分（例如生成草稿中的“模块：”）。
+            sections[current][last_index] += "\n" + line.strip()
     return sections
 
 
@@ -196,30 +216,45 @@ def _normalise_sections(raw_sections: Any) -> dict[str, list[str]]:
     return result
 
 
+def _markdown_version(markdown: str) -> str:
+    """从标题优先读取版本号；总览允许来源草稿不带发布日期。"""
+    for line in markdown.splitlines():
+        heading = re.match(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$", line)
+        if not heading:
+            continue
+        title = heading.group(1).strip()
+        match = _VERSION_PATTERN.search(title)
+        if match:
+            return match.group("version")
+        if re.search(r"\bunreleased\b", title, re.IGNORECASE):
+            return "Unreleased"
+    match = _VERSION_PATTERN.search(markdown)
+    return match.group("version") if match else ""
+
+
 def _component_from_source(source: Any, component_name: str | None = None) -> dict[str, Any]:
     payload, raw, source_path = _source_text(source)
     payload = dict(payload or {})
     if raw is None:
         raw = _as_text(payload.get("markdown") or payload.get("body") or payload.get("notes"))
-    # parse_draft 负责处理 Markdown 与 JSON 中多种栏目写法；保留原文用于链接和审阅。
-    has_draft_fields = any(key in payload for key in ("version", "tag", "to_ref", "date", "release_date", "sections", "changes", "categories", "body", "markdown", "notes"))
-    parsed = parse_draft(payload if has_draft_fields else raw)
     # Release 草稿 JSON 同时保存升级指南摘要（sections）和真正发布的
     # changelog 条目（body）。发布文档以 body 为准；只有它没有可读栏目时
-    # 才回退到显式 sections 或通用草稿解析结果。
+    # 才回退到显式 sections。总览也接受没有日期的草稿，因此不调用要求
+    # 版本与日期都齐全的 CHANGELOG 导出解析器。
     body = _as_text(payload.get("body") or payload.get("markdown") or payload.get("notes")) or raw
     sections = _parse_original_sections(body) if body else {}
     if not sections:
         sections = _normalise_sections(payload.get("sections") or payload.get("changes") or payload.get("categories"))
-    if not sections:
-        sections = _normalise_sections(parsed.sections)
     component = (
         component_name
         or _as_text(payload.get("component") or payload.get("component_name") or payload.get("project") or payload.get("name"))
         or (Path(source_path).stem if source_path else "未命名组件")
     )
-    version = _as_text(payload.get("version") or payload.get("tag") or payload.get("to_ref")) or parsed.version
-    release_date = _as_text(payload.get("release_date") or payload.get("date")) or parsed.release_date
+    version = _as_text(payload.get("version") or payload.get("tag") or payload.get("to_ref")) or _markdown_version(body)
+    release_date = _as_text(payload.get("release_date") or payload.get("date"))
+    if not release_date and body:
+        match = _DATE_PATTERN.search(body)
+        release_date = match.group("date") if match else ""
     item_count = sum(len(items) for items in sections.values())
     links = _extract_links(payload, body)
     return {
@@ -359,14 +394,16 @@ def render_markdown(overview: Mapping[str, Any]) -> str:
         links = entry.get("links") or []
         if links:
             rendered_component = "\n".join(lines[component_start:])
-            lines.extend(("", "### 相关链接", ""))
+            rendered_links: list[str] = []
             for link in links:
                 if isinstance(link, Mapping):
                     url = _as_text(link.get("url"))
                     label = _as_text(link.get("title")) or "相关链接"
                     # 正文条目可能已包含同一 Markdown 链接，避免在“相关链接”中重复列出。
                     if url and url not in rendered_component:
-                        lines.append(f"- [{label}]({url})")
+                        rendered_links.append(f"- [{label}]({url})")
+            if rendered_links:
+                lines.extend(("", "### 相关链接", "", *rendered_links))
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 

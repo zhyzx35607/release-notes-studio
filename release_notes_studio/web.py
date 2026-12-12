@@ -449,6 +449,9 @@ def _overview_source_paths(repository: Path) -> list[Path]:
         if not path.is_file() or path.suffix.casefold() not in suffixes:
             continue
         lowered = path.name.casefold()
+        # 根目录的发布校验记录可能含有版本号和列表，但它不是可供合并的组件草稿。
+        if "validation" in lowered:
+            continue
         if lowered in {"readme.md", "changelog.md", "contributing.md", "license.md"}:
             continue
         if any(token in lowered for token in ("release", "draft", "版本", "发布")):
