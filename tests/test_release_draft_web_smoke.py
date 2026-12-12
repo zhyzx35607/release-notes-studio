@@ -152,32 +152,60 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                 })["commits"]
                 selected = [item for item in candidates if "安装指南" not in item["subject"]]
                 target_commit = next(item for item in selected if "批量导出" in item["subject"])
-                target_commit["references"] = [
-                    {
-                        "title": "问题 #123",
-                        "url": "https://github.com/example/project/issues/123",
-                    },
-                    {
-                        "title": "合并请求 #45",
-                        "url": "https://github.com/example/project/pull/45",
-                    },
-                ]
-                result = post("/api/release-draft", {
+                draft_payload = {
                     "repo": str(repo),
                     "from_tag": "v1.0",
                     "to_tag": "v2.0",
                     "commits": selected,
-                    "release_date": "2026-12-11",
+                    "release_date": "2026-12-12",
                     "download_url": "https://example.invalid/download/v2.0",
                     "docs_url": "https://example.invalid/docs/v2.0",
                     "acknowledgements": "感谢所有参与测试的用户。",
+                }
+                initial_draft = post("/api/release-draft", draft_payload)
+                self.assertNotIn("### 相关链接", initial_draft["markdown"])
+
+                target_commit["references"] = []
+                target_commit["references"].append({
+                    "title": "问题 #123",
+                    "url": "https://github.com/example/project/issues/123",
                 })
+                target_commit["references"].append({
+                    "title": "合并请求 #45",
+                    "url": "https://github.com/example/project/pull/45",
+                })
+                target_commit["references"].append({
+                    "title": "待删除链接",
+                    "url": "https://example.invalid/obsolete",
+                })
+                added_draft = post("/api/release-draft", draft_payload)
+                for expected in (
+                    "[问题 #123](<https://github.com/example/project/issues/123>)",
+                    "[合并请求 #45](<https://github.com/example/project/pull/45>)",
+                    "[待删除链接](<https://example.invalid/obsolete>)",
+                ):
+                    self.assertIn(expected, added_draft["markdown"])
+
+                target_commit["references"][0].update({
+                    "title": "问题 #124（已编辑）",
+                    "url": "https://github.com/example/project/issues/124",
+                })
+                edited_draft = post("/api/release-draft", draft_payload)
+                self.assertIn(
+                    "[问题 #124（已编辑）](<https://github.com/example/project/issues/124>)",
+                    edited_draft["markdown"],
+                )
+                self.assertNotIn("问题 #123", edited_draft["markdown"])
+                self.assertIn("待删除链接", edited_draft["markdown"])
+
+                target_commit["references"].pop()
+                result = post("/api/release-draft", draft_payload)
 
                 self.assertEqual(result["included_commit_count"], 2)
                 markdown = result["markdown"]
                 for expected in (
                     "# 示例项目 v2.0 发布说明",
-                    "**发布日期：** 2026-12-11",
+                    "**发布日期：** 2026-12-12",
                     "## 安装与升级提示",
                     "## 变更内容",
                     "新增批量导出",
@@ -187,27 +215,37 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                     "https://example.invalid/docs/v2.0",
                     "## 致谢",
                     "感谢所有参与测试的用户。",
-                    "[问题 #123](<https://github.com/example/project/issues/123>)",
+                    "[问题 #124（已编辑）](<https://github.com/example/project/issues/124>)",
                     "[合并请求 #45](<https://github.com/example/project/pull/45>)",
                 ):
                     self.assertIn(expected, markdown)
+                for removed in (
+                    "问题 #123",
+                    "https://github.com/example/project/issues/123",
+                    "待删除链接",
+                    "https://example.invalid/obsolete",
+                ):
+                    self.assertNotIn(removed, markdown)
                 self.assertNotIn("更新安装指南", markdown)
 
                 preview = post("/api/preview", {
                     "from_tag": "v1.0",
                     "to_tag": "v2.0",
                     "commits": selected,
-                    "release_date": "2026-12-11",
+                    "release_date": "2026-12-12",
                 })
                 for audience_markdown in preview["markdowns"].values():
                     self.assertIn(
-                        "[问题 #123](<https://github.com/example/project/issues/123>)",
+                        "[问题 #124（已编辑）](<https://github.com/example/project/issues/124>)",
                         audience_markdown,
                     )
                     self.assertIn(
                         "[合并请求 #45](<https://github.com/example/project/pull/45>)",
                         audience_markdown,
                     )
+                    self.assertNotIn("问题 #123", audience_markdown)
+                    self.assertNotIn("待删除链接", audience_markdown)
+                    self.assertNotIn("https://example.invalid/obsolete", audience_markdown)
 
                 prerelease = post("/api/release-draft", {
                     "repo": str(repo),
