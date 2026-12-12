@@ -152,18 +152,30 @@ def _path_group(path: str) -> str:
     return parts[0] if len(parts) > 1 else path
 
 
-def _upgrade_notes(changes: list[tuple[str, str]], _commits: list[dict[str, str]]) -> list[str]:
-    """提供中性的文件变更提示，不从路径或提交说明推断升级操作。"""
+def _upgrade_notes(changes: list[tuple[str, str]], commits: list[dict[str, str]]) -> list[str]:
+    """列出已识别的不兼容变更，并提供中性的文件变更提示。"""
+    notes: list[str] = []
+    breaking_changes = _unique(
+        [_subject(commit) for commit in commits if _is_breaking(commit)]
+    )
+    if breaking_changes:
+        descriptions = "、".join(breaking_changes)
+        notes.append(
+            f"检测到不兼容变更：{descriptions}。请维护者确认影响并补充经验证的迁移步骤。"
+        )
+
     paths = list(dict.fromkeys(path for _, path in changes))
     if not paths:
-        return ["请维护者根据实际发布内容填写经确认的升级操作步骤。"]
+        notes.append("请维护者根据实际发布内容填写经确认的升级操作步骤。")
+        return notes
 
     shown_paths = "、".join(paths[:5])
     if len(paths) > 5:
         shown_paths += f"等共 {len(paths)} 个文件"
-    return [
+    notes.append(
         f"版本间涉及文件变更：{shown_paths}。请维护者根据实际部署环境填写经确认的升级操作步骤。"
-    ]
+    )
+    return notes
 
 
 def _display_ref(ref: str) -> str:
@@ -180,7 +192,9 @@ def _version_edges(
     to_commit: str,
 ) -> list[tuple[str, str]]:
     """按目标版本的 first-parent 路径找出范围内的发布标签。"""
-    range_commits = set(_git(repo_path, "rev-list", f"{from_commit}..{to_commit}").splitlines())
+    range_commits = set(
+        _git(repo_path, "rev-list", "--ancestry-path", f"{from_commit}..{to_commit}").splitlines()
+    )
     history = _git(repo_path, "rev-list", "--first-parent", to_commit).splitlines()
     path_commits = [commit for commit in reversed(history) if commit in range_commits]
     positions = {commit: index for index, commit in enumerate(path_commits)}

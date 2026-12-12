@@ -526,6 +526,7 @@
       legacyMarkdownAudience: null,
       checklistMarkdown: "",
       checklistAudience: null,
+      checklistRevision: 0,
       generatedTitle: "",
       releaseDraftMarkdown: "",
       releaseDraftTitle: "",
@@ -1103,9 +1104,13 @@
 
     function syncChecklistControls() {
       const pending = state.commits.filter((commit) => !commit.checked).length;
-      const ready = state.commits.length > 0 && pending === 0;
+      const currentPreview = state.previewIsFresh
+        && sameMarkdownRange(state.markdownRange, currentMarkdownRange());
+      const ready = currentPreview && state.commits.length > 0 && pending === 0;
       const progress = $("#checklist-progress");
-      if (!state.commits.length) {
+      if (!currentPreview) {
+        progress.textContent = "当前版本草稿尚未生成或已发生变化，请先重新生成草稿预览。";
+      } else if (!state.commits.length) {
         progress.textContent = "生成草稿后，逐项确认后即可导出干净的 Markdown。隐藏条目仍需核对。";
       } else if (pending) {
         progress.textContent = `还有 ${pending} 项待核对；隐藏条目也计入待核数量。全部确认后可生成最终 Markdown。`;
@@ -1213,6 +1218,7 @@
     }
 
     function invalidateChecklistOutput({ previewChanged = false } = {}) {
+      state.checklistRevision += 1;
       state.checklistMarkdown = "";
       $("#checklist-markdown").value = "";
       $("#checklist-result").hidden = true;
@@ -2284,11 +2290,15 @@
         generated_markdowns: sameRange ? state.generatedMarkdowns : { user: "", developer: "" },
         commits: state.commits.filter((commit) => commit.included !== false)
       };
+      const revision = state.checklistRevision;
       const data = await requestJson("/api/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       });
+      if (revision !== state.checklistRevision) {
+        throw new Error("生成期间草稿内容发生变化，请重新生成预览。");
+      }
       state.selectionCounts = {
         included: Number.isFinite(data.included_commit_count)
           ? data.included_commit_count
@@ -2319,6 +2329,10 @@
     }
 
     async function generateChecklistMarkdown() {
+      if (!state.previewIsFresh || !sameMarkdownRange(state.markdownRange, currentMarkdownRange())) {
+        throw new Error("请先重新生成当前版本草稿，再生成核对版 Markdown。");
+      }
+      const revision = state.checklistRevision;
       const markdown = $("#markdown").value;
       state.markdowns[state.audience] = markdown;
       const data = await requestJson("/api/checklist/preview", {
@@ -2344,6 +2358,9 @@
           }))
         })
       });
+      if (revision !== state.checklistRevision || !state.previewIsFresh) {
+        throw new Error("生成期间草稿内容发生变化，请重新生成核对版 Markdown。");
+      }
       if (data.pending_count) {
         invalidateChecklistOutput();
         throw new Error(`还有 ${data.pending_count} 项待核对，暂不能生成最终 Markdown。`);
@@ -2455,8 +2472,12 @@
     }
 
     $("#load-tags").addEventListener("click", async () => {
+      const previousRange = currentUpgradeGuideRange();
       try {
         const count = await loadTags();
+        if (!sameUpgradeGuideRange(previousRange, currentUpgradeGuideRange())) {
+          reloadUpgradeGuideForChangedRange();
+        }
         setStatus(`读取到 ${count} 个标签`, "success");
       } catch (error) { setStatus(error.message, "error"); }
     });

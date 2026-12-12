@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class ReleaseUpgradeGuideSmokeTest(unittest.TestCase):
     def test_saved_guide_is_reloaded_and_included_in_release_export(self) -> None:
-        with tempfile.TemporaryDirectory(dir=ROOT) as temporary_directory:
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as temporary_directory:
             temporary = Path(temporary_directory)
             repo = temporary / "示例项目"
             repo.mkdir()
@@ -153,16 +153,26 @@ class ReleaseUpgradeGuideSmokeTest(unittest.TestCase):
                 self.assertIn("新增 CSV 报表导出", markdown)
                 self.assertFalse(command_marker.exists())
 
-                step_positions = [
-                    markdown.index(title)
-                    for title in ("备份生产配置", "更新配置项名称", "重启并检查服务")
-                ]
-                self.assertEqual(step_positions, sorted(step_positions))
-                for command in (step["command"] for step in guide["steps"]):
-                    self.assertRegex(
-                        markdown,
-                        re.escape("```") + r"[^\n]*\n" + re.escape(command) + r"\n```",
-                    )
+                def assert_step_commands_match_order(output_markdown: str) -> None:
+                    for index, step in enumerate(guide["steps"]):
+                        title_position = output_markdown.index(step["title"])
+                        command_position = output_markdown.index(step["command"])
+                        next_title_position = (
+                            output_markdown.index(guide["steps"][index + 1]["title"])
+                            if index + 1 < len(guide["steps"])
+                            else len(output_markdown)
+                        )
+                        self.assertLess(title_position, command_position)
+                        self.assertLess(command_position, next_title_position)
+                        self.assertRegex(
+                            output_markdown,
+                            re.escape("```")
+                            + r"[^\n]*\n"
+                            + re.escape(step["command"])
+                            + r"\n```",
+                        )
+
+                assert_step_commands_match_order(markdown)
 
                 candidates = post(
                     "/api/commits", {"from_tag": "v1.0", "to_tag": "v2.0"}
@@ -181,19 +191,10 @@ class ReleaseUpgradeGuideSmokeTest(unittest.TestCase):
                 reviewed_markdown = review["markdowns"]["user"]
                 self.assertIn("## 升级指南", reviewed_markdown)
                 self.assertIn("新增 CSV 报表导出", reviewed_markdown)
-                self.assertIn("备份生产配置", reviewed_markdown)
                 self.assertIn("output_format = \"csv\"", reviewed_markdown)
                 self.assertIn("若健康检查失败", reviewed_markdown)
-                reviewed_step_positions = [
-                    reviewed_markdown.index(title)
-                    for title in ("备份生产配置", "更新配置项名称", "重启并检查服务")
-                ]
-                self.assertEqual(reviewed_step_positions, sorted(reviewed_step_positions))
-                for command in (step["command"] for step in guide["steps"]):
-                    self.assertRegex(
-                        reviewed_markdown,
-                        re.escape("```") + r"[^\n]*\n" + re.escape(command) + r"\n```",
-                    )
+                assert_step_commands_match_order(reviewed_markdown)
+                self.assertFalse(command_marker.exists())
 
                 checklist_export = post(
                     "/api/checklist/export",
