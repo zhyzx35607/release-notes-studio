@@ -12,13 +12,96 @@ import time
 from urllib.request import Request, urlopen
 import unittest
 
+from release_notes_studio.upgrade_guide.core import generate_upgrade_guide
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class UpgradeGuideSmokeTest(unittest.TestCase):
+    def test_merge_range_omits_tags_not_descending_from_start(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as temp_dir:
+            repo = Path(temp_dir) / "merge-project"
+            repo.mkdir()
+
+            def git(*args):
+                return subprocess.run(
+                    ["git", *args],
+                    cwd=repo,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout.strip()
+
+            git("init", "-q")
+            git("config", "user.name", "发布者")
+            git("config", "user.email", "smoke-test")
+            (repo / "base.txt").write_text("基础版本\n", encoding="utf-8")
+            git("add", "base.txt")
+            git("commit", "-qm", "建立基础版本")
+            git("tag", "v1.0")
+
+            git("checkout", "-qb", "main")
+            (repo / "main.txt").write_text("主线发布\n", encoding="utf-8")
+            git("add", "main.txt")
+            git("commit", "-qm", "主线改进")
+            git("tag", "v1.1")
+
+            git("checkout", "-qb", "side", "v1.0")
+            (repo / "side.txt").write_text("侧分支发布\n", encoding="utf-8")
+            git("add", "side.txt")
+            git("commit", "-qm", "侧分支改进")
+            git("tag", "v1.5")
+
+            git("checkout", "main")
+            git("merge", "--no-ff", "-qm", "合并侧分支", "side")
+            git("tag", "v2.0")
+
+            guide = generate_upgrade_guide(repo, "v1.5", "v2.0")
+
+            self.assertEqual([version["name"] for version in guide["versions"]], ["v2.0"])
+
+    def test_breaking_commits_are_listed_in_upgrade_notes(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as temp_dir:
+            repo = Path(temp_dir) / "breaking-project"
+            repo.mkdir()
+
+            def git(*args):
+                subprocess.run(
+                    ["git", *args],
+                    cwd=repo,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+
+            git("init", "-q")
+            git("config", "user.name", "发布者")
+            git("config", "user.email", "smoke-test")
+            (repo / "config.txt").write_text("legacy=true\n", encoding="utf-8")
+            git("add", "config.txt")
+            git("commit", "-qm", "建立基础版本")
+            git("tag", "v1.0")
+
+            (repo / "config.txt").write_text("modern=true\n", encoding="utf-8")
+            git("add", "config.txt")
+            git(
+                "commit",
+                "-m",
+                "feat!: remove legacy config",
+                "-m",
+                "BREAKING CHANGE: the legacy setting is no longer supported.",
+            )
+            git("tag", "v2.0")
+
+            guide = generate_upgrade_guide(repo, "v1.0", "v2.0")
+            notes = guide["versions"][0]["sections"]["升级注意事项"]
+
+            self.assertTrue(any("不兼容变更" in item for item in notes))
+            self.assertTrue(any("remove legacy config" in item for item in notes))
+
     def test_cli_generates_and_exports_guide_from_real_tags(self):
-        with tempfile.TemporaryDirectory(dir=ROOT) as temp_dir:
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as temp_dir:
             temp_path = Path(temp_dir)
             repo = temp_path / "示例项目"
             repo.mkdir()
