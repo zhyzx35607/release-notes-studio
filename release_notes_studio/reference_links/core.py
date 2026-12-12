@@ -18,8 +18,10 @@ def normalize_reference_links(value: object) -> list[dict[str, str]]:
     for index, entry in enumerate(value, 1):
         if not isinstance(entry, Mapping):
             raise ValueError(f"第 {index} 条参考链接格式无效。")
-        title = str(entry.get("title", "")).strip()
-        url = str(entry.get("url", "")).strip()
+        title_value = entry.get("title", "")
+        url_value = entry.get("url", "")
+        title = "" if title_value is None else str(title_value).strip()
+        url = "" if url_value is None else str(url_value).strip()
         if not title and not url:
             continue
         if not title or not url:
@@ -29,7 +31,12 @@ def normalize_reference_links(value: object) -> list[dict[str, str]]:
 
         try:
             parsed = urlsplit(url)
-            valid_url = parsed.scheme.lower() in {"http", "https"} and bool(parsed.netloc)
+            valid_url = (
+                parsed.scheme.lower() in {"http", "https"}
+                and bool(parsed.netloc)
+                and bool(parsed.hostname)
+                and not any(char.isspace() for char in parsed.hostname)
+            )
             # Accessing port also checks malformed bracketed hosts and port values.
             _ = parsed.port
         except ValueError:
