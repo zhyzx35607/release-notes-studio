@@ -2,7 +2,9 @@ name: 检查与实跑验证
 
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
 
 jobs:
   check:
