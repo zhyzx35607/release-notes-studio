@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class AudienceViewsSmokeTest(unittest.TestCase):
     def test_web_exports_both_views_from_real_commit_range(self) -> None:
-        with tempfile.TemporaryDirectory(dir=ROOT) as temp_dir:
+        with tempfile.TemporaryDirectory() as temp_dir:
             temp = Path(temp_dir)
             repo = temp / "示例项目"
             repo.mkdir()

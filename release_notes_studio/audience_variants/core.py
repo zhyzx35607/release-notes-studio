@@ -38,7 +38,7 @@ def merge_variant_edits(
 
     for audience in AUDIENCES:
         edited = previous.get(audience)
-        if not isinstance(edited, str) or not edited.strip():
+        if not isinstance(edited, str):
             continue
         baseline = previous_generated.get(audience) if previous_generated is not None else None
         if baseline is None or edited != baseline:
