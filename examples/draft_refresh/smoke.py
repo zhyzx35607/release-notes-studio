@@ -28,6 +28,7 @@ HIDDEN_SUBJECT = "feat: 添加待隐藏条目"
 DUPLICATE_SUBJECT = "feat: 新增发布摘要"
 SELECTED_NEW_SUBJECT = "feat: 新增刷新状态提示"
 UNSELECTED_NEW_SUBJECT = "fix: 修复刷新时序问题"
+EDITED_TITLE = "人工润色：凭据异常场景的安全兜底"
 
 
 def run_git(repo: Path, *arguments: str) -> str:
@@ -118,9 +119,7 @@ def apply_refresh_selection(page: Page) -> None:
 
 def verify_preserved_state(page: Page) -> None:
     edited = entry_card(page, EDITED_SUBJECT)
-    expect(edited.locator('[data-field="title"]')).to_have_value(
-        "安全处理格式异常的凭据"
-    )
+    expect(edited.locator('[data-field="title"]')).to_have_value(EDITED_TITLE)
     expect(edited.locator('[data-field="category"]')).to_have_value("新增功能")
     expect(entry_card(page, HIDDEN_SUBJECT).locator('[data-field="hidden"]')).to_be_checked()
     expect(page.locator("#merge-duplicates")).to_be_checked()
@@ -164,7 +163,7 @@ def run_browser_flow(base_url: str, workdir: Path, screenshot_path: Path) -> Non
         expect(page.locator("#entry-list .entry")).to_have_count(4)
 
         edited = entry_card(page, EDITED_SUBJECT)
-        edited.locator('[data-field="title"]').fill("Handle malformed credentials safely")
+        edited.locator('[data-field="title"]').fill(EDITED_TITLE)
         edited.locator('[data-field="category"]').select_option("新增功能")
         hidden = entry_card(page, HIDDEN_SUBJECT).locator('[data-field="hidden"]')
         hidden.check()
@@ -194,7 +193,8 @@ def run_browser_flow(base_url: str, workdir: Path, screenshot_path: Path) -> Non
         page.locator("#preview").click()
         expect(page.locator("#markdown-output")).to_be_visible()
         output = page.locator("#markdown-output").inner_text()
-        assert "安全处理格式异常的凭据" in output
+        assert EDITED_TITLE in output
+        assert "安全处理格式异常的凭据" not in output
         assert output.count("- 新增发布摘要") == 1
         assert "添加待隐藏条目" not in output
         assert "新增刷新状态提示" in output
