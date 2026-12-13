@@ -99,6 +99,44 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     generate.add_argument("-o", "--output", type=Path, help="Markdown 输出文件（默认输出到终端预览）")
     generate.set_defaults(handler=_run_generate)
 
+    draft_range = commands.add_parser(
+        "draft-range",
+        help="按提交范围生成并编辑发布说明草稿",
+        description="按 Git 提交范围生成草稿，可按提交哈希修改标题、分类或隐藏条目。",
+    )
+    draft_range.add_argument("from_ref", metavar="起始版本", help="起始 Git 标签、分支或提交（不包含）")
+    draft_range.add_argument("to_ref", metavar="目标版本", help="目标 Git 标签、分支或提交（包含）")
+    draft_range.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
+    draft_range.add_argument("--title", help="发布说明总标题")
+    draft_range.add_argument(
+        "--entry",
+        action="append",
+        default=[],
+        metavar="完整哈希=标题",
+        help="修改指定提交的条目标题；可重复指定",
+    )
+    draft_range.add_argument(
+        "--category",
+        action="append",
+        default=[],
+        metavar="完整哈希=分类",
+        help="修改指定提交的条目分类；可重复指定",
+    )
+    draft_range.add_argument(
+        "--hide",
+        action="append",
+        default=[],
+        metavar="完整哈希",
+        help="隐藏指定提交对应的条目；可重复指定",
+    )
+    draft_range.add_argument(
+        "--merge-duplicates",
+        action="store_true",
+        help="合并重复条目",
+    )
+    draft_range.add_argument("-o", "--output", type=Path, help="Markdown 输出文件（默认输出到终端预览）")
+    draft_range.set_defaults(handler=_run_draft_range)
+
     compare = commands.add_parser(
         "compare",
         help="选择两个 Git 标签或引用，预览提交、作者和变更文件",
@@ -374,6 +412,63 @@ def _run_generate(args: argparse.Namespace) -> int:
             sys.stdout.write(markdown)
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_draft_range(args: argparse.Namespace) -> int:
+    from .commit_range_draft import apply_edits, read_draft, render_markdown
+
+    try:
+        edits_by_hash: dict[str, dict[str, object]] = {}
+
+        def add_edit(argument: str, field: str) -> None:
+            commit_hash, separator, value = argument.partition("=")
+            commit_hash = commit_hash.strip()
+            value = value.strip()
+            if not separator or not commit_hash or not value:
+                raise ValueError(f"{field} 参数格式应为 HASH=值，且两侧不能为空：{argument}")
+            edits_by_hash.setdefault(commit_hash, {})[field] = value
+
+        for entry in args.entry:
+            add_edit(entry, "title")
+        for category in args.category:
+            add_edit(category, "category")
+        for commit_hash in args.hide:
+            commit_hash = commit_hash.strip()
+            if not commit_hash:
+                raise ValueError("隐藏条目的提交哈希不能为空")
+            edits_by_hash.setdefault(commit_hash, {})["hidden"] = True
+
+        draft = read_draft(
+            args.repo,
+            args.from_ref,
+            args.to_ref,
+            title=args.title,
+        )
+        original_entries = draft["entries"]
+        edited_entries = [
+            {**entry, **edits_by_hash.get(str(entry["hash"]), {})}
+            for entry in original_entries
+        ]
+        known_hashes = {str(entry["hash"]) for entry in original_entries}
+        edited_entries.extend(
+            {"hash": commit_hash, **fields}
+            for commit_hash, fields in edits_by_hash.items()
+            if commit_hash not in known_hashes
+        )
+        draft["entries"] = apply_edits(original_entries, edited_entries)
+        markdown = render_markdown(
+            draft["title"], draft["entries"], merge_duplicates=args.merge_duplicates
+        )
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(markdown, encoding="utf-8")
+            print(f"发布说明草稿已导出：{args.output}（读取 {len(draft['entries'])} 条提交）")
+        else:
+            sys.stdout.write(markdown)
+        return 0
+    except (OSError, TypeError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
 

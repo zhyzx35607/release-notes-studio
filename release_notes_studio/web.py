@@ -22,6 +22,11 @@ from .core import (
     render_markdown as render_changes_markdown,
 )
 from .release_draft import generate_release_draft, render_markdown as render_release_markdown
+from .commit_range_draft import (
+    apply_edits as apply_commit_range_draft_edits,
+    read_draft as read_commit_range_draft,
+    render_markdown as render_commit_range_draft_markdown,
+)
 from .announcement_widget import build_widget_archive, build_widget_files
 from .release_checklist import initialize_items, pending_count, preview_items
 from .github_release_publish import create_release, local_tags, repository_from_remote
@@ -648,6 +653,14 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 self.end_headers()
                 self.wfile.write(body)
                 return
+            if path == "/commit-range-draft":
+                body = (Path(__file__).parent / "static" / "commit_range_draft.html").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if path == "/timeline":
                 body = (Path(__file__).parent / "static" / "timeline.html").read_bytes()
                 self.send_response(200)
@@ -794,6 +807,8 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 "/api/release-draft",
                 "/api/announcement-widget/preview", "/api/announcement-widget/export",
                 "/api/release-draft/upgrade-guide",
+                "/api/commit-range-draft/load", "/api/commit-range-draft/preview",
+                "/api/commit-range-draft/export",
                 "/api/tag-compare",
                 "/api/illustrated/draft", "/api/illustrated/assets", "/api/illustrated/export",
                 "/api/timeline/detail", "/api/version-compare", "/api/changelog/preview", "/api/changelog/write",
@@ -832,6 +847,52 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 payload = json.loads(self.rfile.read(length))
                 if not isinstance(payload, dict):
                     raise ValueError("请求内容必须是 JSON 对象。")
+                if path in {
+                    "/api/commit-range-draft/load",
+                    "/api/commit-range-draft/preview",
+                    "/api/commit-range-draft/export",
+                }:
+                    repository = self._repo_for(payload.get("repo"))
+                    from_ref = str(payload.get("from_ref") or "").strip()
+                    to_ref = str(payload.get("to_ref") or "").strip()
+                    if not from_ref or not to_ref:
+                        raise ValueError("请先提供起始引用和目标引用。")
+                    title = payload.get("title")
+                    if title is not None and not isinstance(title, str):
+                        raise ValueError("发布说明标题必须是文本。")
+                    title = title.strip() if isinstance(title, str) and title.strip() else None
+                    rules = payload.get("rules")
+                    if rules is not None and not isinstance(rules, (dict, list)):
+                        raise ValueError("分类规则格式无效。")
+                    draft = read_commit_range_draft(
+                        repository,
+                        from_ref,
+                        to_ref,
+                        title=title,
+                        rules=rules,
+                    )
+                    if path == "/api/commit-range-draft/load":
+                        self._send_json(200, draft)
+                        return
+                    entries = payload.get("entries")
+                    if not isinstance(entries, list):
+                        raise ValueError("草稿条目必须是列表。")
+                    edited_entries = apply_commit_range_draft_edits(draft["entries"], entries)
+                    merge_duplicates = payload.get("merge_duplicates", False)
+                    if not isinstance(merge_duplicates, bool):
+                        raise ValueError("合并重复条目选项必须是布尔值。")
+                    markdown = render_commit_range_draft_markdown(
+                        title or draft["title"],
+                        edited_entries,
+                        merge_duplicates=merge_duplicates,
+                    )
+                    self._send_json(200, {
+                        "title": title or draft["title"],
+                        "from_ref": from_ref,
+                        "to_ref": to_ref,
+                        "markdown": markdown,
+                    })
+                    return
                 if path in {"/api/announcement-widget/preview", "/api/announcement-widget/export"}:
                     draft, markdown, highlights, details_url, theme = self._announcement_widget_options(payload)
                     if path == "/api/announcement-widget/preview":
