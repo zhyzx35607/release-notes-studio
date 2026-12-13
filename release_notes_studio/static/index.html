@@ -153,6 +153,7 @@
     .release-draft-export h3 { margin: 0; font-size: 14px; }
     .release-draft-export p { margin: 6px 0 11px; color: var(--muted); font-size: 12px; line-height: 1.5; }
     .release-draft-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .release-draft-audiences { display: flex; gap: 8px; margin-top: 12px; }
     .release-draft-status { min-height: 18px; margin: 9px 0 0 !important; }
     .release-draft-markdown { min-height: 270px; margin-top: 12px; font: 12px/1.6 ui-monospace, "SFMono-Regular", Consolas, monospace; }
     .tag-comparison { margin-bottom: 18px; }
@@ -411,8 +412,12 @@
             <button id="release-draft-copy" class="button" type="button" disabled>复制 Markdown</button>
             <button id="release-draft-download" class="button export" type="button" disabled>下载 Markdown</button>
           </div>
+          <div class="release-draft-audiences" role="group" aria-label="完整 Release Markdown 发布对象">
+            <button id="release-draft-audience-user" class="button audience-button" type="button" data-release-draft-audience="user" aria-pressed="true">用户版</button>
+            <button id="release-draft-audience-developer" class="button audience-button" type="button" data-release-draft-audience="developer" aria-pressed="false">开发者版</button>
+          </div>
           <p id="release-draft-status" class="release-draft-status" role="status">确认本次发布采用的提交后，即可生成 Release Markdown。</p>
-          <label for="release-draft-markdown">最终 Release Markdown 预览<textarea id="release-draft-markdown" class="release-draft-markdown" readonly spellcheck="false" placeholder="生成后会显示包含标题、发布日期、升级提示、变更正文和下载链接的完整草稿。"></textarea></label>
+          <label for="release-draft-markdown">最终 Release Markdown（可编辑）<textarea id="release-draft-markdown" class="release-draft-markdown" spellcheck="false" placeholder="生成后会显示包含标题、发布日期、升级提示、变更正文和下载链接的完整草稿。"></textarea></label>
         </section>
         <section class="contributor-editor" aria-labelledby="contributors-heading">
           <div class="contributor-toolbar">
@@ -530,7 +535,10 @@
       checklistAudience: null,
       checklistRevision: 0,
       generatedTitle: "",
-      releaseDraftMarkdown: "",
+      releaseDraftAudience: "user",
+      releaseDraftMarkdowns: { user: "", developer: "" },
+      releaseDraftGeneratedMarkdowns: { user: "", developer: "" },
+      releaseDraftRange: null,
       releaseDraftTitle: "",
       releaseDraftFresh: false,
       releaseDraftBusy: false,
@@ -981,9 +989,11 @@
         if (draft.to_tag) $("#to-tag").value = draft.to_tag;
         state.markdownRange = { from_tag: draft.from_tag || "", to_tag: draft.to_tag || "" };
         state.legacyMarkdownAudience = hasLegacySingleBody ? state.audience : null;
+        state.releaseDraftAudience = state.audience;
         $("#github-release-audience").value = state.audience;
         state.illustratedDraftLoaded = true;
         renderAudience();
+        renderReleaseDraftAudience();
         setIllustratedStatus(state.markdowns[state.audience] ? "已恢复上次保存的图文草稿。" : "截图和说明会保存在当前版本草稿中。");
       } catch (error) {
         state.illustratedDraftLoaded = true;
@@ -1127,19 +1137,39 @@
       $("#github-release-preview-button").disabled = !releaseReady || state.releaseCreated;
     }
 
+    function currentReleaseDraftMarkdown() {
+      return state.releaseDraftMarkdowns[state.releaseDraftAudience] || "";
+    }
+
+    function renderReleaseDraftAudience() {
+      const audienceName = state.releaseDraftAudience === "user" ? "用户版" : "开发者版";
+      $("#release-draft-markdown").value = currentReleaseDraftMarkdown();
+      $("#release-draft-markdown").setAttribute("aria-label", `编辑完整 Release ${audienceName} Markdown`);
+      $("#release-draft-audience-user").setAttribute("aria-pressed", String(state.releaseDraftAudience === "user"));
+      $("#release-draft-audience-developer").setAttribute("aria-pressed", String(state.releaseDraftAudience === "developer"));
+      syncReleaseDraftControls();
+    }
+
     function syncReleaseDraftControls() {
       const selectedRange = sameMarkdownRange(state.selectionRange, currentMarkdownRange());
+      const markdown = currentReleaseDraftMarkdown();
       $("#release-draft-generate").disabled = !selectedRange || state.releaseDraftBusy;
-      $("#release-draft-copy").disabled = !state.releaseDraftFresh || !state.releaseDraftMarkdown;
-      $("#release-draft-download").disabled = !state.releaseDraftFresh || !state.releaseDraftMarkdown;
+      $("#release-draft-copy").disabled = !state.releaseDraftFresh || !markdown.trim();
+      $("#release-draft-download").disabled = !state.releaseDraftFresh || !markdown.trim();
     }
 
     function invalidateReleaseDraft() {
       state.releaseDraftRevision += 1;
       state.releaseDraftFresh = false;
-      if (state.releaseDraftMarkdown) {
+      if (Object.values(state.releaseDraftMarkdowns).some((markdown) => markdown)) {
         $("#release-draft-status").textContent = "发布信息或变更内容已修改，请重新生成后再复制或下载。";
       }
+      syncReleaseDraftControls();
+    }
+
+    function updateReleaseDraftMarkdown() {
+      state.releaseDraftMarkdowns[state.releaseDraftAudience] = $("#release-draft-markdown").value;
+      if (state.releaseDraftBusy) state.releaseDraftRevision += 1;
       syncReleaseDraftControls();
     }
 
@@ -1157,6 +1187,7 @@
       const selectedCommits = state.commits.filter((commit) =>
         commit.included !== false && ($("#include-other").checked || commit.category !== "其他变更")
       );
+      const sameRange = sameMarkdownRange(state.releaseDraftRange, currentMarkdownRange());
       const payload = {
         repo: $("#repo").value.trim() || ".",
         from_tag: fromTag,
@@ -1174,31 +1205,48 @@
         docs_url: $("#docs-url").value.trim(),
         acknowledgements: $("#acknowledgements").value.trim(),
         upgrade_guide: upgradeGuide,
+        include_other: $("#include-other").checked,
+        audience: state.releaseDraftAudience,
+        markdowns: sameRange ? { ...state.releaseDraftMarkdowns } : { user: "", developer: "" },
+        generated_markdowns: sameRange ? { ...state.releaseDraftGeneratedMarkdowns } : { user: "", developer: "" },
         commits: selectedCommits
       };
       state.releaseDraftBusy = true;
       syncReleaseDraftControls();
-      $("#release-draft-status").textContent = "正在整理 Release Markdown…";
+      $("#release-draft-status").textContent = "正在整理用户版和开发者版 Release Markdown…";
       try {
-        const data = await requestJson("/api/release-draft", {
+        const data = await requestJson("/api/preview", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload)
         });
         if (revision !== state.releaseDraftRevision) {
-          $("#release-draft-status").textContent = "生成期间发布信息发生变化，请重新生成。";
+          $("#release-draft-status").textContent = "生成期间草稿内容发生变化，请重新生成。";
           return;
         }
-        state.releaseDraftMarkdown = data.markdown || "";
+        state.releaseDraftMarkdowns = data.markdowns && typeof data.markdowns === "object"
+          ? {
+            user: typeof data.markdowns.user === "string" ? data.markdowns.user : "",
+            developer: typeof data.markdowns.developer === "string" ? data.markdowns.developer : ""
+          }
+          : { user: data.markdown || "", developer: data.markdown || "" };
+        state.releaseDraftGeneratedMarkdowns = data.generated_markdowns && typeof data.generated_markdowns === "object"
+          ? {
+            user: typeof data.generated_markdowns.user === "string" ? data.generated_markdowns.user : "",
+            developer: typeof data.generated_markdowns.developer === "string" ? data.generated_markdowns.developer : ""
+          }
+          : { ...state.releaseDraftMarkdowns };
+        state.releaseDraftRange = currentMarkdownRange();
         state.releaseDraftTitle = data.draft?.title || payload.title || "release-notes";
         if (data.draft?.title && (!payload.title || payload.title === state.generatedTitle)) {
           $("#title").value = data.draft.title;
           state.generatedTitle = data.draft.title;
         }
-        state.releaseDraftFresh = Boolean(state.releaseDraftMarkdown.trim());
-        $("#release-draft-markdown").value = state.releaseDraftMarkdown;
+        state.releaseDraftFresh = Object.values(state.releaseDraftMarkdowns).some((markdown) => markdown.trim());
+        renderReleaseDraftAudience();
+        $("#release-draft-status").classList.remove("error");
         $("#release-draft-status").textContent = state.releaseDraftFresh
-          ? `已生成 ${data.draft?.version || data.draft?.to_ref || toTag} 的 Release 草稿，可复制或下载 Markdown。`
+          ? `已生成 ${data.draft?.version || data.draft?.to_ref || toTag} 的用户版和开发者版 Release 草稿；可切换版本、编辑后复制或下载。`
           : "没有生成 Markdown，请检查版本范围和变更内容。";
       } finally {
         state.releaseDraftBusy = false;
@@ -1207,16 +1255,18 @@
     }
 
     function downloadReleaseDraft() {
-      if (!state.releaseDraftFresh || !state.releaseDraftMarkdown) return;
-      const blob = new Blob([state.releaseDraftMarkdown], { type: "text/markdown;charset=utf-8" });
+      const markdown = currentReleaseDraftMarkdown();
+      if (!state.releaseDraftFresh || !markdown.trim()) return;
+      const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
       const safeName = state.releaseDraftTitle.replace(/[\/\\:*?"<>|\s]+/g, "-") || "release-notes";
-      link.download = `${safeName}.md`;
+      const audienceName = state.releaseDraftAudience === "user" ? "用户版" : "开发者版";
+      link.download = `${safeName}-${audienceName}.md`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      $("#release-draft-status").textContent = "Release Markdown 已下载。";
+      $("#release-draft-status").textContent = `${audienceName} Release Markdown 已下载。`;
     }
 
     function invalidateChecklistOutput({ previewChanged = false } = {}) {
@@ -2569,10 +2619,22 @@
     ].forEach((selector) => {
       $(selector).addEventListener("input", handleUpgradeGuideChange);
     });
+    $("#release-draft-audience-user").addEventListener("click", () => {
+      state.releaseDraftAudience = "user";
+      renderReleaseDraftAudience();
+    });
+    $("#release-draft-audience-developer").addEventListener("click", () => {
+      state.releaseDraftAudience = "developer";
+      renderReleaseDraftAudience();
+    });
+    $("#release-draft-markdown").addEventListener("input", updateReleaseDraftMarkdown);
     $("#release-draft-copy").addEventListener("click", async () => {
+      const markdown = currentReleaseDraftMarkdown();
+      if (!state.releaseDraftFresh || !markdown.trim()) return;
       try {
-        await navigator.clipboard.writeText(state.releaseDraftMarkdown);
-        $("#release-draft-status").textContent = "Release Markdown 已复制。";
+        await navigator.clipboard.writeText(markdown);
+        const audienceName = state.releaseDraftAudience === "user" ? "用户版" : "开发者版";
+        $("#release-draft-status").textContent = `${audienceName} Release Markdown 已复制。`;
       } catch (_) {
         $("#release-draft-status").textContent = "无法访问剪贴板，请从预览框手动复制 Markdown。";
       }

@@ -172,6 +172,19 @@ release-notes-studio web --repo .
 2. 在变更列表中修改发布摘要和补充说明，用分类下拉框调整分类，并选择要纳入说明的条目。搜索或分类筛选用于定位条目，是否导出由条目的纳入状态决定。需要关联开发记录时，在对应条目的「参考链接」区域填写链接标题和完整的 `http://` 或 `https://` 地址，点击「添加」即可；可添加多条，也可编辑或删除。条目预览会显示可点击的标题和地址，生成的 Markdown 会保留输入的标题与链接地址。
 3. 在右侧编辑 Markdown，检查预览，点击「下载当前版本」导出 `.md` 文件，或点击「复制当前版本」复制正文。用户版和开发者版可分别编辑。
 
+### 导出用户版和开发者版
+
+在 Markdown 编辑区上方切换「用户版」和「开发者版」，可以分别查看、编辑两份正文。「重新生成两版」会按当前版本范围和提交选择重新生成两种视图；同一范围内，未编辑的稿件会使用新生成内容，而相较上次生成内容有人工改动的稿件会整份保留，不会自动合并新提交。若要让人工编辑稿包含新增变更，请自行合并。切换版本范围后，会按新范围生成草稿。
+
+网页的「下载当前版本」一次只导出当前选中的一版；需要两份文件时，切换受众版本后分别下载。命令行可以一次预览并导出两版：
+
+```bash
+release-notes-studio audiences v1.0.0 v1.1.0 --repo . \
+  --preview both --export-dir ./release-notes
+```
+
+导出目录中会生成 `user.md` 和 `developer.md`。已有草稿需要根据当前 Git 版本重新生成时，加上 `--regenerate`；未编辑的稿件会更新，人工编辑过的稿件会整份保留，不会自动合并新提交。默认草稿工作区位于仓库内的 `.release-notes-studio/audience-variants/<目标版本>/`。
+
 ### 为 Release 草稿选择预发布阶段
 
 在网页的「完整 Release 草稿」卡片中，点击生成前选择「预发布阶段」和「阶段序号」。可选择正式版、Alpha 测试版、Beta 测试版或候选版 RC；序号默认为 `1`。正式版沿用目标版本标签，预发布阶段会把目标 Git 标签作为基础版本生成新标签，并保留标签前的 `v`。例如，目标标签为 `v2.1.0` 时选择 Beta 测试版和序号 `1`，会生成 `v2.1.0-beta.1`；选择候选版 RC 和序号 `2` 则生成 `v2.1.0-rc.2`。预发布标签要求目标版本为 `v1.2.3` 这样的三段式语义化版本。
@@ -346,7 +359,7 @@ release-notes-studio web --repo ./my-project --port 8080
 | --- | --- |
 | 生成带摘要、安装提示等字段的完整发布草稿 | `release-notes-studio release v1.0.0 v1.1.0 --repo . -o Release.md` |
 | 按 Git 版本范围整理升级概览 | `release-notes-studio upgrade v1.0.0 v1.1.0 --repo . -o 升级指南.md` |
-| 预览用户版和开发者版 | `release-notes-studio audiences v1.0.0 v1.1.0 --repo . --preview both` |
+| 预览并导出用户版和开发者版 | `release-notes-studio audiences v1.0.0 v1.1.0 --repo . --preview both --export-dir ./release-notes` |
 | 预览更新日志条目 | `release-notes-studio changelog v1.0.0 v1.1.0 --repo .` |
 
 ### 合并多个组件的版本总览

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class AudienceVariantsSmokeTest(unittest.TestCase):
     def test_cli_generates_edits_preserves_previews_and_exports_both_variants(self) -> None:
-        with tempfile.TemporaryDirectory(dir=ROOT) as temporary_directory:
+        with tempfile.TemporaryDirectory() as temporary_directory:
             temp = Path(temporary_directory)
             repo = temp / "示例项目"
             repo.mkdir()
