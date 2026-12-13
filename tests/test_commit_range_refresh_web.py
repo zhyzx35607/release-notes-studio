@@ -31,10 +31,13 @@ class CommitRangeRefreshWebTest(unittest.TestCase):
                 )
                 return result.stdout.strip()
 
-            def commit(filename: str, content: str, subject: str) -> str:
+            def commit(filename: str, content: str, subject: str, body: str = "") -> str:
                 (repo / filename).write_text(content, encoding="utf-8")
                 git("add", filename)
-                git("commit", "-qm", subject)
+                command = ["commit", "-qm", subject]
+                if body:
+                    command.extend(("-m", body))
+                git(*command)
                 return git("rev-parse", "HEAD")
 
             git("init", "-q")
@@ -107,6 +110,10 @@ class CommitRangeRefreshWebTest(unittest.TestCase):
                             self.fail("网页服务未在时限内启动")
                         time.sleep(0.05)
 
+                with urlopen(f"{base_url}/commit-range-draft", timeout=5) as response:
+                    page = response.read().decode("utf-8")
+                self.assertIn("from_ref: draftFromRef", page)
+
                 repo_payload = {"repo": str(repo)}
                 loaded = post(
                     "/api/commit-range-draft/load",
@@ -123,17 +130,72 @@ class CommitRangeRefreshWebTest(unittest.TestCase):
                 original_client_draft = copy.deepcopy(client_draft)
 
                 added_hash = commit("fix.txt", "修复内容\n", "fix: 修复新问题")
+                revert_hash = commit(
+                    "revert.txt",
+                    "撤销内容\n",
+                    'Revert "feat: 首次发布内容"',
+                    f"This reverts commit {target_hash}.",
+                )
                 refreshed = post(
                     "/api/commit-range-draft/refresh",
-                    {**repo_payload, "anchor_hash": loaded["anchor_hash"]},
+                    {
+                        **repo_payload,
+                        "from_ref": "v1.0",
+                        "anchor_hash": loaded["anchor_hash"],
+                    },
                 )
                 self.assertEqual(refreshed["anchor_hash"], loaded["anchor_hash"])
-                self.assertEqual([entry["hash"] for entry in refreshed["entries"]], [added_hash])
+                self.assertEqual(
+                    [entry["hash"] for entry in refreshed["entries"]],
+                    [added_hash, revert_hash],
+                )
                 self.assertEqual(refreshed["entries"][0]["subject"], "fix: 修复新问题")
+                self.assertEqual(
+                    refreshed["entries"][1]["revert"],
+                    {
+                        "source_hash": revert_hash,
+                        "target_hash": target_hash,
+                        "status": "exact_in_range",
+                        "target_in_range": True,
+                        "can_confirm_bidirectional": True,
+                    },
+                )
+
+                exported_entries = [
+                    dict(entry) for entry in loaded["entries"] + refreshed["entries"]
+                ]
+                target_entry = next(entry for entry in exported_entries if entry["hash"] == target_hash)
+                revert_entry = next(entry for entry in exported_entries if entry["hash"] == revert_hash)
+                target_entry["hidden"] = True
+                revert_entry["hidden"] = True
+                export_payload = {
+                    **repo_payload,
+                    "from_ref": "v1.0",
+                    "to_ref": refreshed["head_hash"],
+                    "title": loaded["title"],
+                    "entries": exported_entries,
+                }
+                hidden_preview = post("/api/commit-range-draft/preview", export_payload)
+                hidden_export = post("/api/commit-range-draft/export", export_payload)
+                self.assertEqual(hidden_preview["markdown"], hidden_export["markdown"])
+                self.assertNotIn("首次发布内容", hidden_preview["markdown"])
+                self.assertNotIn("Revert", hidden_preview["markdown"])
+                self.assertIn("修复新问题", hidden_preview["markdown"])
+
+                target_entry["hidden"] = False
+                revert_entry["hidden"] = False
+                restored = post("/api/commit-range-draft/export", export_payload)
+                self.assertIn("首次发布内容", restored["markdown"])
+                self.assertIn("Revert", restored["markdown"])
+                self.assertIn("feat", restored["markdown"])
 
                 unchanged = post(
                     "/api/commit-range-draft/refresh",
-                    {**repo_payload, "anchor_hash": refreshed["head_hash"]},
+                    {
+                        **repo_payload,
+                        "from_ref": "v1.0",
+                        "anchor_hash": refreshed["head_hash"],
+                    },
                 )
                 self.assertEqual(unchanged["head_hash"], refreshed["head_hash"])
                 self.assertEqual(unchanged["entries"], [])
@@ -146,7 +208,11 @@ class CommitRangeRefreshWebTest(unittest.TestCase):
                     with self.subTest(anchor_hash=stale_anchor):
                         status, error = post_error(
                             "/api/commit-range-draft/refresh",
-                            {**repo_payload, "anchor_hash": stale_anchor},
+                            {
+                                **repo_payload,
+                                "from_ref": "v1.0",
+                                "anchor_hash": stale_anchor,
+                            },
                         )
                         self.assertEqual(status, 400)
                         self.assertIn("请重新选择版本范围", error["error"])

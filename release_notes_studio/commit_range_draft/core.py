@@ -19,6 +19,12 @@ _CONVENTIONAL_PREFIX = re.compile(
 )
 _INTERNAL_PREFIX = re.compile(r"^(?:docs?|chore|refactor|test|build|ci|style)(?:\([^)]+\))?!?\s*[:：]", re.IGNORECASE)
 _FULL_COMMIT_HASH = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$", re.IGNORECASE)
+_REVERT_SUBJECT = re.compile(r"^revert(?:\s|:|$)", re.IGNORECASE)
+_REVERT_LINE = re.compile(
+    r"(?m)^This reverts commit ((?:[0-9a-f]{40}|[0-9a-f]{64}))\.\r?$",
+    re.IGNORECASE,
+)
+_REVERT_INDICATOR = re.compile(r"(?im)^This reverts commit\b")
 _RESELECT_RANGE_ERROR = "提交历史已变化，请重新选择版本范围。"
 
 
@@ -39,15 +45,20 @@ def resolve_commit_hash(repo: str | Path, ref: str) -> str:
     return result.stdout.decode("ascii").strip()
 
 
-def _normalize_entries(commits: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def _normalize_entries(
+    commits: Sequence[Mapping[str, Any]],
+    known_entries: Sequence[Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
+    bodies: dict[str, str] = {}
     for commit in commits:
         subject = str(commit.get("subject", "")).strip()
+        commit_hash = str(commit["hash"])
         entry_title = _CONVENTIONAL_PREFIX.sub("", subject, count=1).strip() or subject
         entries.append(
             {
-                "hash": commit["hash"],
-                "short_hash": commit.get("short_hash", str(commit["hash"])[:7]),
+                "hash": commit_hash,
+                "short_hash": commit.get("short_hash", commit_hash[:7]),
                 "subject": subject,
                 "title": entry_title,
                 "category": commit.get("category", "其他变更"),
@@ -56,6 +67,85 @@ def _normalize_entries(commits: Sequence[Mapping[str, Any]]) -> list[dict[str, A
                 "date": commit.get("date", ""),
             }
         )
+        bodies[commit_hash.lower()] = str(commit.get("body", ""))
+    return _add_revert_metadata(entries, known_entries=known_entries, bodies=bodies)
+
+
+def _add_revert_metadata(
+    entries: list[dict[str, Any]],
+    known_entries: Sequence[Mapping[str, Any]] | None = None,
+    bodies: Mapping[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    """Expose exact revert relationships without changing entry visibility or content."""
+    known_entries = known_entries or ()
+    bodies = bodies or {}
+    in_range_hashes = {str(entry.get("hash", "")).lower() for entry in entries}
+    in_range_hashes.update(str(entry.get("hash", "")).lower() for entry in known_entries)
+    parsed_targets: dict[str, str | None] = {}
+    ambiguous_sources: set[str] = set()
+    known_revert_sources: set[str] = set()
+    known_targets: set[str] = set()
+
+    for entry in known_entries:
+        source_hash = str(entry.get("hash", "")).lower()
+        revert = entry.get("revert")
+        if not source_hash or not isinstance(revert, Mapping):
+            continue
+        if revert.get("status") != "not_revert" and revert.get("source_hash"):
+            known_revert_sources.add(source_hash)
+        target_hash = revert.get("target_hash")
+        if isinstance(target_hash, str) and _FULL_COMMIT_HASH.fullmatch(target_hash):
+            known_targets.add(target_hash.lower())
+
+    for entry in entries:
+        source_hash = str(entry.get("hash", "")).lower()
+        body = bodies.get(source_hash, "")
+        matches = _REVERT_LINE.findall(body)
+        indicators = _REVERT_INDICATOR.findall(body)
+        if len(matches) == 1 and len(indicators) == 1:
+            parsed_targets[source_hash] = matches[0].lower()
+        elif indicators or _REVERT_SUBJECT.match(str(entry.get("subject", ""))):
+            parsed_targets[source_hash] = None
+            ambiguous_sources.add(source_hash)
+
+    target_hashes = {target for target in parsed_targets.values() if target is not None}
+    target_hashes.update(known_targets)
+    revert_sources = set(parsed_targets) | ambiguous_sources | known_revert_sources
+    for entry in entries:
+        source_hash = str(entry.get("hash", "")).lower()
+        if source_hash not in parsed_targets:
+            entry["revert"] = {
+                "source_hash": None,
+                "target_hash": None,
+                "status": "not_revert",
+                "target_in_range": None,
+                "can_confirm_bidirectional": False,
+            }
+            continue
+
+        target_hash = parsed_targets[source_hash]
+        target_in_range = target_hash in in_range_hashes if target_hash is not None else None
+        can_confirm_bidirectional = False
+        if target_hash is None:
+            status = "manual_review"
+        elif (
+            target_hash in revert_sources
+            or source_hash in target_hashes
+        ):
+            status = "chain_review"
+        elif not target_in_range:
+            status = "target_out_of_range"
+        else:
+            status = "exact_in_range"
+            can_confirm_bidirectional = True
+
+        entry["revert"] = {
+            "source_hash": source_hash,
+            "target_hash": target_hash,
+            "status": status,
+            "target_in_range": target_in_range,
+            "can_confirm_bidirectional": can_confirm_bidirectional,
+        }
     return entries
 
 
@@ -85,6 +175,7 @@ def read_new_commits(
     repo: str | Path,
     anchor_hash: str,
     rules: Sequence[Mapping[str, str]] | Mapping[str, str] | None = None,
+    known_entries: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """读取固定提交锚点之后、当前 HEAD 及之前新增的草稿条目。"""
     repo_path = Path(repo).expanduser().resolve()
@@ -113,7 +204,7 @@ def read_new_commits(
     return {
         "anchor_hash": resolved_anchor,
         "head_hash": head_hash,
-        "entries": _normalize_entries(commits),
+        "entries": _normalize_entries(commits, known_entries=known_entries),
     }
 
 

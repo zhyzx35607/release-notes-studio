@@ -38,6 +38,18 @@
     .entry-title { margin-top: 0; font-size: 13px; font-weight: 600; }
     .entry-meta { margin-top: 5px; overflow-wrap: anywhere; }
     .entry select { margin-top: 0; font-size: 12px; }
+    .revert-presentation { grid-column: 1 / -1; min-width: 0; margin-top: 2px; }
+    .revert-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+    .revert-badge { padding: 2px 7px; border-radius: 999px; background: #e8f3eb; color: #245c3f; font-size: 11px; font-weight: 700; }
+    .revert-badge.review { background: #fff2dc; color: #815a14; }
+    .revert-badge.outside { background: #fbe8e5; color: #8a3730; }
+    .revert-view { margin-top: 7px; padding: 5px 9px; font-size: 12px; }
+    .revert-details { margin-top: 7px; padding: 10px; border: 1px solid #e1e8e3; border-radius: 7px; background: #f8faf8; }
+    .revert-detail { margin: 0 0 8px; color: #59675f; font-size: 12px; overflow-wrap: anywhere; }
+    .revert-detail:last-child { margin-bottom: 0; }
+    .revert-action { margin: 0 0 8px; padding: 6px 9px; font-size: 12px; }
+    .new-entry-card { display: grid; gap: 6px; }
+    .new-entry-card .revert-presentation { margin: 0 0 0 25px; }
     .hidden-toggle { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; font-weight: 600; }
     .hidden-toggle input, .merge-toggle input { width: 16px; height: 16px; margin: 0; accent-color: #176b4b; }
     .entry.is-hidden { opacity: .62; }
@@ -90,6 +102,7 @@
 
     <section id="editor" class="panel" hidden aria-label="编辑发布说明条目">
       <div class="section-heading"><h2>编辑条目</h2><span id="entry-count" class="count"></span></div>
+      <p class="hint">撤销关系只按提交正文中的完整哈希关联，不根据标题推断。范围外目标、连续撤销或无法唯一识别的关系需要人工核对；不会自动隐藏条目。完整哈希只确认 Git 撤销提交指向某提交，不证明相关改动后来未被重新引入。</p>
       <section class="refresh-panel" aria-label="检查新增提交">
         <p id="refresh-anchor" class="refresh-anchor">当前检查锚点：尚未读取提交范围。</p>
         <div class="actions">
@@ -139,6 +152,7 @@
     const categories = ['新增功能', '修复', '其他变更'];
     let draftEntries = [];
     let draftLoaded = false;
+    let draftFromRef = '';
     let anchorHash = '';
     let newCommits = [];
     let pendingHeadHash = '';
@@ -162,6 +176,157 @@
     function setStatus(message, isError = false) {
       status.textContent = message;
       status.classList.toggle('error', isError);
+    }
+
+    function buildRevertAnnotations(entries) {
+      const byHash = new Map(entries
+        .filter(entry => typeof entry.hash === 'string')
+        .map(entry => [entry.hash.toLowerCase(), entry]));
+      const annotations = new Map(entries
+        .filter(entry => typeof entry.hash === 'string')
+        .map(entry => [entry.hash.toLowerCase(), []]));
+      const addAnnotation = (entry, relation) => {
+        const key = entry.hash.toLowerCase();
+        if (annotations.has(key)) annotations.get(key).push(relation);
+      };
+
+      for (const source of entries) {
+        const metadata = source.revert;
+        if (!metadata || metadata.status === 'not_revert') continue;
+        const sourceHash = typeof source.hash === 'string' ? source.hash : '';
+        const targetHash = typeof metadata.target_hash === 'string' ? metadata.target_hash : '';
+        const target = targetHash ? byHash.get(targetHash.toLowerCase()) || null : null;
+        const sourceMatches = typeof metadata.source_hash === 'string'
+          && metadata.source_hash.toLowerCase() === sourceHash.toLowerCase();
+        let kind = 'review';
+        let note = '撤销元数据不完整或状态未知，请人工核对提交正文与完整哈希。';
+
+        if (!sourceMatches) {
+          note = '撤销元数据中的来源哈希与当前条目不一致，请人工核对。';
+        } else if (metadata.status === 'exact_in_range') {
+          if (metadata.can_confirm_bidirectional === true && target && target.revert?.status === 'not_revert') {
+            kind = 'confirmed';
+            note = '完整哈希确认 Git 撤销提交指向该提交；标题仅供阅读，不用于判断。此关联不证明相关改动后来未被重新引入。';
+          } else if (!target) {
+            note = '元数据称目标在本范围内，但当前条目列表中未找到该哈希，请人工核对。';
+          } else {
+            note = '目标本身也带有撤销关系，可能属于连续撤销；请人工核对，不作为可确认的一对关系。';
+          }
+        } else if (metadata.status === 'target_out_of_range') {
+          if (!target) {
+            kind = 'outside';
+            note = '撤销目标不在本次说明范围或当前待处理新增提交中，无法确认双向关系；不会按标题猜测目标。';
+          } else if (target.revert?.status === 'not_revert') {
+            kind = 'confirmed';
+            note = '目标来自另一段已加载提交；依据双方完整哈希确认 Git 撤销提交的指向，标题仅供阅读，不用于判断。此关联不证明相关改动后来未被重新引入。';
+          } else {
+            note = '目标虽在已加载条目中，但其撤销状态不明确或涉及另一条撤销关系，请人工核对。';
+          }
+        } else if (metadata.status === 'chain_review') {
+          note = '检测到连续或交叉撤销关系，需要人工核对；不能安全地自动确认成对关系。';
+        } else if (metadata.status === 'manual_review') {
+          note = '提交中的撤销目标无法唯一识别，需要人工核对；不会根据标题推断。';
+        }
+
+        const relation = { kind, note, sourceHash, targetHash, source, target };
+        addAnnotation(source, relation);
+        if (target) addAnnotation(target, relation);
+      }
+      return annotations;
+    }
+
+    function entryDescription(entry) {
+      if (!entry) return '未找到条目';
+      const hash = entry.short_hash || entry.hash || '未知哈希';
+      const subject = entry.subject || '';
+      return subject ? `${hash} · ${subject}` : hash;
+    }
+
+    function appendRevertPresentation(container, entry, relations, isDraftEntry = false) {
+      if (!relations || !relations.length) return;
+      const entryHash = entry.hash.toLowerCase();
+      const presentation = document.createElement('div');
+      presentation.className = 'revert-presentation';
+      const badges = document.createElement('div');
+      badges.className = 'revert-badges';
+      const uniqueRelations = [...new Set(relations)];
+
+      for (const relation of uniqueRelations) {
+        const isSource = relation.sourceHash.toLowerCase() === entryHash;
+        const badge = document.createElement('span');
+        badge.className = `revert-badge${relation.kind === 'confirmed' ? '' : relation.kind === 'outside' ? ' outside' : ' review'}`;
+        if (relation.kind === 'confirmed') {
+          badge.textContent = isSource ? '撤销了此提交' : '已被撤销';
+        } else if (relation.kind === 'outside' && isSource) {
+          badge.textContent = '撤销目标不在本范围';
+        } else {
+          badge.textContent = '撤销关系需人工核对';
+        }
+        badges.append(badge);
+      }
+
+      const viewButton = document.createElement('button');
+      viewButton.type = 'button';
+      viewButton.className = 'revert-view';
+      viewButton.textContent = '查看撤销关系';
+      viewButton.setAttribute('aria-expanded', 'false');
+      const details = document.createElement('div');
+      details.className = 'revert-details';
+      details.hidden = true;
+
+      for (const relation of uniqueRelations) {
+        const isSource = relation.sourceHash.toLowerCase() === entryHash;
+        const description = document.createElement('p');
+        description.className = 'revert-detail';
+        if (relation.targetHash) {
+          description.textContent = `撤销提交：${entryDescription(relation.source)} → 目标提交：${entryDescription(relation.target)}（${relation.targetHash}）。${relation.note}`;
+        } else {
+          description.textContent = `提交：${entryDescription(relation.source)}。${relation.note}`;
+        }
+        details.append(description);
+
+        const pairHashes = new Set([relation.sourceHash.toLowerCase(), relation.targetHash.toLowerCase()]);
+        const pairEntries = draftEntries.filter(item => pairHashes.has(item.hash.toLowerCase()));
+        const canTogglePair = relation.kind === 'confirmed'
+          && relation.targetHash
+          && pairHashes.size === 2
+          && pairEntries.length === 2
+          && isDraftEntry;
+        if (canTogglePair) {
+          const action = document.createElement('button');
+          action.type = 'button';
+          action.className = 'revert-action';
+          const bothHidden = pairEntries.every(item => item.hidden);
+          action.textContent = bothHidden ? '恢复这两条' : '从本次说明中排除这两条';
+          action.addEventListener('click', () => setPairHidden(relation, !bothHidden));
+          details.append(action);
+        } else if (relation.kind === 'confirmed') {
+          const actionHint = document.createElement('p');
+          actionHint.className = 'revert-detail';
+          actionHint.textContent = '关联提交尚未全部加入草稿；加入后可通过现有隐藏状态将两条一并排除或恢复。';
+          details.append(actionHint);
+        }
+      }
+
+      viewButton.addEventListener('click', () => {
+        details.hidden = !details.hidden;
+        viewButton.textContent = details.hidden ? '查看撤销关系' : '收起撤销关系';
+        viewButton.setAttribute('aria-expanded', String(!details.hidden));
+      });
+      presentation.append(badges, viewButton, details);
+      container.append(presentation);
+    }
+
+    function setPairHidden(relation, hidden) {
+      draftEntries = collectEditedEntries();
+      const hashes = new Set([relation.sourceHash.toLowerCase(), relation.targetHash.toLowerCase()]);
+      if (hashes.size !== 2) return;
+      const matchedEntries = draftEntries.filter(entry => hashes.has(entry.hash.toLowerCase()));
+      if (matchedEntries.length !== 2) return;
+      draftEntries = draftEntries.map(entry => hashes.has(entry.hash.toLowerCase()) ? { ...entry, hidden } : entry);
+      renderEntries();
+      invalidatePreview();
+      setStatus(hidden ? '已将关联的两条提交从本次说明中排除。' : '已恢复关联的两条提交。');
     }
 
     async function loadRefs() {
@@ -196,7 +361,10 @@
       newCommitsPanel.hidden = newCommits.length === 0;
       newCommitCount.textContent = `${newCommits.length} 条待处理`;
       newEntryList.replaceChildren();
+      const annotations = buildRevertAnnotations([...draftEntries, ...newCommits]);
       for (const entry of newCommits) {
+        const item = document.createElement('div');
+        item.className = 'new-entry-card';
         const label = document.createElement('label');
         label.className = 'new-entry';
 
@@ -217,13 +385,16 @@
           .filter(Boolean).join(' · ');
         main.append(title, metadata);
         label.append(checkbox, main);
-        newEntryList.append(label);
+        item.append(label);
+        appendRevertPresentation(item, entry, annotations.get(entry.hash.toLowerCase()), false);
+        newEntryList.append(item);
       }
       addSelectedButton.disabled = !newCommits.some(entry => entry.selected);
     }
 
     function renderEntries() {
       entryList.replaceChildren();
+      const annotations = buildRevertAnnotations([...draftEntries, ...newCommits]);
       for (const [index, entry] of draftEntries.entries()) {
         const card = document.createElement('article');
         card.className = `entry${entry.hidden ? ' is-hidden' : ''}`;
@@ -271,6 +442,7 @@
         hiddenLabel.append(hidden, hiddenText);
 
         card.append(main, category, hiddenLabel);
+        appendRevertPresentation(card, entry, annotations.get(entry.hash.toLowerCase()), true);
         entryList.append(card);
       }
       document.querySelector('#entry-count').textContent = `${draftEntries.length} 条提交`;
@@ -312,6 +484,7 @@
         draftEntries = collectEditedEntries();
         const data = await postJson('/api/commit-range-draft/refresh', {
           repo: repoInput.value.trim() || '.',
+          from_ref: draftFromRef,
           anchor_hash: anchorHash
         });
         if (
@@ -390,6 +563,7 @@
         };
         const data = await postJson('/api/commit-range-draft/load', payload);
         draftEntries = (data.entries || []).map(entry => ({ ...entry }));
+        draftFromRef = payload.from_ref;
         anchorHash = data.anchor_hash || '';
         pendingHeadHash = anchorHash;
         newCommits = [];
@@ -405,6 +579,7 @@
         setStatus(`已读取 ${draftEntries.length} 条提交，可编辑后生成预览。`);
       } catch (error) {
         draftLoaded = false;
+        draftFromRef = '';
         editor.hidden = true;
         setStatus(`读取草稿失败：${error.message}`, true);
       } finally {
@@ -470,6 +645,8 @@
       const card = event.target.closest('.entry');
       if (card && event.target.dataset.field === 'hidden') {
         card.classList.toggle('is-hidden', event.target.checked);
+        draftEntries = collectEditedEntries();
+        renderEntries();
       }
       invalidatePreview();
     });
