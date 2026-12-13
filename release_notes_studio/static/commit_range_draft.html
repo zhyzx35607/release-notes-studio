@@ -42,6 +42,14 @@
     .hidden-toggle input, .merge-toggle input { width: 16px; height: 16px; margin: 0; accent-color: #176b4b; }
     .entry.is-hidden { opacity: .62; }
     .merge-toggle { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; color: #59675f; font-size: 12px; font-weight: 600; }
+    .refresh-panel { margin: 16px 0 20px; padding: 14px; border: 1px solid #dbe3de; border-radius: 9px; background: #f8faf8; }
+    .refresh-anchor { margin: 0; color: #59675f; font-size: 12px; overflow-wrap: anywhere; }
+    #new-entry-list { display: grid; gap: 7px; margin-top: 12px; }
+    .new-entry { display: flex; align-items: flex-start; gap: 9px; padding: 10px; border: 1px solid #e1e8e3; border-radius: 7px; background: white; cursor: pointer; }
+    .new-entry input { flex: 0 0 16px; width: 16px; height: 16px; margin: 3px 0 0; accent-color: #176b4b; }
+    .new-entry-main { min-width: 0; }
+    .new-entry-title { display: block; color: #263a30; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+    .new-entry-meta { display: block; margin-top: 3px; color: #748078; font-size: 11px; overflow-wrap: anywhere; }
     #markdown-output { max-height: 520px; overflow: auto; margin: 12px 0 0; padding: 15px; border: 1px solid #e1e8e3; border-radius: 8px; background: #f8faf8; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.6 ui-monospace, "SFMono-Regular", Consolas, monospace; }
     [hidden] { display: none !important; }
     @media (max-width: 720px) {
@@ -82,6 +90,18 @@
 
     <section id="editor" class="panel" hidden aria-label="编辑发布说明条目">
       <div class="section-heading"><h2>编辑条目</h2><span id="entry-count" class="count"></span></div>
+      <section class="refresh-panel" aria-label="检查新增提交">
+        <p id="refresh-anchor" class="refresh-anchor">当前检查锚点：尚未读取提交范围。</p>
+        <div class="actions">
+          <button id="refresh" class="primary" disabled>检查新增提交</button>
+          <span id="refresh-count" class="count"></span>
+        </div>
+        <div id="new-commits-panel" hidden>
+          <div class="section-heading"><h3>新增提交</h3><span id="new-commit-count" class="count"></span></div>
+          <div id="new-entry-list"></div>
+          <div class="actions"><button id="add-selected" disabled>加入所选条目</button></div>
+        </div>
+      </section>
       <div id="entry-list"></div>
       <div class="actions">
         <button id="preview" class="primary">生成预览</button>
@@ -104,14 +124,24 @@
     const loadButton = document.querySelector('#load');
     const previewButton = document.querySelector('#preview');
     const downloadButton = document.querySelector('#download');
+    const refreshButton = document.querySelector('#refresh');
+    const addSelectedButton = document.querySelector('#add-selected');
     const status = document.querySelector('#status');
     const editor = document.querySelector('#editor');
     const entryList = document.querySelector('#entry-list');
+    const refreshAnchor = document.querySelector('#refresh-anchor');
+    const refreshCount = document.querySelector('#refresh-count');
+    const newCommitsPanel = document.querySelector('#new-commits-panel');
+    const newCommitCount = document.querySelector('#new-commit-count');
+    const newEntryList = document.querySelector('#new-entry-list');
     const outputPanel = document.querySelector('#preview-panel');
     const markdownOutput = document.querySelector('#markdown-output');
     const categories = ['新增功能', '修复', '其他变更'];
     let draftEntries = [];
     let draftLoaded = false;
+    let anchorHash = '';
+    let newCommits = [];
+    let pendingHeadHash = '';
     let refsRequest = 0;
 
     async function requestJson(url, options = {}) {
@@ -157,6 +187,39 @@
       outputPanel.hidden = true;
       downloadButton.disabled = true;
       if (draftLoaded) setStatus('草稿已修改，请重新生成预览后下载。');
+    }
+
+    function renderRefreshState() {
+      refreshAnchor.textContent = anchorHash
+        ? `草稿已检查至提交：${anchorHash}`
+        : '草稿检查位置：尚未读取提交范围。';
+      newCommitsPanel.hidden = newCommits.length === 0;
+      newCommitCount.textContent = `${newCommits.length} 条待处理`;
+      newEntryList.replaceChildren();
+      for (const entry of newCommits) {
+        const label = document.createElement('label');
+        label.className = 'new-entry';
+
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = Boolean(entry.selected);
+        checkbox.dataset.hash = entry.hash;
+        checkbox.setAttribute('aria-label', `选择提交 ${entry.short_hash || entry.hash}`);
+
+        const main = document.createElement('span');
+        main.className = 'new-entry-main';
+        const title = document.createElement('span');
+        title.className = 'new-entry-title';
+        title.textContent = entry.title || entry.subject || entry.hash;
+        const metadata = document.createElement('span');
+        metadata.className = 'new-entry-meta';
+        metadata.textContent = [entry.short_hash || entry.hash, entry.subject, entry.author, entry.date]
+          .filter(Boolean).join(' · ');
+        main.append(title, metadata);
+        label.append(checkbox, main);
+        newEntryList.append(label);
+      }
+      addSelectedButton.disabled = !newCommits.some(entry => entry.selected);
     }
 
     function renderEntries() {
@@ -213,10 +276,8 @@
       document.querySelector('#entry-count').textContent = `${draftEntries.length} 条提交`;
     }
 
-    function collectPayload() {
-      const title = titleInput.value.trim();
-      if (!title) throw new Error('请填写发布说明标题。');
-      const entries = draftEntries.map((entry, index) => {
+    function collectEditedEntries() {
+      return draftEntries.map((entry, index) => {
         const card = entryList.querySelector(`[data-index="${index}"]`);
         return {
           ...entry,
@@ -225,14 +286,96 @@
           hidden: card.querySelector('[data-field="hidden"]').checked
         };
       });
+    }
+
+    function collectPayload() {
+      const title = titleInput.value.trim();
+      if (!title) throw new Error('请填写发布说明标题。');
       return {
         repo: repoInput.value.trim() || '.',
         from_ref: fromInput.value.trim(),
         to_ref: toInput.value.trim(),
         title,
-        entries,
+        entries: collectEditedEntries(),
         merge_duplicates: document.querySelector('#merge-duplicates').checked
       };
+    }
+
+    async function refreshDraft() {
+      if (!draftLoaded || !anchorHash) {
+        setStatus('请先读取提交范围，再检查新增提交。', true);
+        return;
+      }
+      refreshButton.disabled = true;
+      setStatus('正在检查新增提交…');
+      try {
+        draftEntries = collectEditedEntries();
+        const data = await postJson('/api/commit-range-draft/refresh', {
+          repo: repoInput.value.trim() || '.',
+          anchor_hash: anchorHash
+        });
+        if (
+          typeof data.anchor_hash !== 'string'
+          || data.anchor_hash.toLowerCase() !== anchorHash.toLowerCase()
+          || typeof data.head_hash !== 'string'
+          || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(data.head_hash)
+          || !Array.isArray(data.entries)
+        ) {
+          throw new Error('新增提交响应格式无效。');
+        }
+        const knownHashes = new Set([
+          ...draftEntries.map(entry => entry.hash),
+          ...newCommits.map(entry => entry.hash)
+        ]);
+        const newlyFound = [];
+        for (const entry of data.entries) {
+          if (!entry || typeof entry.hash !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(entry.hash)) {
+            throw new Error('新增提交响应格式无效。');
+          }
+          if (!knownHashes.has(entry.hash)) {
+            newlyFound.push({ ...entry, selected: false });
+            knownHashes.add(entry.hash);
+          }
+        }
+        newCommits = [...newCommits, ...newlyFound];
+        anchorHash = data.head_hash;
+        pendingHeadHash = data.head_hash;
+        toInput.value = data.head_hash;
+        renderRefreshState();
+        document.querySelector('#refresh-count').textContent = `本次检查新增 ${newlyFound.length} 条`;
+        outputPanel.hidden = true;
+        downloadButton.disabled = true;
+        if (newlyFound.length) {
+          setStatus(`检查完成，发现 ${newlyFound.length} 条新增提交。`);
+        } else {
+          setStatus(`检查完成，本次没有新增提交；${newCommits.length} 条待处理提交仍保留。`);
+        }
+      } catch (error) {
+        setStatus(`检查新增提交失败：${error.message}`, true);
+      } finally {
+        refreshButton.disabled = false;
+      }
+    }
+
+    function addSelectedCommits() {
+      const selected = newCommits.filter(entry => entry.selected);
+      if (!selected.length) return;
+      draftEntries = collectEditedEntries();
+      draftEntries.push(...selected.map(entry => {
+        const addedEntry = { ...entry };
+        delete addedEntry.selected;
+        return addedEntry;
+      }));
+      const selectedHashes = new Set(selected.map(entry => entry.hash));
+      newCommits = newCommits.filter(entry => !selectedHashes.has(entry.hash));
+      if (pendingHeadHash) {
+        anchorHash = pendingHeadHash;
+        toInput.value = pendingHeadHash;
+      }
+      renderEntries();
+      renderRefreshState();
+      invalidatePreview();
+      setStatus(`已将 ${selected.length} 条提交加入草稿。`);
     }
 
     async function loadDraft() {
@@ -247,9 +390,15 @@
         };
         const data = await postJson('/api/commit-range-draft/load', payload);
         draftEntries = (data.entries || []).map(entry => ({ ...entry }));
+        anchorHash = data.anchor_hash || '';
+        pendingHeadHash = anchorHash;
+        newCommits = [];
+        document.querySelector('#refresh-count').textContent = '尚未检查新增提交';
         titleInput.value = data.title;
         draftLoaded = true;
         renderEntries();
+        renderRefreshState();
+        refreshButton.disabled = !anchorHash;
         editor.hidden = false;
         outputPanel.hidden = true;
         downloadButton.disabled = true;
@@ -306,7 +455,16 @@
     loadButton.addEventListener('click', loadDraft);
     previewButton.addEventListener('click', previewDraft);
     downloadButton.addEventListener('click', downloadMarkdown);
+    refreshButton.addEventListener('click', refreshDraft);
+    addSelectedButton.addEventListener('click', addSelectedCommits);
     repoInput.addEventListener('change', loadRefs);
+    newEntryList.addEventListener('change', event => {
+      if (event.target.type !== 'checkbox') return;
+      const entry = newCommits.find(item => item.hash === event.target.dataset.hash);
+      if (!entry) return;
+      entry.selected = event.target.checked;
+      addSelectedButton.disabled = !newCommits.some(item => item.selected);
+    });
     entryList.addEventListener('input', invalidatePreview);
     entryList.addEventListener('change', event => {
       const card = event.target.closest('.entry');
@@ -317,6 +475,8 @@
     });
     titleInput.addEventListener('input', invalidatePreview);
     document.querySelector('#merge-duplicates').addEventListener('change', invalidatePreview);
+    fromInput.addEventListener('input', invalidatePreview);
+    toInput.addEventListener('input', invalidatePreview);
 
     async function initialize() {
       try {

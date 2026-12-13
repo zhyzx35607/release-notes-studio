@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -17,20 +18,28 @@ _CONVENTIONAL_PREFIX = re.compile(
     re.IGNORECASE,
 )
 _INTERNAL_PREFIX = re.compile(r"^(?:docs?|chore|refactor|test|build|ci|style)(?:\([^)]+\))?!?\s*[:：]", re.IGNORECASE)
+_FULL_COMMIT_HASH = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$", re.IGNORECASE)
+_RESELECT_RANGE_ERROR = "提交历史已变化，请重新选择版本范围。"
 
 
-def read_draft(
-    repo: str | Path,
-    from_ref: str,
-    to_ref: str,
-    title: str | None = None,
-    rules: Sequence[Mapping[str, str]] | Mapping[str, str] | None = None,
-) -> dict[str, Any]:
-    """读取起点之后、终点及之前的真实提交并构造草稿条目。"""
-    if title is not None and (not isinstance(title, str) or not title.strip()):
-        raise ValueError("发布说明标题不能为空。")
+def resolve_commit_hash(repo: str | Path, ref: str) -> str:
+    """将 Git 引用解析为完整提交哈希。"""
+    if not isinstance(ref, str) or not ref.strip():
+        raise ValueError("请指定有效的 Git 标签或提交。")
 
-    commits = classify_commits(collect_commits(repo, from_ref, to_ref), rules)
+    result = subprocess.run(
+        ["git", "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
+        cwd=Path(repo).expanduser().resolve(),
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if result.returncode:
+        raise ValueError(f"无法在仓库中解析版本“{ref}”，请检查标签或提交是否存在")
+    return result.stdout.decode("ascii").strip()
+
+
+def _normalize_entries(commits: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for commit in commits:
         subject = str(commit.get("subject", "")).strip()
@@ -47,12 +56,64 @@ def read_draft(
                 "date": commit.get("date", ""),
             }
         )
+    return entries
+
+
+def read_draft(
+    repo: str | Path,
+    from_ref: str,
+    to_ref: str,
+    title: str | None = None,
+    rules: Sequence[Mapping[str, str]] | Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """读取起点之后、终点及之前的真实提交并构造草稿条目。"""
+    if title is not None and (not isinstance(title, str) or not title.strip()):
+        raise ValueError("发布说明标题不能为空。")
+
+    commits = classify_commits(collect_commits(repo, from_ref, to_ref), rules)
+    entries = _normalize_entries(commits)
 
     return {
         "from_ref": from_ref,
         "to_ref": to_ref,
         "title": (title or f"{to_ref} 发布说明").strip(),
         "entries": entries,
+    }
+
+
+def read_new_commits(
+    repo: str | Path,
+    anchor_hash: str,
+    rules: Sequence[Mapping[str, str]] | Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """读取固定提交锚点之后、当前 HEAD 及之前新增的草稿条目。"""
+    repo_path = Path(repo).expanduser().resolve()
+    if not isinstance(anchor_hash, str) or not _FULL_COMMIT_HASH.fullmatch(anchor_hash):
+        raise ValueError(_RESELECT_RANGE_ERROR)
+
+    try:
+        resolved_anchor = resolve_commit_hash(repo_path, anchor_hash)
+    except ValueError:
+        raise ValueError(_RESELECT_RANGE_ERROR) from None
+    if resolved_anchor.lower() != anchor_hash.lower():
+        raise ValueError(_RESELECT_RANGE_ERROR)
+
+    head_hash = resolve_commit_hash(repo_path, "HEAD")
+    ancestry = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", resolved_anchor, head_hash],
+        cwd=repo_path,
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if ancestry.returncode:
+        raise ValueError(_RESELECT_RANGE_ERROR)
+
+    commits = classify_commits(collect_commits(repo_path, resolved_anchor, head_hash), rules)
+    return {
+        "anchor_hash": resolved_anchor,
+        "head_hash": head_hash,
+        "entries": _normalize_entries(commits),
     }
 
 

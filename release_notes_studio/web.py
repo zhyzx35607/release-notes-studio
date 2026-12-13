@@ -25,7 +25,9 @@ from .release_draft import generate_release_draft, render_markdown as render_rel
 from .commit_range_draft import (
     apply_edits as apply_commit_range_draft_edits,
     read_draft as read_commit_range_draft,
+    read_new_commits,
     render_markdown as render_commit_range_draft_markdown,
+    resolve_commit_hash,
 )
 from .announcement_widget import build_widget_archive, build_widget_files
 from .release_checklist import initialize_items, pending_count, preview_items
@@ -807,7 +809,8 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 "/api/release-draft",
                 "/api/announcement-widget/preview", "/api/announcement-widget/export",
                 "/api/release-draft/upgrade-guide",
-                "/api/commit-range-draft/load", "/api/commit-range-draft/preview",
+                "/api/commit-range-draft/load", "/api/commit-range-draft/refresh",
+                "/api/commit-range-draft/preview",
                 "/api/commit-range-draft/export",
                 "/api/tag-compare",
                 "/api/illustrated/draft", "/api/illustrated/assets", "/api/illustrated/export",
@@ -847,6 +850,16 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 payload = json.loads(self.rfile.read(length))
                 if not isinstance(payload, dict):
                     raise ValueError("请求内容必须是 JSON 对象。")
+                if path == "/api/commit-range-draft/refresh":
+                    repository = self._repo_for(payload.get("repo"))
+                    anchor_hash = payload.get("anchor_hash")
+                    if not isinstance(anchor_hash, str) or not anchor_hash.strip():
+                        raise ValueError("请先读取提交范围，再检查新增提交。")
+                    rules = payload.get("rules")
+                    if rules is not None and not isinstance(rules, (dict, list)):
+                        raise ValueError("分类规则格式无效。")
+                    self._send_json(200, read_new_commits(repository, anchor_hash, rules=rules))
+                    return
                 if path in {
                     "/api/commit-range-draft/load",
                     "/api/commit-range-draft/preview",
@@ -872,12 +885,22 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         rules=rules,
                     )
                     if path == "/api/commit-range-draft/load":
+                        draft["anchor_hash"] = resolve_commit_hash(repository, to_ref)
                         self._send_json(200, draft)
                         return
                     entries = payload.get("entries")
                     if not isinstance(entries, list):
                         raise ValueError("草稿条目必须是列表。")
-                    edited_entries = apply_commit_range_draft_edits(draft["entries"], entries)
+                    submitted_hashes = {
+                        str(entry.get("hash", "")).strip()
+                        for entry in entries
+                        if isinstance(entry, dict)
+                    }
+                    selected_git_entries = [
+                        entry for entry in draft["entries"]
+                        if entry["hash"] in submitted_hashes
+                    ]
+                    edited_entries = apply_commit_range_draft_edits(selected_git_entries, entries)
                     merge_duplicates = payload.get("merge_duplicates", False)
                     if not isinstance(merge_duplicates, bool):
                         raise ValueError("合并重复条目选项必须是布尔值。")
