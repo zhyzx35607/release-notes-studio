@@ -855,10 +855,58 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     anchor_hash = payload.get("anchor_hash")
                     if not isinstance(anchor_hash, str) or not anchor_hash.strip():
                         raise ValueError("请先读取提交范围，再检查新增提交。")
+                    if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", anchor_hash, re.IGNORECASE):
+                        raise ValueError("提交历史已变化，请重新选择版本范围。")
+                    try:
+                        resolved_anchor = resolve_commit_hash(repository, anchor_hash)
+                    except ValueError:
+                        raise ValueError("提交历史已变化，请重新选择版本范围。") from None
+                    if resolved_anchor.lower() != anchor_hash.lower():
+                        raise ValueError("提交历史已变化，请重新选择版本范围。")
                     rules = payload.get("rules")
                     if rules is not None and not isinstance(rules, (dict, list)):
                         raise ValueError("分类规则格式无效。")
-                    self._send_json(200, read_new_commits(repository, anchor_hash, rules=rules))
+                    known_entries = None
+                    from_ref = payload.get("from_ref")
+                    if from_ref is not None:
+                        if not isinstance(from_ref, str) or not from_ref.strip():
+                            raise ValueError("起始引用必须是非空文本。")
+                        known_entries = read_commit_range_draft(
+                            repository,
+                            from_ref.strip(),
+                            anchor_hash,
+                            rules=rules,
+                        )["entries"]
+                    else:
+                        known_hashes = payload.get("known_hashes")
+                        if known_hashes is None and "entries" in payload:
+                            client_entries = payload.get("entries")
+                            if not isinstance(client_entries, list):
+                                raise ValueError("已加载草稿条目必须是列表。")
+                            known_hashes = [
+                                entry.get("hash")
+                                for entry in client_entries
+                                if isinstance(entry, dict)
+                            ]
+                            if len(known_hashes) != len(client_entries):
+                                raise ValueError("每个已加载草稿条目都必须是对象。")
+                        if known_hashes is not None:
+                            if not isinstance(known_hashes, list) or any(
+                                not isinstance(commit_hash, str)
+                                or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit_hash, re.IGNORECASE)
+                                for commit_hash in known_hashes
+                            ):
+                                raise ValueError("已加载草稿哈希格式无效。")
+                            known_entries = [{"hash": commit_hash} for commit_hash in known_hashes]
+                    self._send_json(
+                        200,
+                        read_new_commits(
+                            repository,
+                            anchor_hash,
+                            rules=rules,
+                            known_entries=known_entries,
+                        ),
+                    )
                     return
                 if path in {
                     "/api/commit-range-draft/load",
