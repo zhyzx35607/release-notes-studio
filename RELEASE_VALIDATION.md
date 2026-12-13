@@ -1,5 +1,12 @@
 # Release 草稿验证记录
 
+## 2026-12-13 第二轮：增量刷新浏览器烟测
+
+- 将浏览器烟测中的人工编辑标题设为「人工润色：凭据异常场景的安全兜底」，并断言刷新后页面字段仍保留该标题、Markdown 包含人工标题且不再包含原始提交标题。
+- 在临时虚拟环境中执行 `.github/workflows/ci.yml` 全部命令：`python -m pip install .`、`python -m compileall -q release_notes_studio tests`、`python -m unittest discover -s tests -v`、`release-notes overview --help`、`release-notes-studio smoke --repo .`，全部退出码为 0；完整测试套件 45 项通过。
+- 使用系统 Playwright 与 Chromium 执行 `PYTHONPATH="$PWD" python3 examples/draft_refresh/smoke.py`，退出码为 0。脚本在 `/data/factory-tmp/auto-20261215-release-draft-incremental-refresh/draft-refresh-smoke-wmp2k45s` 创建临时真实 Git 仓库；两次刷新后人工标题、分类、隐藏状态和合并选项均保持，Markdown 隐藏条目仍未公开、重复标题仍合并、只含已勾选的新提交，且下载内容与预览一致。浏览器控制台、页面异常和 HTTP 5xx 均为零。
+- 执行 `gitleaks detect --redact --no-banner --report-format json --report-path /tmp/release-notes-gitleaks-incremental-refresh-round2-final.json` 检查提交历史，以及 `gitleaks detect --no-git --source . --redact` 检查工作树，均无密钥发现。
+
 ## 2026-12-12 第二轮：参考链接生命周期 Web 烟测
 
 - 扩展 `tests/test_release_draft_web_smoke.py`，启动真实 `release_notes_studio web` 服务并经 HTTP 入口创建草稿、逐步添加多个参考链接、编辑 issue 标题和地址、删除临时链接；分别检查草稿 Markdown 和预览中的可点击标题/地址，并断言旧地址及已删除链接不再出现。
