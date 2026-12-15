@@ -30,7 +30,12 @@ from .component_overview import (
     render_markdown as render_overview_markdown,
 )
 from .core import classify_commits, collect_commits, render_markdown as render_changes_markdown
-from .release_draft import generate_release_draft, render_markdown as render_release_markdown
+from .release_draft import (
+    generate_release_draft,
+    load_draft,
+    render_markdown as render_release_markdown,
+    save_draft,
+)
 from .upgrade_guide import generate_upgrade_guide, render_markdown
 from .tag_compare import compare_refs
 
@@ -232,9 +237,30 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
         help="交互查看提交作者、时间和变更文件，并选择本次发布范围",
     )
     release.add_argument("-o", "--output", type=Path, help="将最终 Markdown 写入文件（默认输出到终端供复制）")
+    release.add_argument("--draft-output", type=Path, help="同时保存可重新编辑和导出的 Release 草稿 JSON 文件")
     release.add_argument("--copy", action="store_true", help="将最终 Markdown 复制到系统剪贴板")
     release.add_argument("--preview", action="store_true", help="复制或导出后，同时在终端预览最终 Markdown")
     release.set_defaults(handler=_run_release)
+
+    release_edit = commands.add_parser(
+        "release-edit",
+        help="重新打开已保存的 Release 草稿并编辑 Markdown",
+        description="直接修改已保存的 Markdown，不需要 Git 仓库，也不会重新生成草稿。",
+    )
+    release_edit.add_argument("draft_path", metavar="草稿文件", type=Path, help="已保存的 Release 草稿 JSON 文件")
+    release_edit.add_argument("--markdown-file", type=Path, help="使用此 UTF-8 Markdown 文件替换选中受众的正文；留空时使用 VISUAL 或 EDITOR 编辑")
+    release_edit.add_argument("--audience", choices=("user", "developer"), help="编辑用户版或开发者版（默认使用草稿中保存的选择）")
+    release_edit.set_defaults(handler=_run_release_edit)
+
+    release_export = commands.add_parser(
+        "release-export",
+        help="原样导出已保存的 Release 草稿 Markdown",
+        description="直接导出已保存的 Markdown，不需要 Git 仓库，也不会重新生成草稿。",
+    )
+    release_export.add_argument("draft_path", metavar="草稿文件", type=Path, help="已保存的 Release 草稿 JSON 文件")
+    release_export.add_argument("-o", "--output", type=Path, help="Markdown 输出文件（默认原样输出到终端）")
+    release_export.add_argument("--audience", choices=("user", "developer"), help="导出用户版或开发者版（默认使用草稿中保存的选择）")
+    release_export.set_defaults(handler=_run_release_export)
 
     audiences = commands.add_parser(
         "audiences",
@@ -962,6 +988,17 @@ def _run_release(args: argparse.Namespace) -> int:
             selected_commits=selected_commits,
         )
         markdown = render_release_markdown(draft).rstrip() + "\n"
+        if args.draft_output:
+            save_draft(args.draft_output, {
+                "schema_version": 1,
+                "from_ref": args.from_ref,
+                "to_ref": args.to_ref,
+                "audience": "user",
+                "markdowns": {"user": markdown, "developer": markdown},
+                "generated_markdowns": {"user": markdown, "developer": markdown},
+                "fields": {},
+            })
+            print(f"Release 草稿已保存：{args.draft_output}")
         if args.output:
             args.output.write_text(markdown, encoding="utf-8")
             print(f"Release 草稿已导出：{args.output}")
@@ -972,6 +1009,56 @@ def _run_release(args: argparse.Namespace) -> int:
             sys.stdout.write(markdown)
         return 0
     except (EOFError, OSError, ValueError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_release_edit(args: argparse.Namespace) -> int:
+    try:
+        document = load_draft(args.draft_path)
+        audience = args.audience or document["audience"]
+        if args.markdown_file:
+            with args.markdown_file.open("r", encoding="utf-8", newline="") as markdown_file:
+                markdown = markdown_file.read()
+        else:
+            editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+            if not editor:
+                raise ValueError("请设置 VISUAL 或 EDITOR 环境变量以选择 Markdown 编辑器，或使用 --markdown-file。")
+            editor_command = shlex.split(editor)
+            if not editor_command:
+                raise ValueError("VISUAL 或 EDITOR 未指定有效的编辑器命令")
+            with tempfile.TemporaryDirectory(
+                prefix="release-draft-edit-", dir=os.environ.get("TMPDIR") or None
+            ) as temporary_directory:
+                markdown_path = Path(temporary_directory) / "release.md"
+                with markdown_path.open("w", encoding="utf-8", newline="") as markdown_file:
+                    markdown_file.write(document["markdowns"][audience])
+                subprocess.run([*editor_command, str(markdown_path)], check=True)
+                with markdown_path.open("r", encoding="utf-8", newline="") as markdown_file:
+                    markdown = markdown_file.read()
+        document["markdowns"][audience] = markdown
+        document["audience"] = audience
+        save_draft(args.draft_path, document)
+        print(f"Release 草稿已保存：{args.draft_path}")
+        return 0
+    except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_release_export(args: argparse.Namespace) -> int:
+    try:
+        document = load_draft(args.draft_path)
+        audience = args.audience or document["audience"]
+        markdown = document["markdowns"][audience]
+        if args.output:
+            with args.output.open("w", encoding="utf-8", newline="") as output:
+                output.write(markdown)
+            print(f"Release 草稿已导出：{args.output}")
+        else:
+            sys.stdout.write(markdown)
+        return 0
+    except (OSError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
 

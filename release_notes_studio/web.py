@@ -21,7 +21,12 @@ from .core import (
     render_audience_views,
     render_markdown as render_changes_markdown,
 )
-from .release_draft import generate_release_draft, render_markdown as render_release_markdown
+from .release_draft import (
+    generate_release_draft,
+    load_draft as load_saved_release_draft,
+    render_markdown as render_release_markdown,
+    save_draft as save_release_draft,
+)
 from .commit_range_draft import (
     apply_edits as apply_commit_range_draft_edits,
     read_draft as read_commit_range_draft,
@@ -430,6 +435,11 @@ def _release_guide_draft_path(repository: Path, from_ref: str, to_ref: str) -> P
     return repository / ".release-notes-studio" / "release-drafts" / filename
 
 
+def _saved_release_draft_path(repository: Path, from_ref: str, to_ref: str) -> Path:
+    guide_path = _release_guide_draft_path(repository, from_ref, to_ref)
+    return guide_path.with_name(f"{guide_path.stem}-release.json")
+
+
 def _overview_source_paths(repository: Path) -> list[Path]:
     """查找仓库中已经保存的版本草稿，排除工作台自身的文档文件。"""
 
@@ -706,6 +716,24 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
             if path == "/api/config":
                 self._send_json(200, {"repo": str(repo_path)})
                 return
+            if path == "/api/release-draft/saved":
+                try:
+                    query = parse_qs(parsed.query)
+                    repository = self._repo_for(query.get("repo", [None])[0])
+                    from_ref = query.get("from_tag", [""])[0].strip()
+                    to_ref = query.get("to_tag", [""])[0].strip()
+                    if not from_ref or not to_ref:
+                        raise ValueError("请先选择起始版本和目标版本。")
+                    draft_path = _saved_release_draft_path(repository, from_ref, to_ref)
+                    saved_draft = load_saved_release_draft(draft_path) if draft_path.exists() else None
+                    if saved_draft is not None and (
+                        saved_draft["from_ref"] != from_ref or saved_draft["to_ref"] != to_ref
+                    ):
+                        raise ValueError("保存的草稿与所选版本范围不一致。")
+                    self._send_json(200, {"found": saved_draft is not None, "saved_draft": saved_draft})
+                except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
+                    self._send_json(400, {"error": str(error) or "无法打开 Release 草稿。"})
+                return
             if path == "/api/release-draft/upgrade-guide":
                 try:
                     query = parse_qs(parsed.query)
@@ -809,6 +837,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 "/api/release-draft",
                 "/api/announcement-widget/preview", "/api/announcement-widget/export",
                 "/api/release-draft/upgrade-guide",
+                "/api/release-draft/saved",
                 "/api/commit-range-draft/load", "/api/commit-range-draft/refresh",
                 "/api/commit-range-draft/preview",
                 "/api/commit-range-draft/export",
@@ -1045,6 +1074,25 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         order=raw_order,
                     )
                     self._send_json(200, {"overview": overview, "markdown": overview["markdown"]})
+                    return
+                if path == "/api/release-draft/saved":
+                    repository = self._repo_for(payload.get("repo"))
+                    from_ref = payload.get("from_tag")
+                    to_ref = payload.get("to_tag")
+                    if not isinstance(from_ref, str) or not isinstance(to_ref, str):
+                        raise ValueError("请先选择起始版本和目标版本。")
+                    from_ref, to_ref = from_ref.strip(), to_ref.strip()
+                    if not from_ref or not to_ref:
+                        raise ValueError("请先选择起始版本和目标版本。")
+                    saved_draft = payload.get("saved_draft")
+                    if not isinstance(saved_draft, dict):
+                        raise ValueError("Release 草稿必须是 JSON 对象。")
+                    if saved_draft.get("from_ref") != from_ref or saved_draft.get("to_ref") != to_ref:
+                        raise ValueError("草稿与所选版本范围不一致。")
+                    draft_path = _saved_release_draft_path(repository, from_ref, to_ref)
+                    draft_path.parent.mkdir(parents=True, exist_ok=True)
+                    save_release_draft(draft_path, saved_draft)
+                    self._send_json(200, {"found": True, "saved_draft": load_saved_release_draft(draft_path)})
                     return
                 if path == "/api/release-draft/upgrade-guide":
                     repository = self._repo_for(payload.get("repo"))
