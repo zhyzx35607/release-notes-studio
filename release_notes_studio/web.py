@@ -537,6 +537,30 @@ def _resolve_checklist_items(
     return resolved
 
 
+def _resolve_release_items(
+    candidates: list[dict],
+    submitted_items: list[dict],
+) -> list[dict]:
+    """保留完整 Release 条目的发布者编辑，并校验其类型。"""
+    resolved = resolve_selected_commits(candidates, submitted_items)
+    submitted_by_hash = {
+        str(item.get("hash", "")).strip(): item
+        for item in submitted_items
+        if not item.get("manual") and str(item.get("hash", "")).strip()
+    }
+    for commit in resolved:
+        submitted = commit if commit.get("manual") else submitted_by_hash.get(str(commit.get("hash", "")), {})
+        if "breaking_change" in submitted:
+            if not isinstance(submitted["breaking_change"], bool):
+                raise ValueError("破坏性变更标记必须是布尔值。")
+            commit["breaking_change"] = submitted["breaking_change"]
+        if "migration_steps" in submitted:
+            if not isinstance(submitted["migration_steps"], str):
+                raise ValueError("迁移步骤必须是文本。")
+            commit["migration_steps"] = submitted["migration_steps"]
+    return resolved
+
+
 def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
     class ReleaseNotesHandler(BaseHTTPRequestHandler):
         def _repo_for(self, supplied: object = None) -> Path:
@@ -1392,7 +1416,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     if submitted is not None:
                         if not isinstance(submitted, list) or any(not isinstance(item, dict) for item in submitted):
                             raise ValueError("提交列表格式无效。")
-                        selected_commits = resolve_selected_commits(candidates, submitted)
+                        selected_commits = _resolve_release_items(candidates, submitted)
                     elif rules:
                         # 使用自定义规则时保留分类后的候选提交，确保正文体现规则结果。
                         selected_commits = candidates
@@ -1434,7 +1458,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     from_ref = str(payload.get("from_tag", ""))
                     to_ref = str(payload.get("to_tag", ""))
                     candidates = list_candidates(repository, from_ref, to_ref)
-                    commits = resolve_selected_commits(candidates, commits)
+                    commits = _resolve_release_items(candidates, commits)
                     included_commit_count = sum(1 for commit in commits if not commit.get("manual"))
                     change_markdown = render_changes_markdown(
                         str(payload.get("to_tag") or "发布说明"),
@@ -1470,39 +1494,65 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         release_date=draft["date"],
                         include_other=bool(payload.get("include_other", True)),
                     )
-                    version_line = f"**版本标签：** {draft['version']}"
-                    for audience, markdown in markdowns.items():
-                        lines = markdown.splitlines()
-                        insert_at = 2 if len(lines) > 1 and lines[1] == "" else 1
-                        lines[insert_at:insert_at] = [version_line, ""]
-                        markdowns[audience] = "\n".join(lines).rstrip() + "\n"
-                    supplemental_sections = []
-                    if draft["summary"]:
-                        supplemental_sections.extend(("## 发布摘要", "", draft["summary"]))
-                    if draft["installation"]:
-                        supplemental_sections.extend(("## 安装与升级提示", "", draft["installation"]))
-                    if draft["download_url"] or draft["docs_url"]:
-                        supplemental_sections.extend((
-                            "## 下载与文档",
-                            "",
-                            f"- 下载地址：{draft['download_url'] or '待填写'}",
-                            f"- 文档地址：{draft['docs_url'] or '待填写'}",
-                        ))
-                    if draft["acknowledgements"]:
-                        supplemental_sections.extend(("## 致谢", "", draft["acknowledgements"]))
-                    if str(payload.get("body") or "").strip():
-                        supplemental_sections.extend(("## 补充变更说明", "", str(payload["body"]).strip()))
-                    if notes:
-                        supplemental_sections.extend(("## 补充说明", "", notes))
-                    manual_guide = render_manual_guide(draft.get("upgrade_guide"))
-                    if manual_guide:
-                        supplemental_sections.extend((manual_guide.rstrip(),))
-                    if supplemental_sections:
-                        suffix = "\n".join(supplemental_sections).strip()
-                        markdowns = {
-                            audience: f"{markdown.rstrip()}\n\n{suffix}\n"
-                            for audience, markdown in markdowns.items()
-                        }
+                    if payload.get("release_draft") is True:
+                        additional_body = []
+                        if str(payload.get("body") or "").strip():
+                            additional_body.extend(("## 补充变更说明", "", str(payload["body"]).strip()))
+                        if notes:
+                            additional_body.extend(("## 补充说明", "", notes))
+                        for audience, markdown in markdowns.items():
+                            lines = markdown.splitlines()
+                            body_start = 0
+                            if lines and lines[0].startswith("# "):
+                                body_start = 1
+                            if body_start < len(lines) and not lines[body_start].strip():
+                                body_start += 1
+                            if body_start < len(lines) and lines[body_start].startswith("发布日期："):
+                                body_start += 1
+                            if body_start < len(lines) and not lines[body_start].strip():
+                                body_start += 1
+                            audience_body = "\n".join(lines[body_start:]).strip()
+                            if additional_body:
+                                audience_body = "\n\n".join(filter(None, (
+                                    audience_body,
+                                    "\n".join(additional_body),
+                                )))
+                            audience_draft = {**draft, "body": audience_body}
+                            markdowns[audience] = render_release_markdown(audience_draft)
+                    else:
+                        version_line = f"**版本标签：** {draft['version']}"
+                        for audience, markdown in markdowns.items():
+                            lines = markdown.splitlines()
+                            insert_at = 2 if len(lines) > 1 and lines[1] == "" else 1
+                            lines[insert_at:insert_at] = [version_line, ""]
+                            markdowns[audience] = "\n".join(lines).rstrip() + "\n"
+                        supplemental_sections = []
+                        if draft["summary"]:
+                            supplemental_sections.extend(("## 发布摘要", "", draft["summary"]))
+                        if draft["installation"]:
+                            supplemental_sections.extend(("## 安装与升级提示", "", draft["installation"]))
+                        if draft["download_url"] or draft["docs_url"]:
+                            supplemental_sections.extend((
+                                "## 下载与文档",
+                                "",
+                                f"- 下载地址：{draft['download_url'] or '待填写'}",
+                                f"- 文档地址：{draft['docs_url'] or '待填写'}",
+                            ))
+                        if draft["acknowledgements"]:
+                            supplemental_sections.extend(("## 致谢", "", draft["acknowledgements"]))
+                        if str(payload.get("body") or "").strip():
+                            supplemental_sections.extend(("## 补充变更说明", "", str(payload["body"]).strip()))
+                        if notes:
+                            supplemental_sections.extend(("## 补充说明", "", notes))
+                        manual_guide = render_manual_guide(draft.get("upgrade_guide"))
+                        if manual_guide:
+                            supplemental_sections.extend((manual_guide.rstrip(),))
+                        if supplemental_sections:
+                            suffix = "\n".join(supplemental_sections).strip()
+                            markdowns = {
+                                audience: f"{markdown.rstrip()}\n\n{suffix}\n"
+                                for audience, markdown in markdowns.items()
+                            }
                     generated_markdowns = markdowns
                     previous_markdowns = payload.get("markdowns")
                     if not isinstance(previous_markdowns, dict):

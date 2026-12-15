@@ -88,6 +88,8 @@
     .commit-controls { display: grid; align-content: start; gap: 9px; }
     .commit-control { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; font-weight: 500; }
     .commit-control input[type="checkbox"] { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; accent-color: var(--green); }
+    .commit-order-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+    .commit-order-controls .button { padding: 5px 6px; font-size: 10px; }
     .commit-main { min-width: 0; }
     .subject-line { display: flex; gap: 8px; align-items: baseline; }
     .subject-edit { min-width: 0; flex: 1; font-size: 13px; font-weight: 700; line-height: 1.45; padding: 5px 7px; margin: 0; }
@@ -97,6 +99,11 @@
     .body-editor { margin-top: 8px; }
     .body-editor summary { font-size: 11px; font-weight: 500; color: #758279; }
     .body-edit { min-height: 56px; padding: 7px; font-size: 12px; }
+    .breaking-control { display: flex; align-items: center; gap: 6px; margin-top: 10px; color: #405148; font-size: 11px; }
+    .breaking-control input[type="checkbox"] { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; accent-color: var(--green); }
+    .migration-editor { margin-top: 8px; }
+    .migration-editor label { color: #536259; font-size: 11px; }
+    .migration-steps-edit { min-height: 64px; padding: 7px; font-size: 12px; }
     .reference-editor { margin-top: 12px; padding-top: 10px; border-top: 1px solid #edf0ed; }
     .reference-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 7px; color: #405148; font-size: 11px; }
     .reference-entry { display: grid; grid-template-columns: minmax(90px, .8fr) minmax(140px, 1.4fr) auto; gap: 6px; margin-top: 6px; }
@@ -325,6 +332,7 @@
         <button id="invert-candidates" class="button" type="button">反选</button>
       </div>
       <p class="selection-note">默认全选当前版本范围内的提交。取消勾选临时提交、内部维护或下一版本内容后，再确认生成草稿。</p>
+      <p class="selection-note">可逐条标记破坏性变更并填写迁移步骤，这些发布者编辑会随完整 Release 草稿保存，并写入用户版和开发者版 Markdown。</p>
       <div id="candidate-list" class="candidate-list"><div class="empty">读取版本范围后显示候选提交</div></div>
       <div class="selection-confirm"><button id="confirm-selection" class="button primary" type="button" disabled>确认选择并生成草稿</button></div>
     </section>
@@ -1242,6 +1250,39 @@
       syncReleaseDraftControls();
     }
 
+    function parseSavedReleaseItems(value) {
+      if (typeof value !== "string") {
+        throw new Error("保存的草稿发布条目格式不正确，现有编辑未改变。");
+      }
+      let items;
+      try {
+        items = JSON.parse(value);
+      } catch {
+        throw new Error("保存的草稿发布条目格式不正确，现有编辑未改变。");
+      }
+      if (!Array.isArray(items)) {
+        throw new Error("保存的草稿发布条目格式不正确，现有编辑未改变。");
+      }
+      const hashes = new Set();
+      return items.map((item) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)
+          || typeof item.hash !== "string" || !item.hash.trim()
+          || typeof item.subject !== "string"
+          || (item.breaking_change !== undefined && typeof item.breaking_change !== "boolean")
+          || (item.migration_steps !== undefined && typeof item.migration_steps !== "string")
+          || (item.files !== undefined && (!Array.isArray(item.files) || item.files.some((file) => typeof file !== "string")))
+          || hashes.has(item.hash)) {
+          throw new Error("保存的草稿发布条目格式不正确，现有编辑未改变。");
+        }
+        hashes.add(item.hash);
+        return {
+          ...item,
+          breaking_change: item.breaking_change === true,
+          migration_steps: item.migration_steps || ""
+        };
+      });
+    }
+
     async function saveReleaseDraft() {
       if (state.releaseDraftBusy) return;
       const range = currentMarkdownRange();
@@ -1256,6 +1297,7 @@
       fields.release_draft_title = state.releaseDraftTitle;
       fields.manual_summary = String(state.manualDraftFields.summary);
       fields.manual_installation = String(state.manualDraftFields.installation);
+      fields.release_items = JSON.stringify(state.commits);
       const savedDraft = {
         schema_version: 1,
         from_ref: range.from_tag,
@@ -1329,8 +1371,14 @@
         const upgradeGuide = savedDraft.upgrade_guide === undefined
           ? null
           : parseUpgradeGuide(savedDraft.upgrade_guide);
-        invalidateChecklistOutput({ previewChanged: true });
         const fields = savedDraft.fields || {};
+        if (!fields || typeof fields !== "object" || Array.isArray(fields)) {
+          throw new Error("保存的草稿格式不正确，现有编辑未改变。");
+        }
+        const releaseItems = fields.release_items === undefined
+          ? undefined
+          : parseSavedReleaseItems(fields.release_items);
+        invalidateChecklistOutput({ previewChanged: true });
         Object.entries(releaseDraftFields).forEach(([field, selector]) => {
           if (typeof fields[field] === "string") $(selector).value = fields[field];
         });
@@ -1348,6 +1396,26 @@
         state.releaseDraftFresh = Object.values(state.releaseDraftMarkdowns).some((markdown) => markdown.trim());
         state.releaseDraftSavedRevision = state.releaseDraftRevision;
         state.releaseDraftOpened = true;
+        if (releaseItems !== undefined) {
+          state.commits = releaseItems;
+          state.candidates = releaseItems.map((commit) => ({ ...commit }));
+          state.selectedCandidateHashes = new Set(releaseItems
+            .filter((commit) => commit.included !== false)
+            .map((commit) => commit.hash));
+          state.confirmedCommitHashes = new Set(state.selectedCandidateHashes);
+          state.selectionRange = range;
+          state.selectionCounts = {
+            included: releaseItems.filter((commit) => commit.included !== false && !commit.manual).length,
+            excluded: releaseItems.filter((commit) => commit.included === false && !commit.manual).length
+          };
+          state.changedFiles = null;
+          state.categories = [...new Set(releaseItems.map((commit) => commit.category).filter(Boolean))];
+          renderFilters();
+          renderCommits();
+          renderChangedFiles();
+          renderReviewView();
+          renderSelectionSummary();
+        }
         if (upgradeGuide) {
           clearTimeout(upgradeGuideSaveTimer);
           upgradeGuideLoadRequest += 1;
@@ -1409,6 +1477,7 @@
         docs_url: $("#docs-url").value.trim(),
         acknowledgements: $("#acknowledgements").value.trim(),
         upgrade_guide: upgradeGuide,
+        release_draft: true,
         include_other: $("#include-other").checked,
         audience: state.releaseDraftAudience,
         markdowns: sameRange ? { ...state.releaseDraftMarkdowns } : { user: "", developer: "" },
@@ -1674,6 +1743,39 @@
         });
         checkedLabel.append(checked, document.createTextNode("已核对"));
         controls.append(includeLabel, checkedLabel);
+        const orderControls = document.createElement("div");
+        orderControls.className = "commit-order-controls";
+        const index = state.commits.indexOf(commit);
+        const moveUp = document.createElement("button");
+        moveUp.type = "button";
+        moveUp.className = "button";
+        moveUp.textContent = "上移";
+        moveUp.disabled = index <= 0;
+        moveUp.setAttribute("aria-label", `上移条目 ${commit.subject}`);
+        moveUp.addEventListener("click", () => {
+          const currentIndex = state.commits.indexOf(commit);
+          if (currentIndex <= 0) return;
+          state.commits.splice(currentIndex, 1);
+          state.commits.splice(currentIndex - 1, 0, commit);
+          invalidateChecklistOutput({ previewChanged: true });
+          renderCommits();
+        });
+        const moveDown = document.createElement("button");
+        moveDown.type = "button";
+        moveDown.className = "button";
+        moveDown.textContent = "下移";
+        moveDown.disabled = index < 0 || index >= state.commits.length - 1;
+        moveDown.setAttribute("aria-label", `下移条目 ${commit.subject}`);
+        moveDown.addEventListener("click", () => {
+          const currentIndex = state.commits.indexOf(commit);
+          if (currentIndex < 0 || currentIndex >= state.commits.length - 1) return;
+          state.commits.splice(currentIndex, 1);
+          state.commits.splice(currentIndex + 1, 0, commit);
+          invalidateChecklistOutput({ previewChanged: true });
+          renderCommits();
+        });
+        orderControls.append(moveUp, moveDown);
+        controls.append(orderControls);
         const main = document.createElement("div");
         main.className = "commit-main";
         const line = document.createElement("div");
@@ -1719,7 +1821,32 @@
           invalidateChecklistOutput({ previewChanged: true });
         });
         bodyDetails.append(bodySummary, body);
-        main.append(line, meta, category, bodyDetails, createReferenceEditor(commit));
+        const breakingLabel = document.createElement("label");
+        breakingLabel.className = "breaking-control";
+        const breaking = document.createElement("input");
+        breaking.type = "checkbox";
+        breaking.checked = commit.breaking_change === true;
+        breaking.setAttribute("aria-label", `标记为破坏性变更：${commit.subject}`);
+        breaking.addEventListener("change", () => {
+          commit.breaking_change = breaking.checked;
+          invalidateChecklistOutput({ previewChanged: true });
+        });
+        breakingLabel.append(breaking, document.createTextNode("破坏性变更"));
+        const migrationEditor = document.createElement("div");
+        migrationEditor.className = "migration-editor";
+        const migrationLabel = document.createElement("label");
+        migrationLabel.textContent = "迁移步骤（每行一项）";
+        const migrationSteps = document.createElement("textarea");
+        migrationSteps.className = "migration-steps-edit";
+        migrationSteps.value = commit.migration_steps || "";
+        migrationSteps.setAttribute("aria-label", `编辑迁移步骤：${commit.subject}`);
+        migrationSteps.addEventListener("input", () => {
+          commit.migration_steps = migrationSteps.value;
+          invalidateChecklistOutput({ previewChanged: true });
+        });
+        migrationLabel.append(migrationSteps);
+        migrationEditor.append(migrationLabel);
+        main.append(line, meta, category, bodyDetails, breakingLabel, migrationEditor, createReferenceEditor(commit));
         row.append(controls, main);
         return row;
       }));

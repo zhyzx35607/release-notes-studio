@@ -65,6 +65,8 @@ def _normalize_entries(
                 "hidden": bool(_INTERNAL_PREFIX.match(subject)),
                 "author": commit.get("author", ""),
                 "date": commit.get("date", ""),
+                "breaking_change": False,
+                "migration_steps": "",
             }
         )
         bodies[commit_hash.lower()] = str(commit.get("body", ""))
@@ -212,7 +214,7 @@ def apply_edits(
     original_entries: Sequence[Mapping[str, Any]],
     edited_entries: Sequence[Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
-    """将用户的标题、类别和隐藏状态应用到当前范围内的提交。"""
+    """将用户编辑应用到当前范围内的提交。"""
     if not isinstance(edited_entries, Sequence) or isinstance(edited_entries, (str, bytes)):
         raise ValueError("草稿条目必须是列表。")
 
@@ -251,6 +253,8 @@ def apply_edits(
         title = submitted.get("title", entry.get("title", ""))
         category = submitted.get("category", entry.get("category", "其他变更"))
         hidden = submitted.get("hidden", entry.get("hidden", False))
+        breaking_change = submitted.get("breaking_change", entry.get("breaking_change", False))
+        migration_steps = submitted.get("migration_steps", entry.get("migration_steps", ""))
         if not isinstance(title, str) or not title.strip() or "\n" in title or "\r" in title:
             raise ValueError("条目标题必须是非空单行文本。")
         if (
@@ -263,7 +267,17 @@ def apply_edits(
             raise ValueError("条目分类必须是当前草稿中的有效单行分类。")
         if not isinstance(hidden, bool):
             raise ValueError("条目隐藏状态必须是布尔值。")
-        entry.update(title=title.strip(), category=category.strip(), hidden=hidden)
+        if not isinstance(breaking_change, bool):
+            raise ValueError("条目破坏性变更状态必须是布尔值。")
+        if not isinstance(migration_steps, str):
+            raise ValueError("条目迁移步骤必须是文本。")
+        entry.update(
+            title=title.strip(),
+            category=category.strip(),
+            hidden=hidden,
+            breaking_change=breaking_change,
+            migration_steps=migration_steps,
+        )
         updated.append(entry)
     return updated
 

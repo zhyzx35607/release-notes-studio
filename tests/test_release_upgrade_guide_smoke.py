@@ -154,18 +154,21 @@ class ReleaseUpgradeGuideSmokeTest(unittest.TestCase):
                 self.assertFalse(command_marker.exists())
 
                 def assert_step_commands_match_order(output_markdown: str) -> None:
+                    guide_markdown = output_markdown[
+                        output_markdown.index("## 升级指南") :
+                    ]
                     for index, step in enumerate(guide["steps"]):
-                        title_position = output_markdown.index(step["title"])
-                        command_position = output_markdown.index(step["command"])
+                        title_position = guide_markdown.index(step["title"])
+                        command_position = guide_markdown.index(step["command"])
                         next_title_position = (
-                            output_markdown.index(guide["steps"][index + 1]["title"])
+                            guide_markdown.index(guide["steps"][index + 1]["title"])
                             if index + 1 < len(guide["steps"])
-                            else len(output_markdown)
+                            else len(guide_markdown)
                         )
                         self.assertLess(title_position, command_position)
                         self.assertLess(command_position, next_title_position)
                         self.assertRegex(
-                            output_markdown,
+                            guide_markdown,
                             re.escape("```")
                             + r"[^\n]*\n"
                             + re.escape(step["command"])

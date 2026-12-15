@@ -13,6 +13,7 @@ from typing import Any, Sequence
 
 from ..core import classify_commits, collect_commits, render_markdown as render_change_markdown
 from ..prerelease_labels import format_prerelease_version
+from ..reference_links import render_reference_links
 from ..upgrade_guide import (
     generate_upgrade_guide,
     normalize_manual_guide,
@@ -176,6 +177,7 @@ def generate_release_draft(
         "date": (release_date or "").strip() or date.today().isoformat(),
         "summary": final_summary,
         "sections": sections,
+        "release_items": [dict(commit) for commit in commits],
         "installation": (installation or "").strip(),
         "body": body.strip() if body and body.strip() else generated_notes.rstrip(),
         "download_url": (download_url or "").strip(),
@@ -183,6 +185,81 @@ def generate_release_draft(
         "acknowledgements": (acknowledgements or "").strip(),
         "upgrade_guide": normalize_manual_guide(upgrade_guide),
     }
+
+
+def _breaking_change_summaries(draft: dict[str, Any]) -> list[str]:
+    sections = draft.get("sections")
+    if not isinstance(sections, dict):
+        return []
+    notes = sections.get("升级注意事项", ())
+    if isinstance(notes, str):
+        notes = (notes,)
+    if not isinstance(notes, Sequence):
+        return []
+
+    prefix = "检测到不兼容变更："
+    suffix = "。请维护者确认影响并补充经验证的迁移步骤。"
+    summaries = []
+    for note in notes:
+        if not isinstance(note, str) or not note.startswith(prefix):
+            continue
+        summary = note.removeprefix(prefix)
+        if summary.endswith(suffix):
+            summary = summary[: -len(suffix)]
+        summary = summary.strip().rstrip("。")
+        if summary:
+            summaries.append(summary)
+    return summaries
+
+
+def _release_items(draft: dict[str, Any]) -> list[dict[str, Any]]:
+    items = draft.get("release_items")
+    if not isinstance(items, Sequence) or isinstance(items, (str, bytes)):
+        return []
+    return [item for item in items if isinstance(item, dict)]
+
+
+def _reverted_release_item_hashes(items: Sequence[dict[str, Any]]) -> set[str]:
+    """Return hashes of changes explicitly reverted within the selected items."""
+    reverted_targets = [
+        str(revert.get("target_hash", "")).strip().lower()
+        for item in items
+        if isinstance((revert := item.get("revert")), dict)
+        and revert.get("status") == "exact_in_range"
+        and revert.get("target_in_range") is True
+        and str(revert.get("target_hash", "")).strip()
+    ]
+    if not reverted_targets:
+        return set()
+
+    item_hashes = [str(item.get("hash", "")).strip().lower() for item in items]
+    reverted_hashes = set()
+    for target_hash in reverted_targets:
+        matches = {
+            item_hash
+            for item_hash in item_hashes
+            if item_hash
+            and (item_hash == target_hash or item_hash.startswith(target_hash) or target_hash.startswith(item_hash))
+        }
+        if len(matches) == 1:
+            reverted_hashes.update(matches)
+    return reverted_hashes
+
+
+def _marked_release_items(draft: dict[str, Any]) -> list[dict[str, Any]]:
+    items = _release_items(draft)
+    reverted_hashes = _reverted_release_item_hashes(items)
+    return [
+        item
+        for item in items
+        if item.get("breaking_change") is True
+        and str(item.get("hash", "")).strip().lower() not in reverted_hashes
+    ]
+
+
+def _release_item_title(item: dict[str, Any]) -> str:
+    title = str(item.get("title") or item.get("subject") or "").strip()
+    return _display_subject(title) if title else "（无提交说明）"
 
 
 def render_markdown(draft: dict[str, Any]) -> str:
@@ -212,6 +289,56 @@ def render_markdown(draft: dict[str, Any]) -> str:
     body = str(draft.get("body", "")).strip()
     lines.append(body or "（此版本范围内没有已选变更。）")
 
+    breaking_changes = _breaking_change_summaries(draft)
+    marked_items = _marked_release_items(draft)
+    explicit_summaries = [_release_item_title(item) for item in marked_items]
+    existing_summaries = {summary.casefold().rstrip("。") for summary in breaking_changes}
+    for summary in explicit_summaries:
+        normalized = summary.casefold().rstrip("。")
+        if normalized not in existing_summaries:
+            breaking_changes.append(summary)
+            existing_summaries.add(normalized)
+
+    item_migrations = []
+    for item in marked_items:
+        migration_steps = item.get("migration_steps")
+        if not isinstance(migration_steps, str):
+            continue
+        steps = [line.strip() for line in migration_steps.splitlines() if line.strip()]
+        if steps:
+            item_migrations.append((_release_item_title(item), steps))
+
+    manual_guide = normalize_manual_guide(draft.get("upgrade_guide"))
+    migration_steps = manual_guide["steps"]
+    if breaking_changes or migration_steps or item_migrations:
+        lines.extend(("", "## ⚠️ 破坏性变更与迁移步骤", ""))
+        if breaking_changes:
+            lines.extend(("### 破坏性变更", ""))
+            lines.extend(f"- {item}" for item in breaking_changes)
+            for item in marked_items:
+                rendered_references = render_reference_links(item.get("references"))
+                if rendered_references:
+                    lines.extend(
+                        f"  {line}"
+                        for line in rendered_references.splitlines()
+                        if line.startswith("- ")
+                    )
+            lines.append("")
+        if migration_steps or item_migrations:
+            lines.extend(("### 迁移步骤", ""))
+            for index, step in enumerate(migration_steps, start=1):
+                title = step["title"] or f"第 {index} 步"
+                lines.append(f"{index}. **{title}**")
+                if step["description"]:
+                    lines.append(f"   {step['description']}")
+            for title, steps in item_migrations:
+                if migration_steps or len(item_migrations) > 1:
+                    lines.extend((f"**{title}**", ""))
+                lines.extend(f"{index}. {step}" for index, step in enumerate(steps, start=1))
+                lines.append("")
+        elif breaking_changes:
+            lines.extend(("### 迁移步骤", "", "- 尚未填写经维护者确认的迁移步骤。"))
+
     download = str(draft.get("download_url", "")).strip()
     docs = str(draft.get("docs_url", "")).strip()
     lines.extend(("", "## 下载与文档", ""))
@@ -221,7 +348,7 @@ def render_markdown(draft: dict[str, Any]) -> str:
     acknowledgements = str(draft.get("acknowledgements", "")).strip()
     if acknowledgements:
         lines.extend(("", "## 致谢", "", acknowledgements))
-    manual_guide = render_manual_guide(draft.get("upgrade_guide"))
+    manual_guide = render_manual_guide(manual_guide)
     if manual_guide:
         lines.extend(("", manual_guide.rstrip()))
     return "\n".join(lines).rstrip() + "\n"

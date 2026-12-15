@@ -27,6 +27,18 @@
 python3 -m pip install .
 ```
 
+建议在项目专用的虚拟环境中安装，避免与系统 Python 的其他依赖互相影响：
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+```
+
+Windows PowerShell 的激活命令为 `.venv\\Scripts\\Activate.ps1`。安装完成后可以运行
+`release-notes-studio --help` 检查命令行入口是否可用。也可以不安装入口，直接使用
+`python3 -m release_notes_studio` 运行同样的命令。
+
 如果希望直接从 GitHub 安装，可使用 `pipx`：
 
 ```bash
@@ -78,6 +90,59 @@ python scripts/smoke_git_range_release_notes.py
 ```
 
 脚本会在系统临时目录创建真实 Git 仓库和标签，调用 `draft-range` 生成 Markdown 文件，并检查起始标签不包含、目标标签包含、三类提交分类及范围外提交排除。验证结束会自动清理临时仓库，不会修改目标仓库。成功时退出码为 `0`，失败时为非零值。安装后的通用 CLI 冒烟检查仍可单独运行：`release-notes-studio smoke --repo .`。
+
+如果刚从源码克隆仓库，可以把安装和验证合并为一条命令：
+
+```bash
+python3 -m pip install . && python3 scripts/smoke_git_range_release_notes.py
+```
+
+这条命令只创建并清理临时测试仓库。想验证完整 Release 草稿的保存、人工编辑和脱离 Git 导出，可运行：
+
+```bash
+python3 scripts/smoke_release_draft_edit.py
+```
+
+### 发布前编辑流程
+
+发布前建议先确认 Git 范围，再编辑草稿，最后导出定稿。下面的示例使用目标项目中的
+`v1.2.0` 和 `v1.3.0` 标签，实际使用时请替换为已经存在的标签、分支或提交：
+
+1. **确认范围。** 列出提交、作者和变更文件，检查起始引用不在范围内，目标引用在范围内。
+
+   ```bash
+   release-notes-studio compare v1.2.0 v1.3.0 --repo ./my-project
+   ```
+
+2. **生成可重新编辑的草稿。** `--draft-output` 保存 JSON 工作稿，`--output` 导出当前 Markdown，两个文件都可以保留在发布目录中。
+
+   ```bash
+   release-notes-studio release v1.2.0 v1.3.0 --repo ./my-project \
+     --project "示例项目" \
+     --draft-output drafts/release-v1.3.0.json \
+     --output drafts/release-v1.3.0.md
+   ```
+
+3. **打开本地编辑页。** 在版本范围区读取候选提交，取消不应公开的内部或临时提交，调整条目分类和标题，再生成预览。对会造成不兼容的已有变更条目，发布者需显式标记为「破坏性变更」，并结合项目行为在升级指南中手动填写适用版本、准备事项和迁移步骤。编辑区可以分别维护用户版和开发者版，并填写摘要、安装提示、下载地址、文档地址以及升级指南。
+
+   ```bash
+   release-notes-studio web --repo ./my-project
+   ```
+
+4. **保存并复核。** 在「完整 Release 草稿」中点击「保存草稿」，重新打开相同范围，确认条目的破坏性变更标记、手动填写的迁移步骤和其他人工修改仍在。需要精确控制提交时，可以在命令行使用 `--select-commits` 或重复传入 `--commit <完整哈希>`。
+
+5. **导出定稿。** 网页中下载当前受众的 Markdown，或把编辑后的正文写回 JSON，再原样导出。导出的 Markdown 会保留破坏性变更标记并展示升级清单，读者可以据此查看需要完成的迁移步骤。`release-edit` 和 `release-export` 不会重新读取 Git，也不会重排人工编辑的标题、段落和条目。
+
+   ```bash
+   release-notes-studio release-edit drafts/release-v1.3.0.json \
+     --markdown-file drafts/release-v1.3.0.md --audience user
+   release-notes-studio release-export drafts/release-v1.3.0.json \
+     --audience user --output RELEASE-v1.3.0.md
+   ```
+
+6. **发布前检查。** 阅读导出的 Markdown，确认版本标签、日期、变更范围、升级步骤和链接，再按需要运行 `release-notes-studio smoke --repo ./my-project`。发布到 GitHub 前，先确认本地标签指向的提交与远端一致，再使用网页发布区或 `publish` 命令。
+
+网页和命令行只写入草稿、导出文件或工作区，不会创建提交、移动标签或执行升级指南中的命令。保留 JSON 工作稿，后续可以继续编辑；Markdown 文件适合提交到发布流程或复制到发布页面。
 
 ## 生成可直接发布的 Release 草稿
 

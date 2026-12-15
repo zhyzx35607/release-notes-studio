@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from release_notes_studio.release_draft import generate_release_draft
+from release_notes_studio.release_draft import generate_release_draft, render_markdown
 from release_notes_studio.commit_picker import list_candidates, select_commits
 
 
@@ -17,6 +17,90 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReleaseDraftSmokeTest(unittest.TestCase):
+    def test_marked_release_item_exports_migration_steps_without_losing_source_content(self):
+        source_body = (
+            "### 新增功能\n\n"
+            "- feat: 更新鉴权策略 (`a1b2c3d`)\n"
+            "  客户端现在需要使用短期令牌。\n"
+            "  ### 相关链接\n"
+            "  \n"
+            "  - [迁移工单](<https://example.invalid/issues/42>)"
+        )
+        migration_text = "先升级客户端至 2.0。\n再撤销旧令牌。"
+        draft = {
+            "title": "示例项目 2.0 发布说明",
+            "date": "2026-12-10",
+            "summary": "更新鉴权策略。",
+            "body": source_body,
+            "release_items": [
+                {
+                    "hash": "a1b2c3d",
+                    "subject": "feat: 更新鉴权策略",
+                    "body": "客户端现在需要使用短期令牌。",
+                    "references": [
+                        {"title": "迁移工单", "url": "https://example.invalid/issues/42"}
+                    ],
+                    "breaking_change": True,
+                    "migration_steps": migration_text,
+                }
+            ],
+        }
+
+        markdown = render_markdown(draft)
+
+        self.assertIn("## ⚠️ 破坏性变更与迁移步骤", markdown)
+        self.assertIn("### 破坏性变更", markdown)
+        self.assertIn("更新鉴权策略", markdown)
+        self.assertIn("### 迁移步骤", markdown)
+        self.assertIn("先升级客户端至 2.0。", markdown)
+        self.assertIn("再撤销旧令牌。", markdown)
+        self.assertIn(source_body, markdown)
+        self.assertIn("客户端现在需要使用短期令牌。", markdown)
+        self.assertIn("[迁移工单](<https://example.invalid/issues/42>)", markdown)
+
+    def test_canceled_release_item_marker_omits_migration_and_legacy_draft_still_renders(self):
+        source_body = (
+            "### 修复\n\n"
+            "- fix: 修复令牌刷新 (`d4e5f6a`)\n"
+            "  修复后保留现有会话。\n"
+            "  ### 相关链接\n"
+            "  \n"
+            "  - [问题单](<https://example.invalid/issues/57>)"
+        )
+        draft = {
+            "title": "示例项目 2.0 发布说明",
+            "date": "2026-12-10",
+            "summary": "修复令牌刷新。",
+            "body": source_body,
+            "release_items": [
+                {
+                    "hash": "d4e5f6a",
+                    "subject": "fix: 修复令牌刷新",
+                    "breaking_change": False,
+                    "migration_steps": "此步骤不应导出。",
+                }
+            ],
+        }
+
+        markdown = render_markdown(draft)
+
+        self.assertNotIn("破坏性变更与迁移步骤", markdown)
+        self.assertNotIn("此步骤不应导出。", markdown)
+        self.assertIn(source_body, markdown)
+        self.assertIn("修复后保留现有会话。", markdown)
+        self.assertIn("[问题单](<https://example.invalid/issues/57>)", markdown)
+
+        legacy_draft = {
+            "title": "示例项目 1.1 发布说明",
+            "date": "2026-12-01",
+            "summary": "历史格式草稿。",
+            "body": "### 修复\n\n- fix: 修复旧版错误 (`123abcd`)",
+        }
+        legacy_markdown = render_markdown(legacy_draft)
+        self.assertIn("历史格式草稿。", legacy_markdown)
+        self.assertIn("修复旧版错误", legacy_markdown)
+        self.assertNotIn("破坏性变更与迁移步骤", legacy_markdown)
+
     def test_cli_exports_readable_release_from_multiple_commits(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as temporary_directory:
             temp_path = Path(temporary_directory)
@@ -89,6 +173,11 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
                 "新增批量导出",
                 "修复导出文件名",
                 "更新数据库结构",
+                "## ⚠️ 破坏性变更与迁移步骤",
+                "### 破坏性变更",
+                "- 更新数据库结构",
+                "### 迁移步骤",
+                "- 尚未填写经维护者确认的迁移步骤。",
                 "migrations/2026.sql",
                 "## 下载与文档",
                 "https://example.invalid/download/v2.0",
@@ -128,6 +217,7 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
             self.assertNotIn("修复导出文件名", selected_markdown)
             self.assertNotIn("更新数据库结构", selected_markdown)
             self.assertNotIn("2026.sql", selected_markdown)
+            self.assertNotIn("破坏性变更与迁移步骤", selected_markdown)
 
             selected = generate_release_draft(
                 repo,
@@ -142,6 +232,23 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
             self.assertNotIn("不兼容变更", selected["installation"])
             self.assertEqual(selected["installation"], "")
             self.assertFalse(any("更新数据库结构" in note for values in selected["sections"].values() for note in values))
+
+            selected["upgrade_guide"] = {
+                "steps": [
+                    {
+                        "title": "运行数据库迁移",
+                        "description": "在维护窗口执行迁移并验证数据。",
+                        "command": "python migrate.py",
+                    }
+                ]
+            }
+            manual_markdown = render_markdown(selected)
+            self.assertIn("## ⚠️ 破坏性变更与迁移步骤", manual_markdown)
+            self.assertIn("### 迁移步骤", manual_markdown)
+            self.assertIn("1. **运行数据库迁移**", manual_markdown)
+            self.assertIn("在维护窗口执行迁移并验证数据。", manual_markdown)
+            self.assertIn("## 升级指南", manual_markdown)
+            self.assertIn("python migrate.py", manual_markdown)
 
 
 if __name__ == "__main__":

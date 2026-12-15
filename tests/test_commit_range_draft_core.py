@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
-from release_notes_studio.commit_range_draft import read_new_commits, resolve_commit_hash
+from release_notes_studio.commit_range_draft import apply_edits, read_new_commits, resolve_commit_hash
 
 
 class CommitRangeDraftCoreTest(unittest.TestCase):
@@ -53,9 +53,78 @@ class CommitRangeDraftCoreTest(unittest.TestCase):
         self.assertEqual([entry["hash"] for entry in result["entries"]], [first_hash, second_hash])
         self.assertEqual(result["entries"][0]["title"], "增加新功能")
         self.assertEqual(result["entries"][0]["category"], "新增功能")
+        self.assertFalse(result["entries"][0]["breaking_change"])
+        self.assertEqual(result["entries"][0]["migration_steps"], "")
         self.assertEqual(result["entries"][1]["title"], "更新使用说明")
         self.assertTrue(result["entries"][1]["hidden"])
+        self.assertFalse(result["entries"][1]["breaking_change"])
+        self.assertEqual(result["entries"][1]["migration_steps"], "")
         self.assertEqual(resolve_commit_hash(self.repo, "HEAD"), second_hash)
+
+    def test_apply_edits_preserves_breaking_change_fields_and_original_order(self):
+        anchor_hash = self.commit("初始化项目")
+        first_hash = self.commit("feat: 更改配置格式")
+        second_hash = self.commit("fix: 修正数据导入")
+        original_entries = read_new_commits(self.repo, anchor_hash)["entries"]
+        edited_entries = [
+            {
+                "hash": second_hash,
+                "title": original_entries[1]["title"],
+                "category": original_entries[1]["category"],
+                "hidden": original_entries[1]["hidden"],
+                "breaking_change": False,
+                "migration_steps": "",
+            },
+            {
+                "hash": first_hash,
+                "title": original_entries[0]["title"],
+                "category": original_entries[0]["category"],
+                "hidden": original_entries[0]["hidden"],
+                "breaking_change": True,
+                "migration_steps": "先备份配置文件\n再更新配置格式",
+            },
+        ]
+
+        updated = apply_edits(original_entries, edited_entries)
+
+        self.assertEqual([entry["hash"] for entry in updated], [first_hash, second_hash])
+        self.assertTrue(updated[0]["breaking_change"])
+        self.assertEqual(updated[0]["migration_steps"], "先备份配置文件\n再更新配置格式")
+        self.assertFalse(updated[1]["breaking_change"])
+        self.assertEqual(updated[1]["migration_steps"], "")
+
+    def test_apply_edits_accepts_legacy_entries_without_breaking_change_fields(self):
+        anchor_hash = self.commit("初始化项目")
+        self.commit("feat: 兼容旧草稿")
+        current_entries = read_new_commits(self.repo, anchor_hash)["entries"]
+        legacy_entries = [
+            {key: value for key, value in entry.items() if key not in {"breaking_change", "migration_steps"}}
+            for entry in current_entries
+        ]
+
+        updated = apply_edits(legacy_entries, legacy_entries)
+
+        self.assertFalse(updated[0]["breaking_change"])
+        self.assertEqual(updated[0]["migration_steps"], "")
+
+    def test_apply_edits_rejects_invalid_breaking_change_field_types(self):
+        anchor_hash = self.commit("初始化项目")
+        self.commit("feat: 需要检查字段类型")
+        original_entries = read_new_commits(self.repo, anchor_hash)["entries"]
+        base_edit = {
+            "hash": original_entries[0]["hash"],
+            "title": original_entries[0]["title"],
+            "category": original_entries[0]["category"],
+            "hidden": original_entries[0]["hidden"],
+        }
+
+        for field_values, message in (
+            ({"breaking_change": 1}, "破坏性变更状态必须是布尔值"),
+            ({"migration_steps": None}, "迁移步骤必须是文本"),
+        ):
+            with self.subTest(field_values=field_values):
+                with self.assertRaisesRegex(ValueError, message):
+                    apply_edits(original_entries, [{**base_edit, **field_values}])
 
     def test_same_head_returns_no_new_entries(self):
         head_hash = self.commit("fix: 修正已有问题")
