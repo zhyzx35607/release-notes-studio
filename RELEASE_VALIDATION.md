@@ -1,5 +1,12 @@
 # Release 草稿验证记录
 
+## 2026-12-15 第三轮：真实 Git 草稿生命周期回归
+
+- 修复 `tests/test_release_draft_web_smoke.py` 中与当前标题「⚠️ 破坏性变更与迁移步骤」不一致的旧断言；同一真实 Git 临时仓库烟测现覆盖提交正文、标题和参考链接编辑，POST 保存、GET 重开、双受众导出、取消一个破坏性变更标记，以及取消全部标记后的无破坏性变更场景。
+- 按 `.github/workflows/ci.yml` 原顺序执行 `python -m pip install .`、`python -m compileall -q release_notes_studio tests`、`python -m unittest discover -s tests -v`、`release-notes overview --help`、`release-notes-studio smoke --repo .` 和 `python scripts/smoke_release_draft_edit.py`；完整测试套件 78 项通过，所有命令退出码均为 0。
+- 真实 `release-export` CLI 对保存后重开的用户版和开发者版草稿分别导出，并与 Web 预览逐字节一致；既有分支比较、预发布标签和参考链接断言继续通过。
+- 执行 `gitleaks detect --redact --no-banner --report-format json --report-path /tmp/release-notes-gitleaks-round3.json`（22 个提交）及 `gitleaks detect --no-git --source . --redact`，均无密钥发现。
+
 ## 2026-12-13 第二轮：增量刷新浏览器烟测
 
 - 将浏览器烟测中的人工编辑标题设为「人工润色：凭据异常场景的安全兜底」，并断言刷新后页面字段仍保留该标题、Markdown 包含人工标题且不再包含原始提交标题。

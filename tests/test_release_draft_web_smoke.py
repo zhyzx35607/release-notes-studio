@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import unittest
 
@@ -30,19 +31,23 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                 )
                 return result.stdout.strip()
 
-            def commit(path: str, content: str, subject: str) -> None:
+            def commit(path: str, content: str, subject: str, body: str = "") -> None:
                 destination = repo / path
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_text(content, encoding="utf-8")
                 git("add", path)
-                git("commit", "-q", "-m", subject)
+                arguments = ["commit", "-q", "-m", subject]
+                if body:
+                    arguments.extend(("-m", body))
+                git(*arguments)
 
             git("init", "-q")
             git("config", "user.name", "测试发布者")
             git("config", "user.email", "release-smoke@example.invalid")
             commit("app.py", "初始版本\n", "建立初始版本")
             git("tag", "v1.0")
-            commit("app.py", "支持批量导出\n", "feat: 新增批量导出")
+            source_body = "批量导出保留 CSV 列顺序。"
+            commit("app.py", "支持批量导出\n", "feat: 新增批量导出", source_body)
             commit("docs/guide.md", "安装指南\n", "docs: 更新安装指南")
             commit("app.py", "修复文件名\n", "fix: 修复导出文件名")
             git("tag", "v2.0")
@@ -164,6 +169,7 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                 }
                 initial_draft = post("/api/release-draft", draft_payload)
                 self.assertNotIn("### 相关链接", initial_draft["markdown"])
+                self.assertNotIn("## ⚠️ 破坏性变更与迁移步骤", initial_draft["markdown"])
 
                 target_commit["references"] = []
                 target_commit["references"].append({
@@ -253,36 +259,113 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                     if "批量导出" in commit["subject"]
                 )
                 release_preview_target.update(
-                    breaking_change=True,
-                    migration_steps="先升级至 2.0，再重新生成访问令牌。",
+                    subject="feat: 新增批量导出（人工编辑）",
+                    body=f"{source_body}\n发布者补充：升级后重新验证导出结果。",
+                    migration_steps="先升级至 2.0，再重新生成访问令牌。\n再检查导出任务配置。",
                 )
-                unchecked_commit = next(
+                release_preview_fix = next(
                     commit for commit in release_preview_commits
                     if "修复导出文件名" in commit["subject"]
                 )
-                unchecked_commit.update(
-                    breaking_change=False,
-                    migration_steps="此未勾选条目的迁移步骤不应显示。",
-                )
-                release_preview = post("/api/preview", {
-                    "from_tag": "v1.0",
-                    "to_tag": "v2.0",
-                    "commits": release_preview_commits,
+                release_preview_fix["migration_steps"] = "清理旧文件名缓存。"
+                release_fields = {
                     "release_date": "2026-12-12",
-                    "release_draft": True,
+                    "summary": "发布者确认的导出更新。",
+                    "body": "发布前请核对示例导出结果。",
+                }
+                saved_api = "/api/release-draft/saved"
+                saved_query = urlencode({
+                    "repo": str(repo), "from_tag": "v1.0", "to_tag": "v2.0",
                 })
-                for audience_markdown in release_preview["markdowns"].values():
-                    for expected in (
-                        "## 发布者确认的破坏性变更与迁移说明",
-                        "### feat: 新增批量导出",
-                        "先升级至 2.0，再重新生成访问令牌。",
-                        "[问题 #124（已编辑）](<https://github.com/example/project/issues/124>)",
-                    ):
-                        self.assertIn(expected, audience_markdown)
-                    self.assertNotIn(
-                        "此未勾选条目的迁移步骤不应显示。",
-                        audience_markdown,
-                    )
+                previous_markdowns = {}
+                previous_generated = {}
+                for markers in ((True, True), (True, False), (False, False)):
+                    with self.subTest(breaking_markers=markers):
+                        for item, marked in zip(release_preview_commits, markers):
+                            item["breaking_change"] = marked
+                        release_preview = post("/api/preview", {
+                            **release_fields,
+                            "from_tag": "v1.0",
+                            "to_tag": "v2.0",
+                            "commits": release_preview_commits,
+                            "release_draft": True,
+                            "markdowns": previous_markdowns,
+                            "generated_markdowns": previous_generated,
+                        })
+                        self.assertEqual(set(release_preview["markdowns"]), {"user", "developer"})
+                        for audience_markdown in release_preview["markdowns"].values():
+                            for expected in (
+                                "新增批量导出（人工编辑）",
+                                "修复导出文件名",
+                                source_body,
+                                "发布者补充：升级后重新验证导出结果。",
+                                release_fields["summary"],
+                                "## 补充变更说明\n\n" + release_fields["body"],
+                                "[问题 #124（已编辑）](<https://github.com/example/project/issues/124>)",
+                                "[合并请求 #45](<https://github.com/example/project/pull/45>)",
+                            ):
+                                self.assertIn(expected, audience_markdown)
+                            for removed in ("问题 #123", "待删除链接", "更新安装指南"):
+                                self.assertNotIn(removed, audience_markdown)
+                            heading = "## ⚠️ 破坏性变更与迁移步骤\n\n"
+                            self.assertEqual(audience_markdown.count(heading), int(any(markers)))
+                            if any(markers):
+                                breaking_section = audience_markdown.split(heading, 1)[1].split(
+                                    "## 下载与文档", 1
+                                )[0]
+                                self.assertIn("### 破坏性变更\n\n- 新增批量导出（人工编辑）", breaking_section)
+                                self.assertIn("### 迁移步骤\n\n", breaking_section)
+                                self.assertEqual("- 修复导出文件名" in breaking_section, markers[1])
+                            else:
+                                self.assertNotIn("### 迁移步骤", audience_markdown)
+                            for item in release_preview_commits:
+                                for index, step in enumerate(item["migration_steps"].splitlines(), start=1):
+                                    if item["breaking_change"]:
+                                        self.assertIn(f"{index}. {step}", audience_markdown)
+                                    else:
+                                        self.assertNotIn(step, audience_markdown)
+
+                        document = {
+                            "schema_version": 1,
+                            "from_ref": "v1.0",
+                            "to_ref": "v2.0",
+                            "audience": "developer",
+                            "markdowns": release_preview["markdowns"],
+                            "generated_markdowns": release_preview["generated_markdowns"],
+                            "fields": {
+                                **release_fields,
+                                "release_items": json.dumps(release_preview_commits, ensure_ascii=False),
+                            },
+                        }
+                        saved = post(saved_api, {
+                            "repo": str(repo),
+                            "from_tag": "v1.0",
+                            "to_tag": "v2.0",
+                            "saved_draft": document,
+                        })
+                        self.assertEqual(saved, {"found": True, "saved_draft": document})
+                        with urlopen(f"{base_url}{saved_api}?{saved_query}", timeout=5) as response:
+                            reopened = json.load(response)
+                        self.assertEqual(reopened, saved)
+                        reopened_document = reopened["saved_draft"]
+                        reopened_items = json.loads(reopened_document["fields"]["release_items"])
+                        self.assertEqual(reopened_items, release_preview_commits)
+                        draft_files = list((repo / ".release-notes-studio" / "release-drafts").glob("*-release.json"))
+                        self.assertEqual(len(draft_files), 1)
+                        for audience, audience_markdown in reopened_document["markdowns"].items():
+                            output_path = temp_path / f"{audience}.md"
+                            exported = subprocess.run(
+                                [
+                                    sys.executable, "-m", "release_notes_studio", "release-export",
+                                    str(draft_files[0]), "--audience", audience, "--output", str(output_path),
+                                ],
+                                cwd=temp_path, env=env, capture_output=True, text=True,
+                            )
+                            self.assertEqual(exported.returncode, 0, exported.stderr)
+                            self.assertEqual(output_path.read_bytes(), audience_markdown.encode("utf-8"))
+                        release_preview_commits = reopened_items
+                        previous_markdowns = reopened_document["markdowns"]
+                        previous_generated = reopened_document["generated_markdowns"]
 
                 prerelease = post("/api/release-draft", {
                     "repo": str(repo),
