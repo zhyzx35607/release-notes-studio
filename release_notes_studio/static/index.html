@@ -47,6 +47,7 @@
     .button.primary:hover { background: var(--green-dark); }
     .button.export { background: #e9f3ed; color: #155c40; border-color: #c5dfce; }
     .hint { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+    .hint.error { color: var(--red); }
     details { margin-top: 16px; border-top: 1px solid #e7ece8; padding-top: 13px; }
     summary { font-size: 13px; font-weight: 700; color: #405148; cursor: pointer; }
     .rules-grid { display: grid; grid-template-columns: minmax(220px, 1fr) 2fr; gap: 14px; margin-top: 13px; }
@@ -155,6 +156,8 @@
     .release-draft-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .release-draft-audiences { display: flex; gap: 8px; margin-top: 12px; }
     .release-draft-status { min-height: 18px; margin: 9px 0 0 !important; }
+    .release-draft-status.error { color: var(--red); }
+    .release-draft-status.success { color: var(--green); }
     .release-draft-markdown { min-height: 270px; margin-top: 12px; font: 12px/1.6 ui-monospace, "SFMono-Regular", Consolas, monospace; }
     .tag-comparison { margin-bottom: 18px; }
     .tag-comparison-controls { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
@@ -297,8 +300,10 @@
       <div class="actions">
         <button id="load-tags" class="button" type="button">读取仓库标签</button>
         <button id="generate" class="button primary" type="button">读取候选提交</button>
+        <button id="release-draft-open" class="button" type="button" disabled>打开草稿</button>
         <label class="other-toggle"><input id="include-other" type="checkbox" checked>导出其他变更</label>
       </div>
+      <p id="release-draft-open-status" class="hint" role="status">填写起始和结束标签后，可直接打开已保存的完整 Release 草稿，无需读取提交。</p>
       <details>
         <summary>自定义提交分类规则</summary>
         <div class="rules-grid">
@@ -409,6 +414,7 @@
           </div>
           <div class="release-draft-actions">
             <button id="release-draft-generate" class="button primary" type="button" disabled>生成 Release 草稿</button>
+            <button id="release-draft-save" class="button" type="button" disabled>保存草稿</button>
             <button id="release-draft-copy" class="button" type="button" disabled>复制 Markdown</button>
             <button id="release-draft-download" class="button export" type="button" disabled>下载 Markdown</button>
           </div>
@@ -417,6 +423,7 @@
             <button id="release-draft-audience-developer" class="button audience-button" type="button" data-release-draft-audience="developer" aria-pressed="false">开发者版</button>
           </div>
           <p id="release-draft-status" class="release-draft-status" role="status">确认本次发布采用的提交后，即可生成 Release Markdown。</p>
+          <p id="release-draft-save-status" class="release-draft-status" role="status">尚未保存完整 Release 草稿。</p>
           <label for="release-draft-markdown">最终 Release Markdown（可编辑）<textarea id="release-draft-markdown" class="release-draft-markdown" spellcheck="false" placeholder="生成后会显示包含标题、发布日期、升级提示、变更正文和下载链接的完整草稿。"></textarea></label>
         </section>
         <section class="contributor-editor" aria-labelledby="contributors-heading">
@@ -541,9 +548,12 @@
       releaseDraftRange: null,
       releaseDraftTitle: "",
       releaseDraftFresh: false,
+      releaseDraftOpened: false,
       releaseDraftBusy: false,
       releaseDraftRevision: 0,
+      releaseDraftSavedRevision: null,
       upgradeGuideRange: null,
+      upgradeGuideRestoredRange: null,
       upgradeGuideLoaded: false,
       upgradeGuideRevision: 0,
       upgradeGuideSavedRevision: 0,
@@ -556,6 +566,18 @@
       illustratedPendingAsset: null,
       illustratedImageToReplace: null,
       illustratedSelection: { start: 0, end: 0 }
+    };
+    const releaseDraftFields = {
+      title: "#title",
+      release_date: "#release-date",
+      summary: "#summary",
+      installation: "#installation",
+      body: "#body",
+      download_url: "#download-url",
+      docs_url: "#docs-url",
+      acknowledgements: "#acknowledgements",
+      prerelease_stage: "#prerelease-stage",
+      prerelease_number: "#prerelease-number"
     };
     const illustratedImagePattern = /!\[((?:\\.|[^\]])*)\]\((images\/[A-Za-z0-9_-]+\.[A-Za-z0-9]{1,8})\)/g;
     let illustratedDraftTimer = null;
@@ -618,6 +640,24 @@
         config_after: $("#upgrade-guide-config-after").value,
         steps,
         recovery: $("#upgrade-guide-recovery").value
+      };
+    }
+
+    function parseUpgradeGuide(guide) {
+      if (!guide || typeof guide !== "object" || Array.isArray(guide)) {
+        throw new Error("保存的升级指南格式不正确，现有编辑未改变。");
+      }
+      return {
+        applicable_versions: typeof guide.applicable_versions === "string" ? guide.applicable_versions : "",
+        preparation: typeof guide.preparation === "string" ? guide.preparation : "",
+        config_before: typeof guide.config_before === "string" ? guide.config_before : "",
+        config_after: typeof guide.config_after === "string" ? guide.config_after : "",
+        steps: Array.isArray(guide.steps) ? guide.steps.map((step) => ({
+          title: typeof step?.title === "string" ? step.title : "",
+          description: typeof step?.description === "string" ? step.description : "",
+          command: typeof step?.command === "string" ? step.command : ""
+        })) : [],
+        recovery: typeof guide.recovery === "string" ? guide.recovery : ""
       };
     }
 
@@ -712,10 +752,17 @@
     }
 
     async function loadUpgradeGuide(range = currentUpgradeGuideRange()) {
+      if (sameUpgradeGuideRange(state.upgradeGuideRestoredRange, range)) {
+        state.upgradeGuideRange = range;
+        state.upgradeGuideLoaded = true;
+        $("#save-upgrade-guide").disabled = false;
+        return true;
+      }
       const requestId = ++upgradeGuideLoadRequest;
       clearTimeout(upgradeGuideSaveTimer);
       state.upgradeGuideLoaded = false;
       state.upgradeGuideRange = null;
+      state.upgradeGuideRestoredRange = null;
       $("#save-upgrade-guide").disabled = true;
       if (!range.from_tag || !range.to_tag) {
         renderUpgradeGuide();
@@ -807,6 +854,7 @@
       const previousRange = state.upgradeGuideRange;
       const hasUnsavedChanges = state.upgradeGuideLoaded
         && state.upgradeGuideSavedRevision < state.upgradeGuideRevision;
+      upgradeGuideLoadRequest += 1;
       clearTimeout(upgradeGuideSaveTimer);
       const savePreviousGuide = hasUnsavedChanges
         ? saveUpgradeGuide({ range: previousRange, allowChangedRange: true })
@@ -984,12 +1032,14 @@
         const otherAudience = state.audience === "user" ? "developer" : "user";
         const hasLegacySingleBody = Boolean(state.markdowns[state.audience].trim())
           && !state.markdowns[otherAudience].trim();
-        if (draft.title) $("#title").value = draft.title;
-        if (draft.from_tag) $("#from-tag").value = draft.from_tag;
-        if (draft.to_tag) $("#to-tag").value = draft.to_tag;
-        state.markdownRange = { from_tag: draft.from_tag || "", to_tag: draft.to_tag || "" };
-        state.legacyMarkdownAudience = hasLegacySingleBody ? state.audience : null;
-        state.releaseDraftAudience = state.audience;
+        if (!state.releaseDraftOpened) {
+          if (draft.title) $("#title").value = draft.title;
+          if (draft.from_tag) $("#from-tag").value = draft.from_tag;
+          if (draft.to_tag) $("#to-tag").value = draft.to_tag;
+          state.markdownRange = { from_tag: draft.from_tag || "", to_tag: draft.to_tag || "" };
+          state.legacyMarkdownAudience = hasLegacySingleBody ? state.audience : null;
+          state.releaseDraftAudience = state.audience;
+        }
         $("#github-release-audience").value = state.audience;
         state.illustratedDraftLoaded = true;
         renderAudience();
@@ -1150,12 +1200,31 @@
       syncReleaseDraftControls();
     }
 
+    function selectReleaseDraftAudience(audience) {
+      if (state.releaseDraftAudience === audience) return;
+      state.releaseDraftMarkdowns[state.releaseDraftAudience] = $("#release-draft-markdown").value;
+      state.releaseDraftAudience = audience;
+      state.releaseDraftRevision += 1;
+      renderReleaseDraftAudience();
+    }
+
     function syncReleaseDraftControls() {
-      const selectedRange = sameMarkdownRange(state.selectionRange, currentMarkdownRange());
+      const range = currentMarkdownRange();
+      const selectedRange = sameMarkdownRange(state.selectionRange, range);
+      const currentRange = sameMarkdownRange(state.releaseDraftRange, range);
       const markdown = currentReleaseDraftMarkdown();
       $("#release-draft-generate").disabled = !selectedRange || state.releaseDraftBusy;
-      $("#release-draft-copy").disabled = !state.releaseDraftFresh || !markdown.trim();
-      $("#release-draft-download").disabled = !state.releaseDraftFresh || !markdown.trim();
+      $("#release-draft-open").disabled = !range.from_tag || !range.to_tag || state.releaseDraftBusy;
+      $("#release-draft-save").disabled = !currentRange || state.releaseDraftBusy;
+      $("#release-draft-copy").disabled = !state.releaseDraftFresh || !currentRange || !markdown.trim() || state.releaseDraftBusy;
+      $("#release-draft-download").disabled = !state.releaseDraftFresh || !currentRange || !markdown.trim() || state.releaseDraftBusy;
+      $("#release-draft-audience-user").disabled = state.releaseDraftBusy;
+      $("#release-draft-audience-developer").disabled = state.releaseDraftBusy;
+      $("#release-draft-save-status").textContent = state.releaseDraftRange && !currentRange
+        ? "当前 Markdown 属于其他版本范围；请切回原范围保存，或打开当前范围的草稿。"
+        : state.releaseDraftSavedRevision === state.releaseDraftRevision
+          ? "当前完整 Release 草稿已保存。"
+          : "当前完整 Release 草稿尚未保存；生成、编辑或切换受众后，请点击“保存草稿”。";
     }
 
     function invalidateReleaseDraft() {
@@ -1169,11 +1238,145 @@
 
     function updateReleaseDraftMarkdown() {
       state.releaseDraftMarkdowns[state.releaseDraftAudience] = $("#release-draft-markdown").value;
-      if (state.releaseDraftBusy) state.releaseDraftRevision += 1;
+      state.releaseDraftRevision += 1;
       syncReleaseDraftControls();
     }
 
+    async function saveReleaseDraft() {
+      if (state.releaseDraftBusy) return;
+      const range = currentMarkdownRange();
+      if (!range.from_tag || !range.to_tag || !sameMarkdownRange(state.releaseDraftRange, range)) {
+        throw new Error("请先生成或打开当前版本范围的完整 Release 草稿。");
+      }
+      const repo = $("#repo").value.trim() || ".";
+      const revision = state.releaseDraftRevision;
+      const fields = Object.fromEntries(Object.entries(releaseDraftFields).map(([field, selector]) => [field, $(selector).value]));
+      fields.include_other = String($("#include-other").checked);
+      fields.generated_title = state.generatedTitle;
+      fields.release_draft_title = state.releaseDraftTitle;
+      fields.manual_summary = String(state.manualDraftFields.summary);
+      fields.manual_installation = String(state.manualDraftFields.installation);
+      const savedDraft = {
+        schema_version: 1,
+        from_ref: range.from_tag,
+        to_ref: range.to_tag,
+        audience: state.releaseDraftAudience,
+        markdowns: { ...state.releaseDraftMarkdowns },
+        generated_markdowns: { ...state.releaseDraftGeneratedMarkdowns },
+        upgrade_guide: collectUpgradeGuide(),
+        fields
+      };
+      state.releaseDraftBusy = true;
+      $("#release-draft-status").classList.remove("error", "success");
+      $("#release-draft-status").textContent = "正在保存两个受众的原始 Markdown 和发布信息…";
+      syncReleaseDraftControls();
+      try {
+        const data = await requestJson("/api/release-draft/saved", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ repo, ...range, saved_draft: savedDraft })
+        });
+        if (!data.found || !data.saved_draft) throw new Error("草稿未保存，请重试。");
+        if (revision !== state.releaseDraftRevision || !sameMarkdownRange(range, currentMarkdownRange())
+          || repo !== ($("#repo").value.trim() || ".")) {
+          $("#release-draft-status").textContent = "已保存操作开始时的草稿；当前内容已变化，最新编辑尚未保存。";
+          return;
+        }
+        state.releaseDraftSavedRevision = revision;
+        $("#release-draft-status").classList.add("success");
+        $("#release-draft-status").textContent = `已保存 ${range.from_tag} → ${range.to_tag} 的完整 Release 草稿，可重新打开继续编辑。`;
+      } finally {
+        state.releaseDraftBusy = false;
+        syncReleaseDraftControls();
+      }
+    }
+
+    async function openReleaseDraft() {
+      if (state.releaseDraftBusy) return;
+      const range = currentMarkdownRange();
+      if (!range.from_tag || !range.to_tag) throw new Error("请先填写起始版本和目标版本。");
+      const repo = $("#repo").value.trim() || ".";
+      const revision = state.releaseDraftRevision;
+      state.releaseDraftBusy = true;
+      $("#release-draft-open-status").textContent = "正在打开当前版本范围的完整 Release 草稿…";
+      $("#release-draft-open-status").classList.remove("error");
+      syncReleaseDraftControls();
+      try {
+        if (revision !== state.releaseDraftRevision || !sameMarkdownRange(range, currentMarkdownRange())
+          || repo !== ($("#repo").value.trim() || ".")) {
+          $("#release-draft-open-status").textContent = "打开期间版本范围或编辑内容已变化，已保留当前内容，请再次打开。";
+          return;
+        }
+        const query = new URLSearchParams({ repo, ...range });
+        const data = await requestJson(`/api/release-draft/saved?${query}`);
+        if (revision !== state.releaseDraftRevision || !sameMarkdownRange(range, currentMarkdownRange())
+          || repo !== ($("#repo").value.trim() || ".")) {
+          $("#release-draft-open-status").textContent = "打开期间版本范围或编辑内容已变化，已保留当前内容，请再次打开。";
+          return;
+        }
+        if (!data.found) {
+          $("#release-draft-open-status").textContent = "当前版本范围没有已保存的完整 Release 草稿，现有编辑未改变。";
+          return;
+        }
+        const savedDraft = data.saved_draft;
+        if (!savedDraft || savedDraft.schema_version !== 1 || savedDraft.from_ref !== range.from_tag
+          || savedDraft.to_ref !== range.to_tag
+          || !["user", "developer"].includes(savedDraft.audience)
+          || !["user", "developer"].every((audience) => typeof savedDraft.markdowns?.[audience] === "string"
+            && typeof savedDraft.generated_markdowns?.[audience] === "string")) {
+          throw new Error("保存的草稿格式不正确，现有编辑未改变。");
+        }
+        const upgradeGuide = savedDraft.upgrade_guide === undefined
+          ? null
+          : parseUpgradeGuide(savedDraft.upgrade_guide);
+        invalidateChecklistOutput({ previewChanged: true });
+        const fields = savedDraft.fields || {};
+        Object.entries(releaseDraftFields).forEach(([field, selector]) => {
+          if (typeof fields[field] === "string") $(selector).value = fields[field];
+        });
+        if (typeof fields.include_other === "string") $("#include-other").checked = fields.include_other === "true";
+        state.generatedTitle = typeof fields.generated_title === "string" ? fields.generated_title : "";
+        state.manualDraftFields = {
+          summary: fields.manual_summary !== "false",
+          installation: fields.manual_installation !== "false"
+        };
+        state.releaseDraftAudience = savedDraft.audience;
+        state.releaseDraftMarkdowns = { ...savedDraft.markdowns };
+        state.releaseDraftGeneratedMarkdowns = { ...savedDraft.generated_markdowns };
+        state.releaseDraftRange = range;
+        state.releaseDraftTitle = fields.release_draft_title || fields.title || savedDraft.to_ref || "release-notes";
+        state.releaseDraftFresh = Object.values(state.releaseDraftMarkdowns).some((markdown) => markdown.trim());
+        state.releaseDraftSavedRevision = state.releaseDraftRevision;
+        state.releaseDraftOpened = true;
+        if (upgradeGuide) {
+          clearTimeout(upgradeGuideSaveTimer);
+          upgradeGuideLoadRequest += 1;
+          state.upgradeGuideRestoredRange = range;
+          state.upgradeGuideRange = range;
+          state.upgradeGuideLoaded = true;
+          state.upgradeGuideRevision += 1;
+          state.upgradeGuideSavedRevision = state.upgradeGuideRevision;
+          renderUpgradeGuide(upgradeGuide);
+          $("#save-upgrade-guide").disabled = false;
+          const hasGuide = Object.values(upgradeGuide).some((value) =>
+            typeof value === "string" ? Boolean(value.trim()) : Array.isArray(value) && value.length > 0
+          );
+          setUpgradeGuideStatus(hasGuide ? "已从完整 Release 草稿恢复升级指南。" : "当前 Release 草稿没有升级指南内容。编辑后会自动保存。");
+        }
+        $("#workspace").hidden = false;
+        renderReleaseDraftAudience();
+        $("#release-draft-status").classList.remove("error");
+        $("#release-draft-status").classList.add("success");
+        $("#release-draft-status").textContent = "完整 Release 草稿已打开，原始 Markdown 和发布信息已恢复，可直接编辑、保存、复制或下载。";
+        $("#release-draft-open-status").textContent = `已打开 ${range.from_tag} → ${range.to_tag} 的完整 Release 草稿，无需重新生成。`;
+      } finally {
+        state.releaseDraftBusy = false;
+        syncReleaseDraftControls();
+      }
+    }
+
     async function generateReleaseDraft() {
+      if (state.releaseDraftBusy) return;
       await illustratedDraftReady;
       const fromTag = $("#from-tag").value.trim();
       const toTag = $("#to-tag").value.trim();
@@ -1184,6 +1387,7 @@
       const upgradeGuide = await prepareUpgradeGuideForExport({ from_tag: fromTag, to_tag: toTag });
 
       const revision = state.releaseDraftRevision;
+      const range = currentMarkdownRange();
       const selectedCommits = state.commits.filter((commit) =>
         commit.included !== false && ($("#include-other").checked || commit.category !== "其他变更")
       );
@@ -1220,7 +1424,8 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload)
         });
-        if (revision !== state.releaseDraftRevision) {
+        if (revision !== state.releaseDraftRevision || !sameMarkdownRange(range, currentMarkdownRange())
+          || payload.repo !== ($("#repo").value.trim() || ".")) {
           $("#release-draft-status").textContent = "生成期间草稿内容发生变化，请重新生成。";
           return;
         }
@@ -1243,8 +1448,9 @@
           state.generatedTitle = data.draft.title;
         }
         state.releaseDraftFresh = Object.values(state.releaseDraftMarkdowns).some((markdown) => markdown.trim());
+        state.releaseDraftRevision += 1;
         renderReleaseDraftAudience();
-        $("#release-draft-status").classList.remove("error");
+        $("#release-draft-status").classList.remove("error", "success");
         $("#release-draft-status").textContent = state.releaseDraftFresh
           ? `已生成 ${data.draft?.version || data.draft?.to_ref || toTag} 的用户版和开发者版 Release 草稿；可切换版本、编辑后复制或下载。`
           : "没有生成 Markdown，请检查版本范围和变更内容。";
@@ -1256,7 +1462,7 @@
 
     function downloadReleaseDraft() {
       const markdown = currentReleaseDraftMarkdown();
-      if (!state.releaseDraftFresh || !markdown.trim()) return;
+      if (state.releaseDraftBusy || !state.releaseDraftFresh || !sameMarkdownRange(state.releaseDraftRange, currentMarkdownRange()) || !markdown.trim()) return;
       const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -2592,6 +2798,26 @@
         $("#release-draft-status").classList.add("error");
       }
     });
+    $("#release-draft-save").addEventListener("click", async () => {
+      try {
+        await saveReleaseDraft();
+      } catch (error) {
+        $("#release-draft-status").textContent = error.message || "Release 草稿保存失败。";
+        $("#release-draft-status").classList.remove("success");
+        $("#release-draft-status").classList.add("error");
+      }
+    });
+    $("#release-draft-open").addEventListener("click", async () => {
+      try {
+        await openReleaseDraft();
+      } catch (error) {
+        $("#release-draft-open-status").textContent = error.message || "Release 草稿打开失败。";
+        $("#release-draft-open-status").classList.add("error");
+        $("#release-draft-status").textContent = error.message || "Release 草稿打开失败。";
+        $("#release-draft-status").classList.remove("success");
+        $("#release-draft-status").classList.add("error");
+      }
+    });
     $("#add-upgrade-guide-step").addEventListener("click", async () => {
       try {
         await ensureUpgradeGuideLoaded();
@@ -2620,12 +2846,10 @@
       $(selector).addEventListener("input", handleUpgradeGuideChange);
     });
     $("#release-draft-audience-user").addEventListener("click", () => {
-      state.releaseDraftAudience = "user";
-      renderReleaseDraftAudience();
+      selectReleaseDraftAudience("user");
     });
     $("#release-draft-audience-developer").addEventListener("click", () => {
-      state.releaseDraftAudience = "developer";
-      renderReleaseDraftAudience();
+      selectReleaseDraftAudience("developer");
     });
     $("#release-draft-markdown").addEventListener("input", updateReleaseDraftMarkdown);
     $("#release-draft-copy").addEventListener("click", async () => {

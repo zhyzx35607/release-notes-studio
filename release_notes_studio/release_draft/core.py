@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import subprocess
+import tempfile
 from datetime import date
 from pathlib import Path
 from typing import Any, Sequence
@@ -15,6 +18,68 @@ from ..upgrade_guide import (
     normalize_manual_guide,
     render_manual_guide,
 )
+
+
+def _validate_draft_document(document: Any) -> dict[str, Any]:
+    if not isinstance(document, dict):
+        raise ValueError("草稿内容必须是 JSON 对象")
+    schema_version = document.get("schema_version")
+    if type(schema_version) is not int or schema_version != 1:
+        raise ValueError("草稿 schema_version 必须是整数 1")
+    for field_name in ("from_ref", "to_ref"):
+        if not isinstance(document.get(field_name), str):
+            raise ValueError(f"草稿 {field_name} 必须是字符串")
+    if document.get("audience") not in ("user", "developer"):
+        raise ValueError("草稿 audience 必须是 user 或 developer")
+    for field_name in ("markdowns", "generated_markdowns"):
+        markdowns = document.get(field_name)
+        if not isinstance(markdowns, dict):
+            raise ValueError(f"草稿 {field_name} 必须是 JSON 对象")
+        for audience in ("user", "developer"):
+            if not isinstance(markdowns.get(audience), str):
+                raise ValueError(f"草稿 {field_name}.{audience} 必须是字符串")
+    fields = document.get("fields", {})
+    if not isinstance(fields, dict) or any(
+        not isinstance(field_name, str) or not isinstance(value, str)
+        for field_name, value in fields.items()
+    ):
+        raise ValueError("草稿 fields 必须是字符串键值组成的 JSON 对象")
+    return document
+
+
+def save_draft(path: str | Path, document: dict[str, Any]) -> None:
+    """校验草稿文档并原子保存为 UTF-8 JSON，不改动 Markdown 内容。"""
+    validated = _validate_draft_document(document)
+    try:
+        payload = (json.dumps(validated, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
+    except (TypeError, ValueError, RecursionError) as error:
+        raise ValueError("草稿内容无法编码为有效的 UTF-8 JSON") from error
+
+    target = Path(path).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", dir=target.parent, prefix=f".{target.name}.", suffix=".tmp", delete=False
+        ) as temporary_file:
+            temporary_path = Path(temporary_file.name)
+            temporary_file.write(payload)
+            temporary_file.flush()
+            os.fsync(temporary_file.fileno())
+        os.replace(temporary_path, target)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
+def load_draft(path: str | Path) -> dict[str, Any]:
+    """读取并校验草稿 JSON，保留原始 Markdown 和可选字段。"""
+    try:
+        document = json.loads(Path(path).expanduser().read_bytes().decode("utf-8"))
+    except (ValueError, RecursionError) as error:
+        raise ValueError("草稿文件不是有效的 UTF-8 JSON") from error
+    return _validate_draft_document(document)
+
 
 def _resolve_commit(repo_path: Path, ref: str) -> str:
     result = subprocess.run(
