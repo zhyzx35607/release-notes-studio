@@ -185,6 +185,31 @@ def generate_release_draft(
     }
 
 
+def _breaking_change_summaries(draft: dict[str, Any]) -> list[str]:
+    sections = draft.get("sections")
+    if not isinstance(sections, dict):
+        return []
+    notes = sections.get("升级注意事项", ())
+    if isinstance(notes, str):
+        notes = (notes,)
+    if not isinstance(notes, Sequence):
+        return []
+
+    prefix = "检测到不兼容变更："
+    suffix = "。请维护者确认影响并补充经验证的迁移步骤。"
+    summaries = []
+    for note in notes:
+        if not isinstance(note, str) or not note.startswith(prefix):
+            continue
+        summary = note.removeprefix(prefix)
+        if summary.endswith(suffix):
+            summary = summary[: -len(suffix)]
+        summary = summary.strip().rstrip("。")
+        if summary:
+            summaries.append(summary)
+    return summaries
+
+
 def render_markdown(draft: dict[str, Any]) -> str:
     """渲染完整 Release Markdown，未填写的链接保留醒目的编辑占位。"""
     lines = [
@@ -212,6 +237,25 @@ def render_markdown(draft: dict[str, Any]) -> str:
     body = str(draft.get("body", "")).strip()
     lines.append(body or "（此版本范围内没有已选变更。）")
 
+    breaking_changes = _breaking_change_summaries(draft)
+    manual_guide = normalize_manual_guide(draft.get("upgrade_guide"))
+    migration_steps = manual_guide["steps"]
+    if breaking_changes or migration_steps:
+        lines.extend(("", "## ⚠️ 破坏性变更与迁移步骤", ""))
+        if breaking_changes:
+            lines.extend(("### 破坏性变更", ""))
+            lines.extend(f"- {item}" for item in breaking_changes)
+            lines.append("")
+        if migration_steps:
+            lines.extend(("### 迁移步骤", ""))
+            for index, step in enumerate(migration_steps, start=1):
+                title = step["title"] or f"第 {index} 步"
+                lines.append(f"{index}. **{title}**")
+                if step["description"]:
+                    lines.append(f"   {step['description']}")
+        elif breaking_changes:
+            lines.extend(("### 迁移步骤", "", "- 尚未填写经维护者确认的迁移步骤。"))
+
     download = str(draft.get("download_url", "")).strip()
     docs = str(draft.get("docs_url", "")).strip()
     lines.extend(("", "## 下载与文档", ""))
@@ -221,7 +265,7 @@ def render_markdown(draft: dict[str, Any]) -> str:
     acknowledgements = str(draft.get("acknowledgements", "")).strip()
     if acknowledgements:
         lines.extend(("", "## 致谢", "", acknowledgements))
-    manual_guide = render_manual_guide(draft.get("upgrade_guide"))
+    manual_guide = render_manual_guide(manual_guide)
     if manual_guide:
         lines.extend(("", manual_guide.rstrip()))
     return "\n".join(lines).rstrip() + "\n"

@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from release_notes_studio.release_draft import generate_release_draft
+from release_notes_studio.release_draft import generate_release_draft, render_markdown
 from release_notes_studio.commit_picker import list_candidates, select_commits
 
 
@@ -89,6 +89,11 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
                 "新增批量导出",
                 "修复导出文件名",
                 "更新数据库结构",
+                "## ⚠️ 破坏性变更与迁移步骤",
+                "### 破坏性变更",
+                "- 更新数据库结构",
+                "### 迁移步骤",
+                "- 尚未填写经维护者确认的迁移步骤。",
                 "migrations/2026.sql",
                 "## 下载与文档",
                 "https://example.invalid/download/v2.0",
@@ -128,6 +133,7 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
             self.assertNotIn("修复导出文件名", selected_markdown)
             self.assertNotIn("更新数据库结构", selected_markdown)
             self.assertNotIn("2026.sql", selected_markdown)
+            self.assertNotIn("破坏性变更与迁移步骤", selected_markdown)
 
             selected = generate_release_draft(
                 repo,
@@ -142,6 +148,23 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
             self.assertNotIn("不兼容变更", selected["installation"])
             self.assertEqual(selected["installation"], "")
             self.assertFalse(any("更新数据库结构" in note for values in selected["sections"].values() for note in values))
+
+            selected["upgrade_guide"] = {
+                "steps": [
+                    {
+                        "title": "运行数据库迁移",
+                        "description": "在维护窗口执行迁移并验证数据。",
+                        "command": "python migrate.py",
+                    }
+                ]
+            }
+            manual_markdown = render_markdown(selected)
+            self.assertIn("## ⚠️ 破坏性变更与迁移步骤", manual_markdown)
+            self.assertIn("### 迁移步骤", manual_markdown)
+            self.assertIn("1. **运行数据库迁移**", manual_markdown)
+            self.assertIn("在维护窗口执行迁移并验证数据。", manual_markdown)
+            self.assertIn("## 升级指南", manual_markdown)
+            self.assertIn("python migrate.py", manual_markdown)
 
 
 if __name__ == "__main__":

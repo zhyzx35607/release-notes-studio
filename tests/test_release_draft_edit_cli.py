@@ -123,11 +123,13 @@ class ReleaseDraftEditCliTest(unittest.TestCase):
             self.assertEqual(saved["markdowns"]["developer"], replacement)
             self.assertEqual(saved["markdowns"]["user"], original["markdowns"]["user"])
             self.assertEqual(saved["generated_markdowns"], original["generated_markdowns"])
+            source_bytes = draft_path.read_bytes()
 
             exported_stdout = self._run_cli("release-export", str(draft_path))
             self.assertEqual(exported_stdout.returncode, 0, exported_stdout.stderr)
             self.assertEqual(exported_stdout.stdout, replacement)
             self.assertEqual(exported_stdout.stderr, "")
+            self.assertEqual(draft_path.read_bytes(), source_bytes)
 
             output_path = temporary_path / "exported.md"
             exported_file = self._run_cli(
@@ -140,6 +142,7 @@ class ReleaseDraftEditCliTest(unittest.TestCase):
             )
             self.assertEqual(exported_file.returncode, 0, exported_file.stderr)
             self.assertEqual(output_path.read_text(encoding="utf-8"), original["markdowns"]["user"])
+            self.assertEqual(draft_path.read_bytes(), source_bytes)
 
     def test_release_draft_output_initializes_both_audiences(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

@@ -86,6 +86,72 @@ class ChangelogExportSmokeTest(unittest.TestCase):
             self.assertNotIn("feat:", markdown)
             self.assertNotIn("fix:", markdown)
 
+    def test_cli_sorts_unreleased_and_numeric_versions_without_modifying_drafts(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            workdir = Path(temporary_directory)
+            drafts = workdir / "草稿"
+            drafts.mkdir()
+            draft_contents = {
+                "00-lower.md": (
+                    "# 1.2.0 - 2026-02-01\r\n\r\n## Added\r\n\r\n- 1.2.0 条目\r\n"
+                ),
+                "01-unreleased.md": (
+                    "# Unreleased - 2026-05-01\n\n## Added\n\n- 未发布条目\n"
+                ),
+                "02-ten.md": (
+                    "# 1.10.0 - 2026-03-01\n\n## Added\n\n- 1.10.0 条目\n"
+                ),
+                "03-major.md": (
+                    "# 2.0.0 - 2026-04-01\n\n## Added\n\n- 2.0.0 条目\n"
+                ),
+            }
+            for name, content in draft_contents.items():
+                (drafts / name).write_bytes(content.encode("utf-8"))
+            source_bytes = {
+                path: path.read_bytes()
+                for path in drafts.iterdir()
+            }
+            output = workdir / "CHANGELOG.md"
+            environment = os.environ.copy()
+            environment["PYTHONPATH"] = os.pathsep.join(
+                (str(ROOT), environment.get("PYTHONPATH", ""))
+            ).rstrip(os.pathsep)
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "release_notes_studio",
+                    "changelog-export",
+                    str(drafts),
+                    "--output",
+                    str(output),
+                ],
+                cwd=ROOT,
+                env=environment,
+                check=True,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+
+            self.assertIn("CHANGELOG 已导出", result.stdout)
+            markdown = output.read_text(encoding="utf-8")
+            headers = [
+                "## [Unreleased] - 2026-05-01",
+                "## [2.0.0] - 2026-04-01",
+                "## [1.10.0] - 2026-03-01",
+                "## [1.2.0] - 2026-02-01",
+            ]
+            positions = [markdown.index(header) for header in headers]
+            self.assertEqual(positions, sorted(positions))
+            for item in ("未发布条目", "2.0.0 条目", "1.10.0 条目", "1.2.0 条目"):
+                self.assertIn(f"- {item}", markdown)
+            self.assertEqual(
+                {path: path.read_bytes() for path in drafts.iterdir()},
+                source_bytes,
+            )
+
     def test_indented_metadata_after_bullet_is_not_exported_as_an_item(self) -> None:
         draft = parse_draft(
             """# v2.0.0 - 2026-04-01
