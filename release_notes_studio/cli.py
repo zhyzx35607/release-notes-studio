@@ -575,6 +575,7 @@ def _run_smoke(args: argparse.Namespace) -> int:
             git("init", "-q")
             git("config", "user.name", "冒烟验证")
             git("config", "user.email", "smoke@example.invalid")
+            git("config", "commit.gpgsign", "false")
 
             def commit(message: str, path: str, content: str) -> None:
                 file_path = repo / path
