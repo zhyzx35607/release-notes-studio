@@ -16,13 +16,67 @@
 
 ## 快速运行
 
-安装后，在目标 Git 仓库中启动本地网页即可创建和编辑版本草稿：
+下面的快速开始以 `v1.2.0` 和 `v1.3.0` 为例，演示从两个实际存在的 Git 标签生成并审阅版本草稿。范围采用 Git 的 `起始标签..目标标签` 语义，不包含起始标签，包含目标标签。
+
+### 安装
+
+需要 Python 3.10 或更高版本，以及 Git。在源码目录中安装命令行入口：
+
+```bash
+python3 -m pip install .
+```
+
+如果希望直接从 GitHub 安装，可使用 `pipx`：
+
+```bash
+pipx install "git+https://github.com/zhyzx35607/release-notes-studio.git"
+```
+
+安装完成后，在目标仓库中确认标签存在：
+
+```bash
+git tag --sort=version:refname
+```
+
+### 命令行生成草稿
+
+`generate` 会按提交前缀和主题将范围内的提交归入新增功能、修复和其他变更，并导出 Markdown：
+
+```bash
+release-notes-studio generate v1.2.0 v1.3.0 --repo . \
+  --title "示例项目 v1.3.0 发布说明" \
+  --output RELEASE-v1.3.0.md
+```
+
+需要逐条修改标题、分类或隐藏提交时，使用 `draft-range`：
+
+```bash
+release-notes-studio draft-range v1.2.0 v1.3.0 --repo . \
+  --title "示例项目 v1.3.0 变更说明" \
+  --output RELEASE-v1.3.0.md
+```
+
+省略 `--output` 会把草稿输出到终端。两个位置参数也接受分支或提交哈希，工具只读取 Git 历史，不会创建提交或移动标签。需要包含安装提示、下载地址和升级信息的完整发布草稿时，可将 `generate` 换成 `release`，详见下文“生成可直接发布的 Release 草稿”。
+
+### 网页审阅和导出
+
+在目标仓库启动本地工作台：
 
 ```bash
 release-notes-studio web --repo .
 ```
 
-浏览器打开终端显示的本地地址，选择两个版本引用并生成草稿。无需单独部署服务或配置外部 API。
+浏览器打开终端显示的地址（默认 `http://localhost:8000`），在“起始标签或引用”和“目标标签或引用”中选择 `v1.2.0`、`v1.3.0`，先比较版本差异，再生成草稿。可以在页面中筛选提交、调整分类、编辑正文和预览 Markdown，最后下载或复制当前版本。需要更换端口时加入 `--port 8080`。网页无需单独部署服务或配置外部 API。
+
+### 一键冒烟验证
+
+安装后可用一条命令验证标签范围解析、提交分类和 Markdown 导出：
+
+```bash
+python scripts/smoke_git_range_release_notes.py
+```
+
+脚本会在系统临时目录创建真实 Git 仓库和标签，调用 `draft-range` 生成 Markdown 文件，并检查起始标签不包含、目标标签包含、三类提交分类及范围外提交排除。验证结束会自动清理临时仓库，不会修改目标仓库。成功时退出码为 `0`，失败时为非零值。安装后的通用 CLI 冒烟检查仍可单独运行：`release-notes-studio smoke --repo .`。
 
 ## 生成可直接发布的 Release 草稿
 
@@ -116,7 +170,7 @@ release-notes-studio web --repo .
 
 ### 演示撤销关系复核
 
-安装源码后，在仓库根目录运行内置演示脚本。若尚未克隆源码，请先按下文「安装」中的源码安装步骤克隆并安装；运行目录应是源码根目录：
+安装源码后，在仓库根目录运行内置演示脚本。若尚未克隆源码，请先按下文「详细安装方式」中的源码安装步骤克隆并安装；运行目录应是源码根目录：
 
 ```bash
 python scripts/smoke_revert_review.py
@@ -126,7 +180,7 @@ python scripts/smoke_revert_review.py
 
 撤销目标不在当前范围内、存在连续撤销关系或无法唯一识别时，应人工复核提交和范围，不要直接确认成对关系。完整哈希只证明撤销提交指向某个提交，不证明相关改动之后没有被重新引入。识别和复核不会自动执行 `git revert`、改写 Git 历史、创建提交或删除用户已编辑的草稿内容；提交是否隐藏、如何措辞以及是否导出，仍由使用者决定。
 
-## 安装
+## 详细安装方式
 
 需要 **Python 3.10+、Git**。已安装 [pipx](https://pipx.pypa.io/) 时，一条命令即可从本仓库安装，随后可在任意本地 Git 仓库运行：
 
