@@ -332,6 +332,7 @@
         <button id="invert-candidates" class="button" type="button">反选</button>
       </div>
       <p class="selection-note">默认全选当前版本范围内的提交。取消勾选临时提交、内部维护或下一版本内容后，再确认生成草稿。</p>
+      <p class="selection-note">可逐条标记破坏性变更并填写迁移步骤，这些发布者编辑会随完整 Release 草稿保存，并写入用户版和开发者版 Markdown。</p>
       <div id="candidate-list" class="candidate-list"><div class="empty">读取版本范围后显示候选提交</div></div>
       <div class="selection-confirm"><button id="confirm-selection" class="button primary" type="button" disabled>确认选择并生成草稿</button></div>
     </section>
@@ -1476,6 +1477,7 @@
         docs_url: $("#docs-url").value.trim(),
         acknowledgements: $("#acknowledgements").value.trim(),
         upgrade_guide: upgradeGuide,
+        release_draft: true,
         include_other: $("#include-other").checked,
         audience: state.releaseDraftAudience,
         markdowns: sameRange ? { ...state.releaseDraftMarkdowns } : { user: "", developer: "" },

@@ -247,6 +247,43 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                     self.assertNotIn("待删除链接", audience_markdown)
                     self.assertNotIn("https://example.invalid/obsolete", audience_markdown)
 
+                release_preview_commits = [dict(commit) for commit in selected]
+                release_preview_target = next(
+                    commit for commit in release_preview_commits
+                    if "批量导出" in commit["subject"]
+                )
+                release_preview_target.update(
+                    breaking_change=True,
+                    migration_steps="先升级至 2.0，再重新生成访问令牌。",
+                )
+                unchecked_commit = next(
+                    commit for commit in release_preview_commits
+                    if "修复导出文件名" in commit["subject"]
+                )
+                unchecked_commit.update(
+                    breaking_change=False,
+                    migration_steps="此未勾选条目的迁移步骤不应显示。",
+                )
+                release_preview = post("/api/preview", {
+                    "from_tag": "v1.0",
+                    "to_tag": "v2.0",
+                    "commits": release_preview_commits,
+                    "release_date": "2026-12-12",
+                    "release_draft": True,
+                })
+                for audience_markdown in release_preview["markdowns"].values():
+                    for expected in (
+                        "## 发布者确认的破坏性变更与迁移说明",
+                        "### feat: 新增批量导出",
+                        "先升级至 2.0，再重新生成访问令牌。",
+                        "[问题 #124（已编辑）](<https://github.com/example/project/issues/124>)",
+                    ):
+                        self.assertIn(expected, audience_markdown)
+                    self.assertNotIn(
+                        "此未勾选条目的迁移步骤不应显示。",
+                        audience_markdown,
+                    )
+
                 prerelease = post("/api/release-draft", {
                     "repo": str(repo),
                     "from_tag": "v1.0",
