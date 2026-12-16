@@ -34,6 +34,7 @@ from .core import classify_commits, collect_commits, render_markdown as render_c
 from .release_draft import (
     generate_release_draft,
     load_draft,
+    load_release_body,
     render_markdown as render_release_markdown,
     save_draft,
 )
@@ -275,6 +276,17 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     release_export.add_argument("-o", "--output", type=Path, help="Markdown 输出文件（默认原样输出到终端）")
     release_export.add_argument("--audience", choices=("user", "developer"), help="导出用户版或开发者版（默认使用草稿中保存的选择）")
     release_export.set_defaults(handler=_run_release_export)
+
+    release_body = commands.add_parser(
+        "release-body",
+        help="按版本导出 GitHub Release 正文和标签",
+        description="从已保存的 Release 草稿导出 GitHub Release 正文，并将版本标签写入标准错误。",
+    )
+    release_body.add_argument("version", metavar="版本", help="要导出的版本号或 Git 标签")
+    release_body.add_argument("--draft-source", type=Path, required=True, help="已保存的 Release 草稿 JSON 或 Markdown 文件，也可以指定草稿目录")
+    release_body.add_argument("--audience", choices=("user", "developer"), help="导出用户版或开发者版（默认使用草稿中保存的选择）")
+    release_body.add_argument("-o", "--output", type=Path, help="将 Markdown 正文写入文件（默认写入标准输出）")
+    release_body.set_defaults(handler=_run_release_body)
 
     audiences = commands.add_parser(
         "audiences",
@@ -1152,6 +1164,30 @@ def _run_release_export(args: argparse.Namespace) -> int:
             print(f"Release 草稿已导出：{args.output}")
         else:
             sys.stdout.write(markdown)
+        return 0
+    except (OSError, ValueError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_release_body(args: argparse.Namespace) -> int:
+    try:
+        release = load_release_body(args.draft_source, args.version, audience=args.audience)
+        markdown = release["body"]
+        if args.output:
+            draft_source = args.draft_source.expanduser().resolve()
+            output_path = args.output.expanduser()
+            resolved_output = output_path.resolve()
+            if draft_source.is_dir() and resolved_output.is_relative_to(draft_source):
+                raise ValueError(f"输出文件不能位于 Release 草稿目录中：{args.output}")
+            if output_path.exists() and output_path.samefile(release["source"]):
+                raise ValueError(f"输出文件不能覆盖 Release 草稿：{args.output}")
+            output_path.write_bytes(markdown.encode("utf-8"))
+        elif hasattr(sys.stdout, "buffer"):
+            sys.stdout.buffer.write(markdown.encode("utf-8"))
+        else:
+            sys.stdout.write(markdown)
+        print(f"版本标签：{release['tag']}", file=sys.stderr)
         return 0
     except (OSError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
