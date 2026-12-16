@@ -140,7 +140,29 @@ python3 scripts/smoke_release_draft_edit.py
      --audience user --output RELEASE-v1.3.0.md
    ```
 
-6. **发布前检查。** 阅读导出的 Markdown，确认版本标签、日期、变更范围、升级步骤和链接，再按需要运行 `release-notes-studio smoke --repo ./my-project`。发布到 GitHub 前，先确认本地标签指向的提交与远端一致，再使用网页发布区或 `publish` 命令。
+6. **发布前检查。** 阅读导出的 Markdown，确认版本标签、日期、变更范围、升级步骤和链接。对保存的 JSON 草稿运行 `release-check`：
+
+   ```text
+   release-notes-studio release-check 草稿.json [--audience user|developer] [--timeout 秒]
+   ```
+
+   检查会按指定受众检查草稿，并在 Markdown 输出中用行号定位失效链接、缺少目标版本信息、未关联 Git 来源等问题。`--timeout` 指定链接检查的超时秒数；检查只报告问题，不会改写或删除草稿内容或链接。以下示例检查用户版；如有问题，先修改 Markdown，再用 `release-edit` 写回草稿并重新检查：
+
+   ```bash
+   release-notes-studio release-check drafts/release-v1.3.0.json \
+     --audience user --timeout 10
+   ```
+
+   ```bash
+   release-notes-studio release-edit drafts/release-v1.3.0.json \
+     --markdown-file drafts/release-v1.3.0.md --audience user
+   release-notes-studio release-check drafts/release-v1.3.0.json \
+     --audience user --timeout 10
+   release-notes-studio release-export drafts/release-v1.3.0.json \
+     --audience user --output RELEASE-v1.3.0.md
+   ```
+
+   最后可按需要运行 `release-notes-studio smoke --repo ./my-project`。发布到 GitHub 前，先确认本地标签指向的提交与远端一致，再使用网页发布区或 `publish` 命令。
 
 网页和命令行只写入草稿、导出文件或工作区，不会创建提交、移动标签或执行升级指南中的命令。保留 JSON 工作稿，后续可以继续编辑；Markdown 文件适合提交到发布流程或复制到发布页面。
 
