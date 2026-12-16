@@ -498,12 +498,22 @@ def _run_draft_range(args: argparse.Namespace) -> int:
             if commit_hash not in known_hashes
         )
         draft["entries"] = apply_edits(original_entries, edited_entries)
+        if not draft["entries"]:
+            print(
+                f"提示：Git 提交范围“{args.from_ref}..{args.to_ref}”内没有提交，未生成草稿。",
+                file=sys.stderr,
+            )
+            return 0
         markdown = render_markdown(
             draft["title"], draft["entries"], merge_duplicates=args.merge_duplicates
         )
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
-            args.output.write_text(markdown, encoding="utf-8")
+            try:
+                with args.output.open("x", encoding="utf-8") as output:
+                    output.write(markdown)
+            except FileExistsError:
+                raise ValueError(f"草稿文件已存在，未覆盖原内容：{args.output}") from None
             print(f"发布说明草稿已导出：{args.output}（读取 {len(draft['entries'])} 条提交）")
         else:
             sys.stdout.write(markdown)
