@@ -558,6 +558,12 @@ def _resolve_release_items(
             if not isinstance(submitted["migration_steps"], str):
                 raise ValueError("迁移步骤必须是文本。")
             commit["migration_steps"] = submitted["migration_steps"]
+        if "user_included" in submitted:
+            if not isinstance(submitted["user_included"], bool):
+                raise ValueError("用户版收录标记必须是布尔值。")
+            commit["user_included"] = submitted["user_included"]
+        if commit.get("breaking_change") is True or str(commit.get("migration_steps") or "").strip():
+            commit["user_included"] = True
     return resolved
 
 
@@ -1493,6 +1499,11 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         commits,
                         release_date=draft["date"],
                         include_other=bool(payload.get("include_other", True)),
+                        user_included_item_ids=[
+                            str(commit.get("hash") or commit.get("source_hash") or "").strip()
+                            for commit in commits
+                            if commit.get("user_included", True)
+                        ],
                     )
                     if payload.get("release_draft") is True:
                         additional_body = []

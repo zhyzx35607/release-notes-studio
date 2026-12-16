@@ -235,6 +235,7 @@ def render_audience_views(
     commits: Sequence[Mapping[str, Any]],
     release_date: str | None = None,
     include_other: bool = True,
+    user_included_item_ids: Sequence[str] | None = None,
 ) -> dict[str, str]:
     """为同一批已分类提交生成用户版与开发者版 Markdown 草稿。"""
     date = (release_date or "").strip()
@@ -256,6 +257,11 @@ def render_audience_views(
         "修复与体验优化": [],
         "其他变更": [],
     }
+    included_item_ids = (
+        None
+        if user_included_item_ids is None
+        else {str(item_id).strip().casefold() for item_id in user_included_item_ids if str(item_id).strip()}
+    )
     upgrade_notes: list[str] = []
     category_map = {
         "新增功能": "新功能",
@@ -264,16 +270,27 @@ def render_audience_views(
     }
     for commit in commits:
         category = str(commit.get("category") or "其他变更")
-        if category == "其他变更" and not include_other:
-            continue
         subject = str(commit.get("subject", "")).strip() or "（无提交说明）"
         summary = _COMMIT_PREFIX.sub("", subject).strip() or subject
-        if not _INTERNAL_COMMIT_PREFIX.match(subject):
-            target = category_map.get(category, "其他变更")
-            grouped[target].append((summary, normalize_reference_links(commit.get("references"))))
         body = str(commit.get("body", "")).strip()
         if _UPGRADE_NOTE_PATTERN.search(f"{subject}\n{body}"):
             upgrade_notes.append(f"{summary}：{body}" if body else summary)
+
+        is_breaking_change = commit.get("breaking_change") is True
+        if category == "其他变更" and not include_other and not is_breaking_change:
+            continue
+        if not _INTERNAL_COMMIT_PREFIX.match(subject) or is_breaking_change:
+            item_id = str(commit.get("hash") or commit.get("source_hash") or "").strip().casefold()
+            requires_user_inclusion = is_breaking_change or bool(
+                str(commit.get("migration_steps") or "").strip()
+            )
+            if (
+                included_item_ids is None
+                or item_id in included_item_ids
+                or requires_user_inclusion
+            ):
+                target = category_map.get(category, "其他变更")
+                grouped[target].append((summary, normalize_reference_links(commit.get("references"))))
 
     user_lines = [f"# {title}", "", f"发布日期：{date}", ""]
     for category, items in grouped.items():
