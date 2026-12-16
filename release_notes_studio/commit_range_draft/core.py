@@ -298,24 +298,34 @@ def render_markdown(
         if category not in categories:
             categories.append(category)
 
-    grouped: dict[str, list[str]] = {category: [] for category in categories}
-    seen: dict[str, set[str]] = {category: set() for category in categories}
+    grouped: dict[str, list[dict[str, Any]]] = {category: [] for category in categories}
+    seen: dict[str, dict[str, dict[str, Any]]] = {category: {} for category in categories}
     for entry in visible:
         category = str(entry.get("category") or "其他变更").strip()
         item_title = str(entry.get("title") or entry.get("subject") or "").strip()
         if not item_title:
             continue
         identity = " ".join(item_title.casefold().split())
+        source_hash = str(entry.get("hash") or entry.get("source_hash") or "").strip()
         if merge_duplicates and identity in seen[category]:
+            merged_entry = seen[category][identity]
+            if source_hash and source_hash not in merged_entry["hashes"]:
+                merged_entry["hashes"].append(source_hash)
             continue
-        seen[category].add(identity)
-        grouped[category].append(item_title)
+        rendered_entry = {"title": item_title, "hashes": [source_hash] if source_hash else []}
+        seen[category][identity] = rendered_entry
+        grouped[category].append(rendered_entry)
 
     lines = [f"# {title.strip()}", ""]
     for category, items in grouped.items():
         if not items:
             continue
-        lines.extend((f"## {category}", "", *(f"- {item}" for item in items), ""))
+        lines.extend((f"## {category}", ""))
+        for item in items:
+            reference = "、".join(f"`{commit_hash}`" for commit_hash in item["hashes"])
+            suffix = f"（提交：{reference}）" if reference else ""
+            lines.append(f"- {item['title']}{suffix}")
+        lines.append("")
     if len(lines) == 2:
         lines.extend(("（此版本范围内没有可公开的变更。）", ""))
     return "\n".join(lines).rstrip() + "\n"

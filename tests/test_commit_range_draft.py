@@ -79,9 +79,20 @@ class CommitRangeDraftSmokeTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             markdown = output_path.read_text(encoding="utf-8")
             self.assertIn("# 版本 2.0", markdown)
-            self.assertIn("## 新增功能\n\n- 重复功能", markdown)
+            self.assertIn("## 新增功能\n\n- 重复功能（提交：", markdown)
             self.assertEqual(markdown.count("- 重复功能"), 1)
+            self.assertIn(f"`{first_hash}`", markdown)
+            self.assertIn(f"`{second_hash}`", markdown)
             self.assertNotIn("隐藏此修复", markdown)
+            self.assertNotIn(hidden_hash, markdown)
+
+            output_path.write_text("原有草稿内容\n", encoding="utf-8")
+            refused_overwrite = subprocess.run(
+                command, cwd=ROOT, env=env, capture_output=True, text=True
+            )
+            self.assertEqual(refused_overwrite.returncode, 2)
+            self.assertIn("草稿文件已存在，未覆盖", refused_overwrite.stderr)
+            self.assertEqual(output_path.read_text(encoding="utf-8"), "原有草稿内容\n")
 
             unknown_hash = "f" * 40
             rejected = subprocess.run(
@@ -93,6 +104,44 @@ class CommitRangeDraftSmokeTest(unittest.TestCase):
             )
             self.assertEqual(rejected.returncode, 2)
             self.assertIn("当前 Git 版本范围之外", rejected.stderr)
+
+            empty = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "release_notes_studio",
+                    "draft-range",
+                    "v2.0",
+                    "v2.0",
+                    "--repo",
+                    str(repo),
+                ],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(empty.returncode, 0, empty.stderr)
+            self.assertIn("没有提交，未生成草稿", empty.stderr)
+
+            invalid = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "release_notes_studio",
+                    "draft-range",
+                    "不存在的版本",
+                    "v2.0",
+                    "--repo",
+                    str(repo),
+                ],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(invalid.returncode, 2)
+            self.assertIn("无法在仓库中解析版本", invalid.stderr)
 
 
 if __name__ == "__main__":
