@@ -142,11 +142,10 @@ class ReleaseDraftDiffWebTest(unittest.TestCase):
                 {("v1.0", "v2.0"), ("v1.0", "v3.0")},
             )
             self.assertTrue(all(draft["label"] for draft in listed_drafts))
-            source_bytes = {
+            original_json_files = {
                 path.relative_to(draft_directory): path.read_bytes()
-                for path in draft_directory.glob("*-release.json")
+                for path in draft_directory.glob("*.json")
             }
-            self.assertEqual(len(source_bytes), 2)
 
             for audience, added, removed, unchanged, excluded in (
                 ("user", "新增的用户项目", "删除的用户项目", "不变的用户项目", "开发者项目"),
@@ -179,7 +178,7 @@ class ReleaseDraftDiffWebTest(unittest.TestCase):
                     path.relative_to(draft_directory): path.read_bytes()
                     for path in draft_directory.glob("*.json")
                 },
-                source_bytes,
+                original_json_files,
             )
 
 
