@@ -58,7 +58,7 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
         self.assertIn("客户端现在需要使用短期令牌。", markdown)
         self.assertIn("[迁移工单](<https://example.invalid/issues/42>)", markdown)
 
-    def test_canceled_release_item_marker_omits_migration_and_legacy_draft_still_renders(self):
+    def test_unmarked_release_item_keeps_migration_and_legacy_draft_still_renders(self):
         source_body = (
             "### 修复\n\n"
             "- fix: 修复令牌刷新 (`d4e5f6a`)\n"
@@ -77,18 +77,22 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
                     "hash": "d4e5f6a",
                     "subject": "fix: 修复令牌刷新",
                     "breaking_change": False,
-                    "migration_steps": "此步骤不应导出。",
+                    "migration_steps": "升级后清理旧令牌缓存。",
                 }
             ],
         }
 
         markdown = render_markdown(draft)
 
-        self.assertNotIn("破坏性变更与迁移步骤", markdown)
-        self.assertNotIn("此步骤不应导出。", markdown)
+        self.assertIn("## ⚠️ 破坏性变更与迁移步骤", markdown)
+        self.assertIn("1. 升级后清理旧令牌缓存。", markdown)
+        self.assertNotIn("### 破坏性变更", markdown)
         self.assertIn(source_body, markdown)
         self.assertIn("修复后保留现有会话。", markdown)
         self.assertIn("[问题单](<https://example.invalid/issues/57>)", markdown)
+
+        draft["release_items"][0]["migration_steps"] = ""
+        self.assertNotIn("破坏性变更与迁移步骤", render_markdown(draft))
 
         legacy_draft = {
             "title": "示例项目 1.1 发布说明",

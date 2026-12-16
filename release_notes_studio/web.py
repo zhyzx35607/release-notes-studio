@@ -43,7 +43,6 @@ from .upgrade_guide import (
     normalize_manual_guide,
     render_manual_guide,
     render_markdown,
-    render_manual_guide,
 )
 from .illustrated_bundle import build_bundle, load_draft, read_asset, remove_asset, save_asset, save_draft
 from .version_timeline import timeline_entries

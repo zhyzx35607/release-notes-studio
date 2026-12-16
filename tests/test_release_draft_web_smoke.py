@@ -308,22 +308,19 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                             for removed in ("问题 #123", "待删除链接", "更新安装指南"):
                                 self.assertNotIn(removed, audience_markdown)
                             heading = "## ⚠️ 破坏性变更与迁移步骤\n\n"
-                            self.assertEqual(audience_markdown.count(heading), int(any(markers)))
+                            self.assertEqual(audience_markdown.count(heading), 1)
+                            migration_section = audience_markdown.split(heading, 1)[1].split(
+                                "## 下载与文档", 1
+                            )[0]
+                            self.assertIn("### 迁移步骤\n\n", migration_section)
                             if any(markers):
-                                breaking_section = audience_markdown.split(heading, 1)[1].split(
-                                    "## 下载与文档", 1
-                                )[0]
-                                self.assertIn("### 破坏性变更\n\n- 新增批量导出（人工编辑）", breaking_section)
-                                self.assertIn("### 迁移步骤\n\n", breaking_section)
-                                self.assertEqual("- 修复导出文件名" in breaking_section, markers[1])
+                                self.assertIn("### 破坏性变更\n\n- 新增批量导出（人工编辑）", migration_section)
+                                self.assertEqual("- 修复导出文件名" in migration_section, markers[1])
                             else:
-                                self.assertNotIn("### 迁移步骤", audience_markdown)
+                                self.assertNotIn("### 破坏性变更", migration_section)
                             for item in release_preview_commits:
                                 for index, step in enumerate(item["migration_steps"].splitlines(), start=1):
-                                    if item["breaking_change"]:
-                                        self.assertIn(f"{index}. {step}", audience_markdown)
-                                    else:
-                                        self.assertNotIn(step, audience_markdown)
+                                    self.assertIn(f"{index}. {step}", audience_markdown)
 
                         document = {
                             "schema_version": 1,
