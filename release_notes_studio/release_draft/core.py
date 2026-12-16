@@ -82,6 +82,190 @@ def load_draft(path: str | Path) -> dict[str, Any]:
     return _validate_draft_document(document)
 
 
+_RELEASE_VERSION_LINE = re.compile(r"^[ \t]*\*\*版本标签[：:]\*\*[ \t]*(.*?)[ \t]*$", re.MULTILINE)
+_MARKDOWN_TITLE_LINE = re.compile(r"^ {0,3}#[ \t]+(.+?)[ \t]*#*[ \t]*$", re.MULTILINE)
+
+
+def _release_document_nodes(document: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return a JSON document and any supported nested ``draft`` objects."""
+    nodes = [document]
+    while isinstance(nodes[-1].get("draft"), dict):
+        nodes.append(nodes[-1]["draft"])
+    return nodes
+
+
+def _release_version_identity(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    version = value.strip()
+    while version.startswith("refs/tags/"):
+        version = version.removeprefix("refs/tags/")
+    if len(version) > 1 and version[0] in "vV" and version[1].isdigit():
+        version = version[1:]
+    return version or None
+
+
+def _release_document_version(nodes: Sequence[dict[str, Any]]) -> str | None:
+    # The generated release version can include a prerelease suffix while
+    # to_ref still names the base Git tag, so prefer release_data.version.
+    for node in reversed(nodes):
+        release_data = node.get("release_data")
+        if isinstance(release_data, dict):
+            version = release_data.get("version")
+            if isinstance(version, str) and version.strip():
+                return version.strip()
+    for key in ("version", "tag", "tag_name", "to_ref"):
+        for node in reversed(nodes):
+            value = node.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return None
+
+
+def _release_document_title(nodes: Sequence[dict[str, Any]]) -> str | None:
+    for node in reversed(nodes):
+        title = node.get("title")
+        if isinstance(title, str) and title.strip():
+            return title.strip()
+        fields = node.get("fields")
+        if isinstance(fields, dict):
+            title = fields.get("title")
+            if isinstance(title, str) and title.strip():
+                return title.strip()
+        release_data = node.get("release_data")
+        if isinstance(release_data, dict):
+            title = release_data.get("title")
+            if isinstance(title, str) and title.strip():
+                return title.strip()
+    return None
+
+
+def _release_markdown(document: dict[str, Any], audience: str | None) -> str | None:
+    nodes = _release_document_nodes(document)
+    selected_audience = audience
+    if selected_audience is None:
+        selected_audience = next(
+            (
+                node["audience"]
+                for node in reversed(nodes)
+                if node.get("audience") in ("user", "developer")
+            ),
+            "user",
+        )
+
+    # Saved Release drafts keep edited text in markdowns. Their generated
+    # baselines are intentionally not used for exports.
+    for node in reversed(nodes):
+        markdowns = node.get("markdowns")
+        if isinstance(markdowns, dict) and isinstance(markdowns.get(selected_audience), str):
+            return markdowns[selected_audience]
+    for node in reversed(nodes):
+        for key in ("markdown", "body", "notes"):
+            markdown = node.get(key)
+            if isinstance(markdown, str):
+                return markdown
+    return None
+
+
+def _markdown_release_body(path: Path) -> dict[str, Any]:
+    try:
+        markdown = path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError(f"Markdown 文件不是有效的 UTF-8：{path}") from error
+    version_match = _RELEASE_VERSION_LINE.search(markdown)
+    version = version_match.group(1).strip() if version_match else path.stem
+    title_match = _MARKDOWN_TITLE_LINE.search(markdown)
+    title = title_match.group(1).strip() if title_match else ""
+    return {
+        "source": path.resolve(),
+        "tag": version.removeprefix("refs/tags/"),
+        "title": title,
+        "body": markdown,
+        "_version": version,
+    }
+
+
+def _json_release_body(path: Path, audience: str | None) -> dict[str, Any] | None:
+    try:
+        document = json.loads(path.read_bytes().decode("utf-8"))
+    except (ValueError, RecursionError) as error:
+        raise ValueError(f"JSON 文件不是有效的 UTF-8 JSON：{path}") from error
+    if not isinstance(document, dict):
+        return None
+
+    nodes = _release_document_nodes(document)
+    version = _release_document_version(nodes)
+    markdown = _release_markdown(document, audience)
+    if version is None or markdown is None:
+        return None
+    title = _release_document_title(nodes)
+    if title is None:
+        title_match = _MARKDOWN_TITLE_LINE.search(markdown)
+        title = title_match.group(1).strip() if title_match else ""
+    return {
+        "source": path.resolve(),
+        "tag": version.removeprefix("refs/tags/"),
+        "title": title,
+        "body": markdown,
+        "_version": version,
+    }
+
+
+def load_release_body(
+    source: str | Path,
+    version: str,
+    audience: str | None = None,
+) -> dict[str, Any]:
+    """Load the exact saved Markdown body for a versioned Release document.
+
+    JSON Release drafts use their edited ``markdowns`` variants. A Markdown
+    source is returned byte-for-byte after UTF-8 decoding, including line
+    endings and trailing whitespace.
+    """
+    if audience not in (None, "user", "developer"):
+        raise ValueError("受众必须是 user 或 developer")
+    requested_version = _release_version_identity(version)
+    if requested_version is None:
+        raise ValueError("版本号不能为空")
+
+    source_path = Path(source).expanduser()
+    if source_path.is_dir():
+        candidate_paths = sorted(
+            path
+            for path in source_path.rglob("*")
+            if path.is_file() and path.suffix.casefold() in {".json", ".md", ".markdown"}
+        )
+    else:
+        candidate_paths = [source_path]
+
+    matches = []
+    for path in candidate_paths:
+        suffix = path.suffix.casefold()
+        try:
+            if suffix == ".json":
+                candidate = _json_release_body(path, audience)
+            elif suffix in {".md", ".markdown"}:
+                candidate = _markdown_release_body(path)
+            else:
+                candidate = None
+        except (ValueError, RecursionError):
+            if source_path.is_dir():
+                continue
+            raise
+        if candidate is None:
+            continue
+        candidate_version = _release_version_identity(candidate.pop("_version"))
+        if candidate_version == requested_version:
+            matches.append(candidate)
+
+    if not matches:
+        raise ValueError(f"未找到版本“{version}”的已保存发布草稿")
+    if len(matches) > 1:
+        paths = "、".join(str(match["source"]) for match in matches)
+        raise ValueError(f"版本“{version}”匹配到多个已保存发布草稿：{paths}")
+    return matches[0]
+
+
 def _resolve_commit(repo_path: Path, ref: str) -> str:
     result = subprocess.run(
         ["git", "-C", str(repo_path), "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],

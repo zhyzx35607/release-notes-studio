@@ -35,3 +35,5 @@ jobs:
         run: python scripts/smoke_release_draft_edit.py
       - name: 实跑双版本选择与导出
         run: python scripts/smoke_audience_editions.py
+      - name: 实跑 GitHub 发布正文生成
+        run: python scripts/smoke_github_release_body.py

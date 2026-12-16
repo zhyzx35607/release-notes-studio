@@ -547,6 +547,7 @@ release-notes-studio web --repo ./my-project --port 8080
 | 需求 | 命令示例 |
 | --- | --- |
 | 生成带摘要、安装提示等字段的完整发布草稿 | `release-notes-studio release v1.0.0 v1.1.0 --repo . -o Release.md` |
+| 从已保存草稿导出 GitHub Release 正文 | `release-notes-studio release-body v1.1.0 --draft-source drafts/release-v1.1.0.json -o github-release-v1.1.0.md` |
 | 按 Git 版本范围整理升级概览 | `release-notes-studio upgrade v1.0.0 v1.1.0 --repo . -o 升级指南.md` |
 | 预览并导出用户版和开发者版 | `release-notes-studio audiences v1.0.0 v1.1.0 --repo . --preview both --export-dir ./release-notes` |
 | 预览更新日志条目 | `release-notes-studio changelog v1.0.0 v1.1.0 --repo .` |
@@ -625,6 +626,52 @@ release-notes overview drafts/client.md drafts/server.md \
 
 `upgrade` 根据提交说明和文件差异整理新增功能、变化内容及升级注意事项，输出供维护者复核的概览。需要适用版本、准备事项、配置变更示例、有序操作步骤和恢复说明时，请在网页版本草稿中填写升级指南，该指南会随 Release Markdown 导出。`changelog` 加 `--write` 才会写入 `CHANGELOG.md`。`release` 支持 `--body-file` 使用已审阅的 Markdown，支持重复传入 `--commit` 只选取范围内的指定提交。其余参数可通过各命令的 `--help` 查看。
 
+## 导出 GitHub Release 正文
+
+`release-body` 按版本读取已保存的 Release JSON 或 Markdown 草稿，导出完整 Markdown，适合粘贴到 GitHub Release 页面或交给后续发布命令。它直接使用人工审阅后的正文，不重新读取 Git、不重新生成说明，也不会调用 GitHub API。
+
+```text
+release-notes-studio release-body 版本 --draft-source 草稿文件或目录 \
+  [--audience user|developer] [-o 正文文件]
+```
+
+例如，先沿用 `release` 命令保存完整草稿，再提取指定版本的正文：
+
+```bash
+release-notes-studio release v1.2.0 v1.3.0 --repo . \
+  --project "示例项目" \
+  --draft-output drafts/release-v1.3.0.json \
+  --output drafts/release-v1.3.0.md
+release-notes-studio release-body v1.3.0 \
+  --draft-source drafts/release-v1.3.0.json \
+  --audience user --output RELEASE-v1.3.0.md
+```
+
+已有 `draft-range` 生成的提交范围 Markdown 时，可以先人工审阅这份文件，再把它作为 `release --body-file` 的变更正文，保存完整 JSON 草稿后使用同一导出命令：
+
+```bash
+release-notes-studio draft-range v1.2.0 v1.3.0 --repo . \
+  --output drafts/changes-v1.3.0.md
+release-notes-studio release v1.2.0 v1.3.0 --repo . \
+  --body-file drafts/changes-v1.3.0.md \
+  --draft-output drafts/release-v1.3.0.json \
+  --output drafts/release-v1.3.0.md
+```
+
+`--draft-source` 必填，可以指定单份 JSON 或 Markdown 草稿，也可以指定保存草稿的目录。网页保存的完整 Release 草稿目录是 `.release-notes-studio/release-drafts`。版本号可以省略 `v` 前缀，也可以写成 `refs/tags/版本号`；导出时优先使用草稿中的实际标签，没有标签时使用 `v` 加版本号。`--audience user` 选择普通读者版，`--audience developer` 选择维护者版；需要继续修改时，先使用网页编辑器或 `release-edit` 保存修改，再运行 `release-body`。
+
+省略 `--output`（或 `-o`）时，标准输出只有完整 Markdown，可直接重定向到文件；版本标签单独输出到标准错误，因此不会混入正文。例如：
+
+```bash
+release-notes-studio release-body v1.3.0 \
+  --draft-source .release-notes-studio/release-drafts \
+  --audience developer > RELEASE-v1.3.0.md
+```
+
+终端会另外显示 `版本标签：v1.3.0`。这里的版本标签用于确认本次正文对应的发布版本；命令不会创建或移动 Git 标签。找不到指定版本的草稿时，命令会显示中文错误并以状态码 `2` 退出，不会改用其他版本或生成新草稿。导出文件不能覆盖来源草稿。
+
+审阅导出的 `RELEASE-v1.3.0.md` 后，即可复制到 GitHub Release 正文栏，或作为下文 `publish --body-file RELEASE-v1.3.0.md` 的输入。`release-body` 只导出正文，实际创建 GitHub Release 时仍需按发布流程确认仓库和本地标签。
+
 ## 发布为 GitHub Release
 
 在网页中完成草稿编辑并生成发布核对版 Markdown 后，逐项确认所有发布核对项；核对完成后会显示「发布到 GitHub」区域。点击「读取仓库与本地标签」，默认从 `origin` 读取 GitHub 仓库，也可以填写 `所有者/仓库名`，再从本地标签列表选择目标标签。选择用户版或开发者版正文，以及「创建草稿 Release」或「正式发布」，点击「预览 GitHub Release」检查仓库、标签、标题、发布方式和完整 Markdown 正文。确认这些信息后勾选确认框并创建；成功时页面会显示 GitHub 返回的 Release 地址。
@@ -661,9 +708,12 @@ python -m pip install .
 python -m compileall -q release_notes_studio tests
 python -m unittest discover -s tests -v
 release-notes-studio smoke --repo .
+python scripts/smoke_github_release_body.py
 ```
 
 测试使用真实临时 Git 仓库，覆盖提交解析、分类规则、Markdown 导出和本地 HTTP 流程。无需连接外部服务。未安装时，也可以使用 `python3 -m release_notes_studio` 代替入口命令，例如 `python3 -m release_notes_studio generate v1.0.0 v1.1.0 --repo .`。
+
+`smoke_github_release_body.py` 使用临时 JSON 草稿调用 `release-body`，检查完整正文、版本标签、错误提示和来源草稿未被改动；无需 GitHub 凭据或网络。
 
 完整 Release 草稿的生成、编辑和重新打开流程可单独验证：
 
