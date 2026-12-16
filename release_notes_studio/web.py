@@ -28,6 +28,7 @@ from .release_draft import (
     render_markdown as render_release_markdown,
     save_draft as save_release_draft,
 )
+from .release_draft_diff import compare_markdown, render_markdown_diff
 from .commit_range_draft import (
     apply_edits as apply_commit_range_draft_edits,
     read_draft as read_commit_range_draft,
@@ -438,6 +439,41 @@ def _release_guide_draft_path(repository: Path, from_ref: str, to_ref: str) -> P
 def _saved_release_draft_path(repository: Path, from_ref: str, to_ref: str) -> Path:
     guide_path = _release_guide_draft_path(repository, from_ref, to_ref)
     return guide_path.with_name(f"{guide_path.stem}-release.json")
+
+
+def _saved_release_draft_entries(repository: Path) -> list[dict[str, str]]:
+    storage_root = repository / ".release-notes-studio"
+    draft_directory = storage_root / "release-drafts"
+    if storage_root.is_symlink() or draft_directory.is_symlink():
+        raise ValueError("Release 草稿目录不能通过符号链接读取。")
+    if not draft_directory.is_dir():
+        return []
+
+    entries = []
+    for draft_path in draft_directory.glob("*-release.json"):
+        if draft_path.is_symlink() or not draft_path.is_file():
+            continue
+        try:
+            draft = load_saved_release_draft(draft_path)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+        from_ref = draft["from_ref"].strip()
+        to_ref = draft["to_ref"].strip()
+        if (
+            not from_ref
+            or not to_ref
+            or _saved_release_draft_path(repository, from_ref, to_ref) != draft_path
+        ):
+            continue
+        audience = draft["audience"]
+        audience_name = "普通读者精简版" if audience == "user" else "维护者完整版"
+        entries.append({
+            "from_ref": from_ref,
+            "to_ref": to_ref,
+            "audience": audience,
+            "label": f"{from_ref} → {to_ref}（{audience_name}）",
+        })
+    return sorted(entries, key=lambda entry: (entry["to_ref"].casefold(), entry["from_ref"].casefold()))
 
 
 def _overview_source_paths(repository: Path) -> list[Path]:
@@ -869,6 +905,14 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
             if path == "/api/config":
                 self._send_json(200, {"repo": str(repo_path)})
                 return
+            if path == "/api/release-draft/list":
+                try:
+                    query = parse_qs(parsed.query)
+                    repository = self._repo_for(query.get("repo", [None])[0])
+                    self._send_json(200, {"drafts": _saved_release_draft_entries(repository)})
+                except (OSError, ValueError) as error:
+                    self._send_json(400, {"error": str(error) or "读取 Release 草稿列表失败。"})
+                return
             if path == "/api/release-draft/saved":
                 try:
                     query = parse_qs(parsed.query)
@@ -886,6 +930,86 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     self._send_json(200, {"found": saved_draft is not None, "saved_draft": saved_draft})
                 except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
                     self._send_json(400, {"error": str(error) or "无法打开 Release 草稿。"})
+                return
+            if path == "/api/release-draft/diff":
+                try:
+                    query = parse_qs(parsed.query, keep_blank_values=True)
+
+                    def query_value(name: str) -> str:
+                        values = query.get(name, [])
+                        if len(values) != 1 or not values[0].strip():
+                            raise ValueError(f"请提供唯一且非空的 {name} 参数。")
+                        return values[0].strip()
+
+                    repository = self._repo_for(query.get("repo", [None])[0])
+                    before_from_ref = query_value("before_from_tag")
+                    before_to_ref = query_value("before_to_tag")
+                    after_from_ref = query_value("after_from_tag")
+                    after_to_ref = query_value("after_to_tag")
+                    audience_values = query.get("audience", [])
+                    if len(audience_values) > 1:
+                        raise ValueError("audience 参数只能指定一次。")
+                    audience = audience_values[0].strip() if audience_values else None
+                    if audience is not None and audience not in {"user", "developer"}:
+                        raise ValueError("audience 必须是 user 或 developer。")
+
+                    def load_range_draft(
+                        label: str, from_ref: str, to_ref: str
+                    ) -> dict:
+                        draft_path = _saved_release_draft_path(repository, from_ref, to_ref)
+                        storage_directories = (
+                            repository / ".release-notes-studio",
+                            repository / ".release-notes-studio" / "release-drafts",
+                        )
+                        if draft_path.is_symlink() or any(
+                            directory.is_symlink() for directory in storage_directories
+                        ):
+                            raise ValueError(f"{label}范围的 Release 草稿不能通过符号链接读取。")
+                        try:
+                            saved_draft = load_saved_release_draft(draft_path)
+                        except FileNotFoundError as error:
+                            raise FileNotFoundError(
+                                f"找不到{label}范围已保存的 Release 草稿：{from_ref} → {to_ref}。"
+                            ) from error
+                        if saved_draft["from_ref"] != from_ref or saved_draft["to_ref"] != to_ref:
+                            raise ValueError(f"{label}范围的已保存草稿与请求版本范围不一致。")
+                        return saved_draft
+
+                    before_draft = load_range_draft("较早", before_from_ref, before_to_ref)
+                    after_draft = load_range_draft("较新", after_from_ref, after_to_ref)
+                    before_audience = audience or before_draft["audience"]
+                    after_audience = audience or after_draft["audience"]
+                    before_markdown = before_draft["markdowns"][before_audience]
+                    after_markdown = after_draft["markdowns"][after_audience]
+                    audience_names = {"user": "用户版", "developer": "开发者版"}
+                    if not before_markdown.strip():
+                        raise ValueError(f"较早草稿没有可比较的{audience_names[before_audience]} Markdown 正文。")
+                    if not after_markdown.strip():
+                        raise ValueError(f"较新草稿没有可比较的{audience_names[after_audience]} Markdown 正文。")
+
+                    comparison = compare_markdown(before_markdown, after_markdown)
+                    markdown = render_markdown_diff(
+                        before_draft["to_ref"], after_draft["to_ref"], comparison
+                    )
+                    self._send_json(200, {
+                        "before": {
+                            "from_ref": before_from_ref,
+                            "to_ref": before_to_ref,
+                            "audience": before_audience,
+                        },
+                        "after": {
+                            "from_ref": after_from_ref,
+                            "to_ref": after_to_ref,
+                            "audience": after_audience,
+                        },
+                        "audience": audience,
+                        "comparison": comparison,
+                        "markdown": markdown,
+                    })
+                except FileNotFoundError as error:
+                    self._send_json(404, {"error": str(error) or "找不到已保存的 Release 草稿。"})
+                except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
+                    self._send_json(400, {"error": str(error) or "无法比较 Release 草稿。"})
                 return
             if path == "/api/release-draft/upgrade-guide":
                 try:
