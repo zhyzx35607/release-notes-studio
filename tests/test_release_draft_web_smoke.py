@@ -164,7 +164,7 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                     "source_hashes": [first_source["hash"], second_source["hash"]],
                     "source_metadata": [
                         {
-                            "hash": first_source["hash"],
+                            "hash": f" {first_source['hash']} ",
                             "breaking_change": True,
                             "migration_steps": "备份原配置",
                             "user_included": True,

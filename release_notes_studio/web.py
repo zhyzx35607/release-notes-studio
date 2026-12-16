@@ -614,7 +614,7 @@ def _resolve_release_items(
 
             source_metadata = []
             for metadata in source_metadata_value:
-                normalized_metadata = {"hash": metadata["hash"]}
+                normalized_metadata = {"hash": str(metadata["hash"]).strip()}
                 for field in ("breaking_change", "user_included"):
                     if field in metadata:
                         if not isinstance(metadata[field], bool):
