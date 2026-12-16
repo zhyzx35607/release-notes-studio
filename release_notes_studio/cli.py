@@ -38,6 +38,7 @@ from .release_draft import (
     render_markdown as render_release_markdown,
     save_draft,
 )
+from .release_draft_diff import compare_markdown, render_markdown_diff
 from .release_readiness import check_release_readiness
 from .upgrade_guide import generate_upgrade_guide, render_markdown
 from .tag_compare import compare_refs
@@ -276,6 +277,17 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     release_export.add_argument("-o", "--output", type=Path, help="Markdown 输出文件（默认原样输出到终端）")
     release_export.add_argument("--audience", choices=("user", "developer"), help="导出用户版或开发者版（默认使用草稿中保存的选择）")
     release_export.set_defaults(handler=_run_release_export)
+
+    release_diff = commands.add_parser(
+        "release-diff",
+        help="比较两个已保存的 Release 草稿",
+        description="比较两个已保存草稿所选受众的 Markdown 正文，并输出可阅读的差异。",
+    )
+    release_diff.add_argument("old_draft_path", metavar="旧草稿", type=Path, help="较早的 Release 草稿 JSON 文件")
+    release_diff.add_argument("new_draft_path", metavar="新草稿", type=Path, help="较新的 Release 草稿 JSON 文件")
+    release_diff.add_argument("--audience", choices=("user", "developer"), help="比较用户版或开发者版（默认分别使用草稿中保存的选择）")
+    release_diff.add_argument("-o", "--output", type=Path, help="将 Markdown 差异写入文件（默认输出到终端）")
+    release_diff.set_defaults(handler=_run_release_diff)
 
     release_body = commands.add_parser(
         "release-body",
@@ -1166,6 +1178,62 @@ def _run_release_export(args: argparse.Namespace) -> int:
             sys.stdout.write(markdown)
         return 0
     except (OSError, ValueError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_release_diff(args: argparse.Namespace) -> int:
+    def read_document(path: Path, label: str) -> dict[str, object]:
+        try:
+            return load_draft(path)
+        except FileNotFoundError as exc:
+            raise ValueError(f"找不到{label}文件：{path}") from exc
+        except OSError as exc:
+            raise ValueError(f"无法读取{label}文件：{path}（{exc}）") from exc
+        except (TypeError, ValueError, KeyError) as exc:
+            raise ValueError(f"{label}格式无效：{path}（{exc}）") from exc
+
+    try:
+        output_path = args.output.expanduser() if args.output else None
+        if output_path is not None:
+            resolved_output = output_path.resolve(strict=False)
+            for draft_path, label in (
+                (args.old_draft_path, "旧草稿"),
+                (args.new_draft_path, "新草稿"),
+            ):
+                if resolved_output == draft_path.expanduser().resolve(strict=False):
+                    raise ValueError(f"差异输出文件不能覆盖{label}文件：{draft_path}")
+
+        old_document = read_document(args.old_draft_path, "旧草稿")
+        new_document = read_document(args.new_draft_path, "新草稿")
+        old_audience = args.audience or old_document["audience"]
+        new_audience = args.audience or new_document["audience"]
+        audience_names = {"user": "用户版", "developer": "开发者版"}
+        old_markdown = old_document["markdowns"].get(old_audience)
+        new_markdown = new_document["markdowns"].get(new_audience)
+        if not isinstance(old_markdown, str) or not old_markdown.strip():
+            raise ValueError(
+                f"旧草稿没有可比较的{audience_names[old_audience]} Markdown 正文：{args.old_draft_path}"
+            )
+        if not isinstance(new_markdown, str) or not new_markdown.strip():
+            raise ValueError(
+                f"新草稿没有可比较的{audience_names[new_audience]} Markdown 正文：{args.new_draft_path}"
+            )
+
+        comparison = compare_markdown(old_markdown, new_markdown)
+        old_label = str(old_document.get("to_ref") or "").strip() or args.old_draft_path.name
+        new_label = str(new_document.get("to_ref") or "").strip() or args.new_draft_path.name
+        markdown_diff = render_markdown_diff(
+            old_label, new_label, comparison
+        )
+        if output_path is not None:
+            with output_path.open("w", encoding="utf-8", newline="") as output:
+                output.write(markdown_diff)
+            print(f"Release 草稿差异已导出：{output_path}")
+        else:
+            sys.stdout.write(markdown_diff)
+        return 0
+    except (OSError, TypeError, ValueError, KeyError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
 

@@ -198,6 +198,23 @@
     .tag-comparison-files code { padding: 3px 6px; border-radius: 4px; background: #f1f5f2; }
     .tag-comparison-status { min-height: 18px; color: var(--muted); }
     .tag-comparison-draft { min-height: 240px; margin-top: 10px; font: 12px/1.6 ui-monospace, "SFMono-Regular", Consolas, monospace; }
+    .release-draft-diff { margin-bottom: 18px; }
+    .release-draft-diff-ranges { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .release-draft-diff-range { display: grid; gap: 9px; padding: 12px; border: 1px solid #e1e9e3; border-radius: 7px; background: white; }
+    .release-draft-diff-range legend { padding: 0 5px; font-size: 13px; font-weight: 700; }
+    .release-draft-diff-range-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .release-draft-diff-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 9px; margin-top: 12px; }
+    .release-draft-diff-actions label { min-width: 220px; }
+    .release-draft-diff-status { min-height: 18px; margin: 9px 0 0; color: var(--muted); }
+    .release-draft-diff-status.error { color: var(--red); }
+    .release-draft-diff-status.success { color: var(--green); }
+    .release-draft-diff-result { margin-top: 14px; padding: 14px; border: 1px solid #dce9df; border-radius: 8px; background: #f8fbf8; }
+    .release-draft-diff-result h3 { margin: 14px 0 7px; font-size: 14px; }
+    .release-draft-diff-result h3:first-child { margin-top: 0; }
+    .release-draft-diff-list { max-height: 220px; overflow: auto; padding-left: 22px; }
+    .release-draft-diff-list li { margin: 6px 0; overflow-wrap: anywhere; }
+    .release-draft-diff-summary { margin: 0; color: var(--muted); font-size: 12px; }
+    @media (max-width: 700px) { .release-draft-diff-ranges, .release-draft-diff-range-fields { grid-template-columns: 1fr; } }
     @media (max-width: 700px) { .tag-comparison-controls { grid-template-columns: 1fr; } }
     .contributor-list { display: grid; gap: 8px; }
     .contributor-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, .65fr); gap: 4px 10px; padding: 8px; border: 1px solid #e8eee9; border-radius: 7px; background: #fff; }
@@ -302,6 +319,40 @@
     </div>
   </header>
   <main>
+    <section id="release-draft-diff" class="panel release-draft-diff" aria-labelledby="release-draft-diff-heading">
+      <div class="section-title"><h2 id="release-draft-diff-heading">对比已保存的 Release 草稿</h2></div>
+      <p class="selection-note">从当前仓库已保存的 Release 草稿中选择两个版本；仅比较草稿正文，不会修改原稿。</p>
+      <div class="release-draft-diff-ranges">
+        <fieldset class="release-draft-diff-range">
+          <legend>较早草稿</legend>
+          <div class="release-draft-diff-range-fields">
+            <label>选择草稿<select id="release-draft-diff-before"><option value="">正在读取已保存草稿…</option></select></label>
+          </div>
+        </fieldset>
+        <fieldset class="release-draft-diff-range">
+          <legend>较新草稿</legend>
+          <div class="release-draft-diff-range-fields">
+            <label>选择草稿<select id="release-draft-diff-after"><option value="">正在读取已保存草稿…</option></select></label>
+          </div>
+        </fieldset>
+      </div>
+      <div class="release-draft-diff-actions">
+        <label>比较受众<select id="release-draft-diff-audience"><option value="">沿用每份草稿保存的版本</option><option value="user">普通读者精简版</option><option value="developer">维护者完整版</option></select></label>
+        <button id="release-draft-diff-run" class="button primary" type="button">比较草稿</button>
+        <button id="release-draft-diff-refresh" class="button secondary" type="button">重新读取草稿列表</button>
+        <button id="release-draft-diff-download" class="button export" type="button" disabled>下载 Markdown 对比结果</button>
+      </div>
+      <p id="release-draft-diff-status" class="release-draft-diff-status" role="status">正在读取当前仓库中已保存的 Release 草稿。</p>
+      <div id="release-draft-diff-result" class="release-draft-diff-result" hidden aria-live="polite">
+        <p id="release-draft-diff-summary" class="release-draft-diff-summary"></p>
+        <h3 id="release-draft-diff-added-heading">新增</h3>
+        <ul id="release-draft-diff-added" class="release-draft-diff-list"></ul>
+        <h3 id="release-draft-diff-removed-heading">删除</h3>
+        <ul id="release-draft-diff-removed" class="release-draft-diff-list"></ul>
+        <h3 id="release-draft-diff-unchanged-heading">保持不变</h3>
+        <ul id="release-draft-diff-unchanged" class="release-draft-diff-list"></ul>
+      </div>
+    </section>
     <section id="tag-comparison" class="panel tag-comparison" aria-labelledby="tag-comparison-heading">
       <div class="section-title"><h2 id="tag-comparison-heading">比较两个 Git 引用</h2><span id="tag-comparison-status" class="tag-comparison-status" role="status">正在读取仓库标签、分支和近期提交…</span></div>
       <div class="tag-comparison-controls">
@@ -596,6 +647,8 @@
       upgradeGuideRevision: 0,
       upgradeGuideSavedRevision: 0,
       tagComparison: null,
+      releaseDraftDiffMarkdown: "",
+      releaseDraftDiffDrafts: [],
       releasePreview: null,
       releaseCreated: false,
       manualDraftFields: { summary: false, installation: false },
@@ -917,6 +970,111 @@
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || `请求失败（${response.status}）`);
       return data;
+    }
+
+    function renderReleaseDraftDiff(data) {
+      const audienceNames = { user: "普通读者精简版", developer: "维护者完整版" };
+      const rangeLabel = (range) => `${range.from_ref} → ${range.to_ref}（${audienceNames[range.audience]}）`;
+      const beforeLabel = rangeLabel(data.before);
+      const afterLabel = rangeLabel(data.after);
+      const comparison = data.comparison;
+      for (const [key, label] of [["added", "新增"], ["removed", "删除"], ["unchanged", "保持不变"]]) {
+        const entries = comparison[key] || [];
+        $(`#release-draft-diff-${key}-heading`).textContent = `${label}（${entries.length}）`;
+        const list = $(`#release-draft-diff-${key}`);
+        list.replaceChildren(...(entries.length ? entries.map((entry) => {
+          const item = document.createElement("li");
+          item.textContent = entry;
+          return item;
+        }) : [Object.assign(document.createElement("li"), { textContent: "无" })]));
+      }
+      $("#release-draft-diff-summary").textContent = `较早：${beforeLabel}；较新：${afterLabel}`;
+      $("#release-draft-diff-result").hidden = false;
+      state.releaseDraftDiffMarkdown = data.markdown;
+      $("#release-draft-diff-download").disabled = !data.markdown;
+    }
+
+    async function loadReleaseDraftDiffDrafts() {
+      const status = $("#release-draft-diff-status");
+      invalidateReleaseDraftDiff();
+      const query = new URLSearchParams({ repo: $("#repo").value.trim() || "." });
+      const currentBefore = $("#release-draft-diff-before").value;
+      const currentAfter = $("#release-draft-diff-after").value;
+      const data = await requestJson(`/api/release-draft/list?${query}`);
+      state.releaseDraftDiffDrafts = data.drafts || [];
+      const options = [new Option("请选择已保存的 Release 草稿", "")];
+      for (const draft of state.releaseDraftDiffDrafts) {
+        options.push(new Option(draft.label, JSON.stringify([draft.from_ref, draft.to_ref])));
+      }
+      for (const [selector, current] of [
+        ["#release-draft-diff-before", currentBefore],
+        ["#release-draft-diff-after", currentAfter]
+      ]) {
+        const select = $(selector);
+        select.replaceChildren(...options.map((option) => option.cloneNode(true)));
+        if (state.releaseDraftDiffDrafts.some((draft) => JSON.stringify([draft.from_ref, draft.to_ref]) === current)) {
+          select.value = current;
+        }
+      }
+      $("#release-draft-diff-run").disabled = state.releaseDraftDiffDrafts.length < 2;
+      if (state.releaseDraftDiffDrafts.length === 0) {
+        status.textContent = "尚无已保存的 Release 草稿。请先生成并保存草稿，再重新读取列表。";
+      } else if (state.releaseDraftDiffDrafts.length === 1) {
+        status.textContent = "当前只有一份已保存的 Release 草稿；至少需要两份才能比较。";
+      } else {
+        status.textContent = `已读取 ${state.releaseDraftDiffDrafts.length} 份已保存草稿，选择两份即可比较。`;
+      }
+    }
+
+    function selectedReleaseDraft(selector) {
+      const value = $(selector).value;
+      if (!value) return null;
+      const [fromRef, toRef] = JSON.parse(value);
+      return state.releaseDraftDiffDrafts.find((draft) => draft.from_ref === fromRef && draft.to_ref === toRef) || null;
+    }
+
+    async function compareSavedReleaseDrafts() {
+      const before = selectedReleaseDraft("#release-draft-diff-before");
+      const after = selectedReleaseDraft("#release-draft-diff-after");
+      if (!before || !after) throw new Error("请选择两份已保存的 Release 草稿。");
+      const values = {
+        before_from_tag: before.from_ref,
+        before_to_tag: before.to_ref,
+        after_from_tag: after.from_ref,
+        after_to_tag: after.to_ref
+      };
+      const query = new URLSearchParams({ repo: $("#repo").value.trim() || ".", ...values });
+      const audience = $("#release-draft-diff-audience").value;
+      if (audience) query.set("audience", audience);
+      const data = await requestJson(`/api/release-draft/diff?${query}`);
+      renderReleaseDraftDiff(data);
+      $("#release-draft-diff-status").className = "release-draft-diff-status success";
+      $("#release-draft-diff-status").textContent = "对比完成；原始 Release 草稿保持不变。";
+    }
+
+    function downloadReleaseDraftDiff() {
+      if (!state.releaseDraftDiffMarkdown) return;
+      const beforeDraft = selectedReleaseDraft("#release-draft-diff-before");
+      const afterDraft = selectedReleaseDraft("#release-draft-diff-after");
+      const before = (beforeDraft?.to_ref || "较早版本").replace(/[^\p{L}\p{N}._-]+/gu, "-");
+      const after = (afterDraft?.to_ref || "较新版本").replace(/[^\p{L}\p{N}._-]+/gu, "-");
+      const blob = new Blob([state.releaseDraftDiffMarkdown], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `版本草稿差异-${before || "较早版本"}-${after || "较新版本"}.md`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function invalidateReleaseDraftDiff() {
+      state.releaseDraftDiffMarkdown = "";
+      $("#release-draft-diff-result").hidden = true;
+      $("#release-draft-diff-download").disabled = true;
+      $("#release-draft-diff-status").className = "release-draft-diff-status";
+      $("#release-draft-diff-status").textContent = "比较条件已更改，请重新比较。";
     }
 
     async function loadComparisonRefs() {
@@ -3165,6 +3323,45 @@
       }
     });
     $("#release-draft-download").addEventListener("click", downloadReleaseDraft);
+    $("#release-draft-diff-run").addEventListener("click", async () => {
+      const button = $("#release-draft-diff-run");
+      const status = $("#release-draft-diff-status");
+      button.disabled = true;
+      status.className = "release-draft-diff-status";
+      status.textContent = "正在读取并比较两份已保存的 Release 草稿…";
+      try {
+        await compareSavedReleaseDrafts();
+      } catch (error) {
+        state.releaseDraftDiffMarkdown = "";
+        $("#release-draft-diff-result").hidden = true;
+        $("#release-draft-diff-download").disabled = true;
+        status.className = "release-draft-diff-status error";
+        status.textContent = `比较失败：${error.message}`;
+      } finally {
+        button.disabled = false;
+      }
+    });
+    $("#release-draft-diff-download").addEventListener("click", downloadReleaseDraftDiff);
+    $("#release-draft-diff-refresh").addEventListener("click", async () => {
+      const button = $("#release-draft-diff-refresh");
+      button.disabled = true;
+      try {
+        await loadReleaseDraftDiffDrafts();
+      } catch (error) {
+        $("#release-draft-diff-status").className = "release-draft-diff-status error";
+        $("#release-draft-diff-status").textContent = `读取草稿列表失败：${error.message}`;
+      } finally {
+        button.disabled = false;
+      }
+    });
+    [
+      "#release-draft-diff-before",
+      "#release-draft-diff-after",
+      "#release-draft-diff-audience"
+    ].forEach((selector) => {
+      $(selector).addEventListener("input", invalidateReleaseDraftDiff);
+      $(selector).addEventListener("change", invalidateReleaseDraftDiff);
+    });
     $("#tag-comparison-run").addEventListener("click", async () => {
       const button = $("#tag-comparison-run");
       button.disabled = true;
@@ -3337,6 +3534,8 @@
       $("#repo").value = config.repo || ".";
       await illustratedDraftReady;
       await loadComparisonRefs();
+      try { await loadReleaseDraftDiffDrafts(); }
+      catch (error) { $("#release-draft-diff-status").textContent = `读取草稿列表失败：${error.message}`; }
       try { await loadTags(); } catch (_) { /* 用户可稍后重新读取标签 */ }
       await loadUpgradeGuide();
       try { await loadReleaseConfig(); } catch (error) { setReleaseStatus(error.message, "error"); }

@@ -220,6 +220,24 @@ release-notes-studio release-edit 版本草稿-v1.3.0.json --audience user
 
 `release-edit` 和 `release-export` 直接使用已保存的完整 Markdown，不需要重新读取 Git 提交，也不会按分类或提交重新拼装正文。人工修改的标题、段落、空行和条目顺序会原样保留。JSON 是可重新编辑的工作稿，Markdown 是导出的正文；需要继续修改时请保留 JSON 文件。
 
+### 对比两个已保存的 Release 草稿
+
+`release-diff` 可比较两份已保存的完整 Release 草稿，并将差异 Markdown 输出到终端或文件。省略 `--audience` 时，分别使用两份草稿各自保存时选中的受众（`user` 或 `developer`）进行比较；指定 `user` 或 `developer` 时，则按指定受众比较两份草稿。省略 `-o` 会将结果输出到终端。此命令只读取输入草稿，不会修改原稿；如果草稿不存在，会明确提示缺失文件的路径。
+
+```bash
+release-notes-studio release-diff drafts/release-v1.2.0.json drafts/release-v1.3.0.json
+release-notes-studio release-diff drafts/release-v1.2.0.json drafts/release-v1.3.0.json \
+  --audience user -o drafts/release-v1.2.0-v1.3.0-diff.md
+```
+
+命令格式：
+
+```text
+release-notes-studio release-diff 旧草稿.json 新草稿.json [--audience user|developer] [-o 对比结果.md]
+```
+
+网页也可直接对比已保存的草稿：在目标仓库运行 `release-notes-studio web --repo .`，打开页面后从「对比已保存的 Release 草稿」区域分别选择较早和较新的草稿，点击「比较草稿」查看新增、删除和保持不变的条目，再点击「下载 Markdown 对比结果」导出报告。若列表中没有所需版本，先在「完整 Release 草稿」区保存对应草稿，再点击「重新读取草稿列表」。
+
 网页中，在「完整 Release 草稿」区生成草稿后，可以切换「普通读者 · 精简版」和「维护者 · 完整版」分别预览、编辑。在「当前 Release 可视预览」中可核对所选版本的标题和条目。两版沿用同一版本范围和发布信息，正文分别保存；普通读者版可人工挑选面向使用者的条目，维护者版保留完整变更与技术细节。点击「保存草稿」后，用同一仓库和起止引用选择「打开草稿」，即可继续编辑两版，并恢复保存时选择的受众，不必重新读取提交或生成草稿。切换受众不会丢失另一版的修改；使用「复制 Markdown」或「下载 Markdown」导出当前所选版本的正文。
 
 ### 同一份 Release 草稿整理双版本
@@ -722,6 +740,12 @@ python scripts/smoke_release_draft_edit.py
 ```
 
 脚本使用真实临时 Git 仓库生成完整草稿，修改标题和正文、重排条目，再保存、重新打开并导出，检查人工编辑后的 Markdown 原文是否保持一致。验证在本地完成，不需要外部服务。
+
+两个已保存 Release 草稿的命令行对比流程可单独验证：
+
+```bash
+python scripts/smoke_release_draft_diff.py
+```
 
 提交范围草稿的标签读取、分类、完整提交引用和已有文件保护可单独验证：
 
