@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import shlex
@@ -36,6 +37,7 @@ from .release_draft import (
     render_markdown as render_release_markdown,
     save_draft,
 )
+from .release_readiness import check_release_readiness
 from .upgrade_guide import generate_upgrade_guide, render_markdown
 from .tag_compare import compare_refs
 
@@ -76,6 +78,7 @@ class _ChineseArgumentParser(argparse.ArgumentParser):
             ("invalid choice:", "无效选项："),
             (" (choose from ", " (可选值为 "),
             ("invalid int value:", "无效整数："),
+            ("invalid float value:", "无效小数："),
             ("expected one argument", "缺少参数值"),
         )
         for english, chinese in translations:
@@ -251,6 +254,17 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     release_edit.add_argument("--markdown-file", type=Path, help="使用此 UTF-8 Markdown 文件替换选中受众的正文；留空时使用 VISUAL 或 EDITOR 编辑")
     release_edit.add_argument("--audience", choices=("user", "developer"), help="编辑用户版或开发者版（默认使用草稿中保存的选择）")
     release_edit.set_defaults(handler=_run_release_edit)
+
+    release_check = commands.add_parser(
+        "release-check",
+        help="检查已保存的 Release 草稿是否可以发布",
+        description="检查已保存的 Release 草稿，并列出需要修订的问题。",
+    )
+    release_check.add_argument("draft_path", metavar="草稿文件", type=Path, help="已保存的 Release 草稿 JSON 文件")
+    release_check.add_argument("--audience", choices=("user", "developer"), default="user", help="检查用户版或开发者版（默认 user）")
+    release_check.add_argument("--timeout", type=_positive_timeout, default=5.0, metavar="秒", help="来源链接检查超时秒数（必须大于 0，默认 5）")
+    release_check.add_argument("--json", action="store_true", help="以 JSON 输出检查结果，便于脚本使用")
+    release_check.set_defaults(handler=_run_release_check)
 
     release_export = commands.add_parser(
         "release-export",
@@ -1033,6 +1047,7 @@ def _run_release(args: argparse.Namespace) -> int:
                 "markdowns": {"user": markdown, "developer": markdown},
                 "generated_markdowns": {"user": markdown, "developer": markdown},
                 "fields": {},
+                "release_data": draft,
             })
             print(f"Release 草稿已保存：{args.draft_output}")
         if args.output:
@@ -1078,6 +1093,40 @@ def _run_release_edit(args: argparse.Namespace) -> int:
         print(f"Release 草稿已保存：{args.draft_path}")
         return 0
     except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _positive_timeout(value: str) -> float:
+    try:
+        timeout = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("超时秒数必须是大于 0 的有限数字") from exc
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise argparse.ArgumentTypeError("超时秒数必须是大于 0 的有限数字")
+    return timeout
+
+
+def _run_release_check(args: argparse.Namespace) -> int:
+    try:
+        document = load_draft(args.draft_path)
+        issues = check_release_readiness(
+            document,
+            audience=args.audience,
+            timeout=args.timeout,
+        )
+        if args.json:
+            json.dump(issues, sys.stdout, ensure_ascii=False, indent=2)
+            sys.stdout.write("\n")
+        elif issues:
+            print("发现以下发布问题：")
+            for issue in issues:
+                print(f"- [{issue['kind']}] {issue['location']}：{issue['message']}")
+            print(f"请使用 release-edit {args.draft_path} --audience {args.audience} 返回修订。")
+        else:
+            print("检查通过，未发现发布问题。")
+        return 1 if issues else 0
+    except (OSError, ValueError, TypeError, KeyError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
 
