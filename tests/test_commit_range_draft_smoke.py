@@ -174,6 +174,39 @@ class CommitRangeDraftSmokeTest(unittest.TestCase):
                 for entry in web_entries:
                     if entry["category"] == "新增功能":
                         entry["title"] = "网页编辑后的批量导出"
+
+                first_merge_sources = web_entries[:2]
+                first_merge = post(
+                    "/api/commit-range-draft/merge-preview",
+                    {
+                        **request_payload,
+                        "entries": web_entries,
+                        "selected_hashes": [entry["hash"] for entry in first_merge_sources],
+                    },
+                )
+                merged_row = first_merge["entry"]
+                second_merge_entries = [merged_row, web_entries[2]]
+                second_merge_hashes = [
+                    *merged_row["source_hashes"],
+                    web_entries[2]["hash"],
+                ]
+                second_merge = post(
+                    "/api/commit-range-draft/merge-preview",
+                    {
+                        **request_payload,
+                        "entries": second_merge_entries,
+                        "selected_hashes": second_merge_hashes,
+                    },
+                )
+                self.assertEqual(
+                    second_merge["entry"]["source_hashes"],
+                    [entry["hash"] for entry in web_entries],
+                )
+                self.assertEqual(
+                    [entry["hash"] for entry in second_merge["sources"]],
+                    [entry["hash"] for entry in web_entries],
+                )
+
                 web_preview_payload = {
                     **request_payload,
                     "title": title,

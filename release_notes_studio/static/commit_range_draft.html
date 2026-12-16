@@ -33,11 +33,29 @@
     h2 { margin: 0; font-size: 17px; }
     .count, .entry-meta { color: #748078; font-size: 12px; }
     #entry-list { display: grid; gap: 9px; }
-    .entry { display: grid; grid-template-columns: minmax(0, 1fr) minmax(155px, .34fr) auto; gap: 10px; align-items: center; padding: 12px; border: 1px solid #e1e8e3; border-radius: 8px; background: #fcfdfc; }
+    .entry { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(155px, .34fr) auto; gap: 10px; align-items: center; padding: 12px; border: 1px solid #e1e8e3; border-radius: 8px; background: #fcfdfc; }
+    .entry-select { display: inline-flex; align-items: center; gap: 6px; color: #59675f; font-size: 11px; font-weight: 600; white-space: nowrap; }
+    .entry-select input, .breaking-toggle input { width: 16px; height: 16px; margin: 0; accent-color: #176b4b; }
     .entry-main { min-width: 0; }
     .entry-title { margin-top: 0; font-size: 13px; font-weight: 600; }
     .entry-meta { margin-top: 5px; overflow-wrap: anywhere; }
     .entry select { margin-top: 0; font-size: 12px; }
+    .entry-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .entry-badge { padding: 1px 7px; border-radius: 999px; background: #e8f3eb; color: #245c3f; font-size: 10px; font-weight: 700; }
+    .entry-badge.breaking { background: #fbe8e5; color: #8a3730; }
+    .entry-options, .source-details { grid-column: 1 / -1; min-width: 0; }
+    .entry-options { padding-top: 4px; border-top: 1px solid #e8ede9; }
+    .entry-options summary, .source-details summary { color: #496257; font-size: 12px; font-weight: 650; cursor: pointer; }
+    .entry-option-body { display: grid; gap: 9px; margin-top: 9px; }
+    .breaking-toggle { display: inline-flex; align-items: center; gap: 7px; color: #34443b; font-size: 12px; font-weight: 600; }
+    textarea { width: 100%; min-height: 74px; margin-top: 6px; padding: 9px 10px; border: 1px solid #cbd6cf; border-radius: 7px; background: white; color: inherit; font: inherit; resize: vertical; }
+    textarea:focus { outline: 2px solid #4b927055; border-color: #4b9270; }
+    .source-details { margin-top: 5px; padding: 8px 10px; border: 1px solid #e1e8e3; border-radius: 7px; background: #f8faf8; }
+    .source-list { display: grid; gap: 6px; margin: 8px 0 0; padding-left: 20px; color: #59675f; font-size: 11px; overflow-wrap: anywhere; }
+    .source-list code { color: #34443b; }
+    .merge-preview-fields { display: grid; grid-template-columns: minmax(220px, 1.2fr) minmax(160px, .6fr); gap: 12px; }
+    .merge-preview-fields .wide { grid-column: 1 / -1; }
+    .merge-preview-meta { margin: 0; color: #59675f; font-size: 13px; }
     .revert-presentation { grid-column: 1 / -1; min-width: 0; margin-top: 2px; }
     .revert-badges { display: flex; flex-wrap: wrap; gap: 6px; }
     .revert-badge { padding: 2px 7px; border-radius: 999px; background: #e8f3eb; color: #245c3f; font-size: 11px; font-weight: 700; }
@@ -68,9 +86,12 @@
       header > div { align-items: flex-start; flex-direction: column; gap: 5px; }
       header a { margin-left: 0; }
       .fields { grid-template-columns: 1fr; }
-      .entry { grid-template-columns: minmax(0, 1fr) auto; }
-      .entry select { grid-column: 1; }
-      .hidden-toggle { grid-column: 2; grid-row: 1 / span 2; }
+      .entry { grid-template-columns: auto minmax(0, 1fr) auto; }
+      .entry-main { grid-column: 2; }
+      .entry select { grid-column: 2; }
+      .hidden-toggle { grid-column: 3; grid-row: 1 / span 2; }
+      .merge-preview-fields { grid-template-columns: 1fr; }
+      .merge-preview-fields .wide { grid-column: 1; }
       .panel { padding: 14px; }
     }
   </style>
@@ -117,9 +138,39 @@
       </section>
       <div id="entry-list"></div>
       <div class="actions">
+        <button id="merge-selected" disabled>合并所选条目</button>
+        <span id="merge-selection-count" class="count" aria-live="polite">尚未选择条目</span>
         <button id="preview" class="primary">生成预览</button>
         <button id="download" disabled>下载 Markdown</button>
+        <button id="save-draft">保存草稿</button>
+        <button id="reopen-draft">重新打开已保存草稿</button>
         <label class="merge-toggle"><input id="merge-duplicates" type="checkbox">合并同分类重复标题</label>
+      </div>
+    </section>
+
+    <section id="merge-preview-panel" class="panel" hidden aria-label="合并条目预览">
+      <div class="section-heading"><h2>合并预览</h2><span id="merge-source-count" class="count"></span></div>
+      <p class="merge-preview-meta">检查并编辑合并结果；确认后才会替换草稿中的来源条目，取消会保留原草稿。</p>
+      <div class="merge-preview-fields">
+        <label for="merge-title">合并后的标题
+          <input id="merge-title" maxlength="240">
+        </label>
+        <label for="merge-category">分类
+          <select id="merge-category"></select>
+        </label>
+        <label class="wide" for="merge-summary">合并摘要（可选）
+          <textarea id="merge-summary" placeholder="补充合并条目的说明；留空则使用标题。"></textarea>
+        </label>
+        <label class="breaking-toggle wide"><input id="merge-breaking" type="checkbox">标记为破坏性变更</label>
+        <label class="wide" for="merge-migration">迁移步骤
+          <textarea id="merge-migration" placeholder="每行填写一个迁移步骤；没有迁移步骤时可留空。"></textarea>
+        </label>
+        <label class="breaking-toggle wide"><input id="merge-hidden" type="checkbox">在本次发布说明中隐藏</label>
+      </div>
+      <div id="merge-source-presentation"></div>
+      <div class="actions">
+        <button id="cancel-merge">取消</button>
+        <button id="confirm-merge" class="primary">确认合并</button>
       </div>
     </section>
 
@@ -137,6 +188,10 @@
     const loadButton = document.querySelector('#load');
     const previewButton = document.querySelector('#preview');
     const downloadButton = document.querySelector('#download');
+    const mergeSelectedButton = document.querySelector('#merge-selected');
+    const mergeSelectionCount = document.querySelector('#merge-selection-count');
+    const saveDraftButton = document.querySelector('#save-draft');
+    const reopenDraftButton = document.querySelector('#reopen-draft');
     const refreshButton = document.querySelector('#refresh');
     const addSelectedButton = document.querySelector('#add-selected');
     const status = document.querySelector('#status');
@@ -149,6 +204,17 @@
     const newEntryList = document.querySelector('#new-entry-list');
     const outputPanel = document.querySelector('#preview-panel');
     const markdownOutput = document.querySelector('#markdown-output');
+    const mergePreviewPanel = document.querySelector('#merge-preview-panel');
+    const mergeSourceCount = document.querySelector('#merge-source-count');
+    const mergeTitleInput = document.querySelector('#merge-title');
+    const mergeCategoryInput = document.querySelector('#merge-category');
+    const mergeSummaryInput = document.querySelector('#merge-summary');
+    const mergeBreakingInput = document.querySelector('#merge-breaking');
+    const mergeMigrationInput = document.querySelector('#merge-migration');
+    const mergeHiddenInput = document.querySelector('#merge-hidden');
+    const mergeSourcePresentation = document.querySelector('#merge-source-presentation');
+    const cancelMergeButton = document.querySelector('#cancel-merge');
+    const confirmMergeButton = document.querySelector('#confirm-merge');
     const categories = ['新增功能', '修复', '其他变更'];
     let draftEntries = [];
     let draftLoaded = false;
@@ -157,6 +223,8 @@
     let newCommits = [];
     let pendingHeadHash = '';
     let refsRequest = 0;
+    let selectedEntryKeys = new Set();
+    let pendingMerge = null;
 
     async function requestJson(url, options = {}) {
       const response = await fetch(url, options);
@@ -176,6 +244,75 @@
     function setStatus(message, isError = false) {
       status.textContent = message;
       status.classList.toggle('error', isError);
+    }
+
+    function normalizeEntry(entry) {
+      const sourceHashes = Array.isArray(entry.source_hashes) && entry.source_hashes.length
+        ? [...new Set(entry.source_hashes.filter(hash => typeof hash === 'string' && hash))]
+        : (typeof entry.hash === 'string' && entry.hash ? [entry.hash] : []);
+      return {
+        ...entry,
+        source_hashes: sourceHashes,
+        breaking_change: entry.breaking_change === true,
+        migration_steps: typeof entry.migration_steps === 'string' ? entry.migration_steps : ''
+      };
+    }
+
+    function entryKey(entry) {
+      return entry.id || `entry:${normalizeEntry(entry).source_hashes.join(',')}`;
+    }
+
+    function entrySourceHashes(entry) {
+      return normalizeEntry(entry).source_hashes;
+    }
+
+    function appendSourcePresentation(container, entry, sourceEntries = null) {
+      const sourceHashes = entrySourceHashes(entry);
+      if (sourceHashes.length < 2) return;
+      const sourceByHash = new Map((sourceEntries || entry.source_entries || [])
+        .filter(source => source && typeof source.hash === 'string')
+        .map(source => [source.hash.toLowerCase(), source]));
+      const subjects = Array.isArray(entry.source_subjects) ? entry.source_subjects : [];
+      const details = document.createElement('details');
+      details.className = 'source-details';
+      details.open = true;
+      const summary = document.createElement('summary');
+      summary.textContent = `查看 ${sourceHashes.length} 条来源提交`;
+      const list = document.createElement('ul');
+      list.className = 'source-list';
+      for (const [index, hash] of sourceHashes.entries()) {
+        const source = sourceByHash.get(hash.toLowerCase());
+        const item = document.createElement('li');
+        const code = document.createElement('code');
+        code.textContent = hash;
+        const description = source
+          ? [source.short_hash, source.subject || source.title, source.author, source.date].filter(Boolean).join(' · ')
+          : (subjects[index] || '');
+        item.append(code);
+        if (description) item.append(document.createTextNode(` · ${description}`));
+        list.append(item);
+      }
+      details.append(summary, list);
+      container.append(details);
+    }
+
+    function appendEntryBadges(container, entry) {
+      const badges = document.createElement('div');
+      badges.className = 'entry-badges';
+      const sourceCount = entrySourceHashes(entry).length;
+      if (sourceCount > 1) {
+        const merged = document.createElement('span');
+        merged.className = 'entry-badge';
+        merged.textContent = `合并 ${sourceCount} 条来源`;
+        badges.append(merged);
+      }
+      if (entry.breaking_change === true) {
+        const breaking = document.createElement('span');
+        breaking.className = 'entry-badge breaking';
+        breaking.textContent = '破坏性变更';
+        badges.append(breaking);
+      }
+      if (badges.childElementCount) container.append(badges);
     }
 
     function buildRevertAnnotations(entries) {
@@ -400,6 +537,17 @@
         card.className = `entry${entry.hidden ? ' is-hidden' : ''}`;
         card.dataset.index = String(index);
 
+        const selectLabel = document.createElement('label');
+        selectLabel.className = 'entry-select';
+        const selectEntry = document.createElement('input');
+        selectEntry.type = 'checkbox';
+        selectEntry.dataset.field = 'merge-selected';
+        selectEntry.checked = selectedEntryKeys.has(entryKey(entry));
+        selectEntry.setAttribute('aria-label', `选择条目 ${entry.short_hash || entry.hash} 进行合并`);
+        const selectText = document.createElement('span');
+        selectText.textContent = '合并';
+        selectLabel.append(selectEntry, selectText);
+
         const main = document.createElement('div');
         main.className = 'entry-main';
         const title = document.createElement('input');
@@ -413,6 +561,7 @@
         metadata.textContent = [entry.short_hash || entry.hash, entry.subject, entry.author, entry.date]
           .filter(Boolean).join(' · ');
         main.append(metadata);
+        appendEntryBadges(main, entry);
 
         const category = document.createElement('select');
         category.setAttribute('aria-label', `提交 ${entry.short_hash} 的分类`);
@@ -441,11 +590,47 @@
         hiddenText.textContent = '隐藏';
         hiddenLabel.append(hidden, hiddenText);
 
-        card.append(main, category, hiddenLabel);
+        const options = document.createElement('details');
+        options.className = 'entry-options';
+        const optionsSummary = document.createElement('summary');
+        optionsSummary.textContent = '破坏性变更和迁移步骤';
+        const optionBody = document.createElement('div');
+        optionBody.className = 'entry-option-body';
+        const breakingLabel = document.createElement('label');
+        breakingLabel.className = 'breaking-toggle';
+        const breaking = document.createElement('input');
+        breaking.type = 'checkbox';
+        breaking.checked = entry.breaking_change === true;
+        breaking.dataset.field = 'breaking_change';
+        const breakingText = document.createElement('span');
+        breakingText.textContent = '标记为破坏性变更';
+        breakingLabel.append(breaking, breakingText);
+        const migrationLabel = document.createElement('label');
+        migrationLabel.textContent = '迁移步骤';
+        const migration = document.createElement('textarea');
+        migration.value = entry.migration_steps || '';
+        migration.dataset.field = 'migration_steps';
+        migration.setAttribute('aria-label', `提交 ${entry.short_hash} 的迁移步骤`);
+        migrationLabel.append(migration);
+        optionBody.append(breakingLabel, migrationLabel);
+        options.append(optionsSummary, optionBody);
+
+        card.append(selectLabel, main, category, hiddenLabel, options);
+        appendSourcePresentation(card, entry);
         appendRevertPresentation(card, entry, annotations.get(entry.hash.toLowerCase()), true);
         entryList.append(card);
       }
       document.querySelector('#entry-count').textContent = `${draftEntries.length} 条提交`;
+      updateMergeSelectionState();
+    }
+
+    function updateMergeSelectionState() {
+      const selectedCount = draftEntries.filter(entry => selectedEntryKeys.has(entryKey(entry))).length;
+      mergeSelectionCount.textContent = selectedCount
+        ? `已选择 ${selectedCount} 条条目`
+        : '尚未选择条目';
+      mergeSelectedButton.disabled = selectedCount < 2 || Boolean(pendingMerge);
+      return selectedCount;
     }
 
     function collectEditedEntries() {
@@ -455,7 +640,10 @@
           ...entry,
           title: card.querySelector('[data-field="title"]').value,
           category: card.querySelector('[data-field="category"]').value,
-          hidden: card.querySelector('[data-field="hidden"]').checked
+          hidden: card.querySelector('[data-field="hidden"]').checked,
+          breaking_change: card.querySelector('[data-field="breaking_change"]').checked,
+          migration_steps: card.querySelector('[data-field="migration_steps"]').value,
+          source_hashes: entrySourceHashes(entry)
         };
       });
     }
@@ -471,6 +659,218 @@
         entries: collectEditedEntries(),
         merge_duplicates: document.querySelector('#merge-duplicates').checked
       };
+    }
+
+    function setMergePanelOpen(open) {
+      mergePreviewPanel.hidden = !open;
+      entryList.inert = open;
+      const selectedCount = updateMergeSelectionState();
+      mergeSelectedButton.disabled = open || selectedCount < 2 || Boolean(pendingMerge);
+      previewButton.disabled = open;
+      saveDraftButton.disabled = open;
+      reopenDraftButton.disabled = open;
+      refreshButton.disabled = open || !anchorHash;
+    }
+
+    function setMergeCategory(value) {
+      mergeCategoryInput.replaceChildren();
+      const values = [...categories];
+      if (value && !values.includes(value)) values.push(value);
+      for (const category of values) {
+        const option = document.createElement('option');
+        option.value = category;
+        option.textContent = category;
+        mergeCategoryInput.append(option);
+      }
+      mergeCategoryInput.value = value || '其他变更';
+    }
+
+    async function previewMergeSelection() {
+      const selected = draftEntries.filter(entry => selectedEntryKeys.has(entryKey(entry)));
+      if (selected.length < 2) {
+        setStatus('请至少选择两条条目进行合并。', true);
+        return;
+      }
+      mergeSelectedButton.disabled = true;
+      setStatus('正在生成合并预览…');
+      try {
+        draftEntries = collectEditedEntries();
+        const selectedHashes = [...new Set(selected.flatMap(entrySourceHashes))];
+        const data = await postJson('/api/commit-range-draft/merge-preview', {
+          repo: repoInput.value.trim() || '.',
+          from_ref: fromInput.value.trim(),
+          to_ref: toInput.value.trim(),
+          selected_hashes: selectedHashes,
+          entries: draftEntries
+        });
+        if (!data.entry || typeof data.entry !== 'object' || !Array.isArray(data.sources)) {
+          throw new Error('合并预览响应格式无效。');
+        }
+        const responseSources = data.sources.map(normalizeEntry);
+        const merged = normalizeEntry({
+          ...data.entry,
+          source_entries: responseSources,
+          source_subjects: responseSources.map(source => source.subject || source.title || ''),
+          source_hashes: Array.isArray(data.entry.source_hashes)
+            ? data.entry.source_hashes
+            : responseSources.map(source => source.hash)
+        });
+        if (!merged.hash || responseSources.length !== selectedHashes.length) {
+          throw new Error('合并预览来源与所选条目不一致。');
+        }
+        pendingMerge = { entry: merged, sources: responseSources, selectedKeys: selected.map(entryKey) };
+        mergeSourceCount.textContent = `${responseSources.length} 条来源提交`;
+        mergeTitleInput.value = merged.title || merged.subject || '';
+        setMergeCategory(merged.category || '其他变更');
+        mergeSummaryInput.value = merged.summary || '';
+        mergeBreakingInput.checked = merged.breaking_change === true;
+        mergeMigrationInput.value = merged.migration_steps || '';
+        mergeHiddenInput.checked = Boolean(merged.hidden);
+        mergeSourcePresentation.replaceChildren();
+        appendSourcePresentation(mergeSourcePresentation, merged, responseSources);
+        setMergePanelOpen(true);
+        setStatus('合并预览已生成；草稿尚未修改。');
+      } catch (error) {
+        pendingMerge = null;
+        setMergePanelOpen(false);
+        renderEntries();
+        setStatus(`生成合并预览失败：${error.message}`, true);
+      } finally {
+        if (!pendingMerge) mergeSelectedButton.disabled = selectedEntryKeys.size < 2;
+      }
+    }
+
+    function cancelMergePreview() {
+      pendingMerge = null;
+      setMergePanelOpen(false);
+      setStatus('已取消合并预览，草稿保持不变。');
+    }
+
+    function confirmMergePreview() {
+      if (!pendingMerge) return;
+      const selectedKeys = new Set(pendingMerge.selectedKeys);
+      const merged = {
+        ...pendingMerge.entry,
+        title: mergeTitleInput.value.trim(),
+        category: mergeCategoryInput.value,
+        summary: mergeSummaryInput.value.trim(),
+        breaking_change: mergeBreakingInput.checked,
+        migration_steps: mergeMigrationInput.value,
+        hidden: mergeHiddenInput.checked
+      };
+      if (!merged.title) {
+        setStatus('请填写合并后的标题。', true);
+        mergeTitleInput.focus();
+        return;
+      }
+      if (!merged.summary) delete merged.summary;
+      draftEntries = collectEditedEntries();
+      const next = [];
+      let inserted = false;
+      for (const entry of draftEntries) {
+        if (selectedKeys.has(entryKey(entry))) {
+          if (!inserted) {
+            next.push(normalizeEntry(merged));
+            inserted = true;
+          }
+        } else {
+          next.push(entry);
+        }
+      }
+      if (!inserted) {
+        setStatus('所选条目已变化，请重新生成合并预览。', true);
+        cancelMergePreview();
+        return;
+      }
+      draftEntries = next;
+      selectedEntryKeys.clear();
+      pendingMerge = null;
+      setMergePanelOpen(false);
+      renderEntries();
+      invalidatePreview();
+      setStatus('合并已应用到草稿。');
+    }
+
+    async function saveDraft() {
+      saveDraftButton.disabled = true;
+      try {
+        const payload = collectPayload();
+        const data = await postJson('/api/commit-range-draft/saved', payload);
+        if (data.found === false) throw new Error('服务器未保存草稿。');
+        setStatus('草稿已保存，可按当前仓库和引用重新打开。');
+      } catch (error) {
+        setStatus(`保存草稿失败：${error.message}`, true);
+      } finally {
+        saveDraftButton.disabled = false;
+      }
+    }
+
+    async function reopenSavedDraft() {
+      reopenDraftButton.disabled = true;
+      setStatus('正在重新打开已保存草稿…');
+      try {
+        const repo = repoInput.value.trim() || '.';
+        const fromRef = fromInput.value.trim();
+        const toRef = toInput.value.trim();
+        if (!fromRef || !toRef) throw new Error('请先填写起始引用和目标引用。');
+        const query = new URLSearchParams({ repo, from_ref: fromRef, to_ref: toRef });
+        const savedResponse = await requestJson(`/api/commit-range-draft/saved?${query}`);
+        if (!savedResponse.found || !savedResponse.saved_draft) {
+          setStatus('当前仓库和引用没有已保存的草稿。');
+          return;
+        }
+        const saved = savedResponse.saved_draft;
+        if (!Array.isArray(saved.entries)) throw new Error('已保存草稿条目格式无效。');
+        const loaded = await postJson('/api/commit-range-draft/load', {
+          repo, from_ref: fromRef, to_ref: toRef, title: saved.title || titleInput.value.trim() || null
+        });
+        const currentByHash = new Map((loaded.entries || []).map(entry => [entry.hash.toLowerCase(), entry]));
+        const sourceCoverage = new Set();
+        const reopened = saved.entries.map(savedEntry => {
+          const normalized = normalizeEntry(savedEntry);
+          const sourceEntries = normalized.source_hashes.map(hash => {
+            const source = currentByHash.get(hash.toLowerCase());
+            if (!source || sourceCoverage.has(hash.toLowerCase())) {
+              throw new Error('已保存草稿的来源提交与当前 Git 范围不一致。');
+            }
+            sourceCoverage.add(hash.toLowerCase());
+            return source;
+          });
+          const primary = sourceEntries[0];
+          if (!primary) throw new Error('已保存草稿中存在没有来源提交的条目。');
+          return normalizeEntry({
+            ...primary,
+            ...normalized,
+            hash: normalized.hash || primary.hash,
+            source_hashes: normalized.source_hashes,
+            source_entries: normalized.source_hashes.length > 1 ? sourceEntries : normalized.source_entries
+          });
+        });
+        if (sourceCoverage.size !== currentByHash.size) {
+          throw new Error('已保存草稿未覆盖当前范围内的全部来源提交。');
+        }
+        draftEntries = reopened;
+        selectedEntryKeys.clear();
+        draftFromRef = fromRef;
+        anchorHash = loaded.anchor_hash || '';
+        pendingHeadHash = anchorHash;
+        newCommits = [];
+        titleInput.value = saved.title || loaded.title || '';
+        document.querySelector('#merge-duplicates').checked = saved.merge_duplicates === true;
+        document.querySelector('#refresh-count').textContent = '尚未检查新增提交';
+        draftLoaded = true;
+        renderEntries();
+        renderRefreshState();
+        refreshButton.disabled = !anchorHash;
+        editor.hidden = false;
+        outputPanel.hidden = true;
+        downloadButton.disabled = true;
+        setStatus(`已重新打开 ${draftEntries.length} 条已保存条目。`);
+      } catch (error) {
+        setStatus(`重新打开草稿失败：${error.message}`, true);
+      } finally {
+        reopenDraftButton.disabled = false;
+      }
     }
 
     async function refreshDraft() {
@@ -643,6 +1043,15 @@
     entryList.addEventListener('input', invalidatePreview);
     entryList.addEventListener('change', event => {
       const card = event.target.closest('.entry');
+      if (card && event.target.dataset.field === 'merge-selected') {
+        const entry = draftEntries[Number(card.dataset.index)];
+        if (!entry) return;
+        const key = entryKey(entry);
+        if (event.target.checked) selectedEntryKeys.add(key);
+        else selectedEntryKeys.delete(key);
+        updateMergeSelectionState();
+        return;
+      }
       if (card && event.target.dataset.field === 'hidden') {
         card.classList.toggle('is-hidden', event.target.checked);
         draftEntries = collectEditedEntries();
@@ -650,6 +1059,11 @@
       }
       invalidatePreview();
     });
+    mergeSelectedButton.addEventListener('click', previewMergeSelection);
+    cancelMergeButton.addEventListener('click', cancelMergePreview);
+    confirmMergeButton.addEventListener('click', confirmMergePreview);
+    saveDraftButton.addEventListener('click', saveDraft);
+    reopenDraftButton.addEventListener('click', reopenSavedDraft);
     titleInput.addEventListener('input', invalidatePreview);
     document.querySelector('#merge-duplicates').addEventListener('change', invalidatePreview);
     fromInput.addEventListener('input', invalidatePreview);

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import hashlib
+import os
 import re
 import subprocess
+import tempfile
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -29,6 +31,7 @@ from .release_draft import (
 )
 from .commit_range_draft import (
     apply_edits as apply_commit_range_draft_edits,
+    merge_entries as merge_commit_range_draft_entries,
     read_draft as read_commit_range_draft,
     read_new_commits,
     render_markdown as render_commit_range_draft_markdown,
@@ -440,6 +443,79 @@ def _saved_release_draft_path(repository: Path, from_ref: str, to_ref: str) -> P
     return guide_path.with_name(f"{guide_path.stem}-release.json")
 
 
+def _saved_commit_range_draft_path(repository: Path, from_ref: str, to_ref: str) -> Path:
+    range_key = f"{from_ref}\0{to_ref}".encode("utf-8")
+    filename = hashlib.sha256(range_key).hexdigest() + ".json"
+    return repository / ".release-notes-studio" / "commit-range-drafts" / filename
+
+
+def _atomic_write_json(path: Path, document: dict) -> None:
+    try:
+        payload = (json.dumps(document, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
+    except (TypeError, ValueError, RecursionError) as error:
+        raise ValueError("草稿内容无法编码为有效的 UTF-8 JSON。") from error
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
+        ) as temporary_file:
+            temporary_path = Path(temporary_file.name)
+            temporary_file.write(payload)
+            temporary_file.flush()
+            os.fsync(temporary_file.fileno())
+        os.replace(temporary_path, path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
+def _validated_commit_range_draft(
+    original_entries: list[dict],
+    title: object,
+    entries: object,
+    merge_duplicates: object,
+) -> dict:
+    if not isinstance(title, str) or not title.strip() or "\n" in title or "\r" in title:
+        raise ValueError("发布说明标题必须是非空单行文本。")
+    if not isinstance(entries, list):
+        raise ValueError("草稿条目必须是列表。")
+    if not isinstance(merge_duplicates, bool):
+        raise ValueError("合并重复条目选项必须是布尔值。")
+    edited_entries = apply_commit_range_draft_edits(original_entries, entries)
+    return {
+        "title": title.strip(),
+        "entries": edited_entries,
+        "merge_duplicates": merge_duplicates,
+    }
+
+
+def _read_saved_commit_range_draft(path: Path, from_ref: str, to_ref: str, original_entries: list[dict]) -> dict | None:
+    if not path.exists():
+        return None
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as error:
+        raise ValueError("保存的提交范围草稿不是有效的 UTF-8 JSON。") from error
+    if not isinstance(document, dict) or document.get("schema_version") != 1:
+        raise ValueError("保存的提交范围草稿格式无效。")
+    if document.get("from_ref") != from_ref or document.get("to_ref") != to_ref:
+        raise ValueError("保存的草稿与所选 Git 版本范围不一致。")
+    validated = _validated_commit_range_draft(
+        original_entries,
+        document.get("title"),
+        document.get("entries"),
+        document.get("merge_duplicates"),
+    )
+    return {
+        "schema_version": 1,
+        "from_ref": from_ref,
+        "to_ref": to_ref,
+        **validated,
+    }
+
+
 def _overview_source_paths(repository: Path) -> list[Path]:
     """查找仓库中已经保存的版本草稿，排除工作台自身的文档文件。"""
 
@@ -758,6 +834,25 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
                     self._send_json(400, {"error": str(error) or "无法打开 Release 草稿。"})
                 return
+            if path == "/api/commit-range-draft/saved":
+                try:
+                    query = parse_qs(parsed.query)
+                    repository = self._repo_for(query.get("repo", [None])[0])
+                    from_ref = query.get("from_ref", [""])[0].strip()
+                    to_ref = query.get("to_ref", [""])[0].strip()
+                    if not from_ref or not to_ref:
+                        raise ValueError("请先选择起始引用和目标引用。")
+                    current_draft = read_commit_range_draft(repository, from_ref, to_ref)
+                    saved_draft = _read_saved_commit_range_draft(
+                        _saved_commit_range_draft_path(repository, from_ref, to_ref),
+                        from_ref,
+                        to_ref,
+                        current_draft["entries"],
+                    )
+                    self._send_json(200, {"found": saved_draft is not None, "saved_draft": saved_draft})
+                except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
+                    self._send_json(400, {"error": str(error) or "无法打开提交范围草稿。"})
+                return
             if path == "/api/release-draft/upgrade-guide":
                 try:
                     query = parse_qs(parsed.query)
@@ -863,6 +958,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 "/api/release-draft/upgrade-guide",
                 "/api/release-draft/saved",
                 "/api/commit-range-draft/load", "/api/commit-range-draft/refresh",
+                "/api/commit-range-draft/merge-preview", "/api/commit-range-draft/saved",
                 "/api/commit-range-draft/preview",
                 "/api/commit-range-draft/export",
                 "/api/tag-compare",
@@ -961,8 +1057,38 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         ),
                     )
                     return
+                if path == "/api/commit-range-draft/saved":
+                    repository = self._repo_for(payload.get("repo"))
+                    from_ref = payload.get("from_ref")
+                    to_ref = payload.get("to_ref")
+                    if not isinstance(from_ref, str) or not isinstance(to_ref, str):
+                        raise ValueError("请先选择起始引用和目标引用。")
+                    from_ref, to_ref = from_ref.strip(), to_ref.strip()
+                    if not from_ref or not to_ref:
+                        raise ValueError("请先选择起始引用和目标引用。")
+                    rules = payload.get("rules")
+                    if rules is not None and not isinstance(rules, (dict, list)):
+                        raise ValueError("分类规则格式无效。")
+                    current_draft = read_commit_range_draft(repository, from_ref, to_ref, rules=rules)
+                    validated = _validated_commit_range_draft(
+                        current_draft["entries"],
+                        payload.get("title"),
+                        payload.get("entries"),
+                        payload.get("merge_duplicates", False),
+                    )
+                    saved_draft = {
+                        "schema_version": 1,
+                        "from_ref": from_ref,
+                        "to_ref": to_ref,
+                        **validated,
+                    }
+                    draft_path = _saved_commit_range_draft_path(repository, from_ref, to_ref)
+                    _atomic_write_json(draft_path, saved_draft)
+                    self._send_json(200, {"found": True, "saved_draft": saved_draft})
+                    return
                 if path in {
                     "/api/commit-range-draft/load",
+                    "/api/commit-range-draft/merge-preview",
                     "/api/commit-range-draft/preview",
                     "/api/commit-range-draft/export",
                 }:
@@ -989,29 +1115,100 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         draft["anchor_hash"] = resolve_commit_hash(repository, to_ref)
                         self._send_json(200, draft)
                         return
+                    if path == "/api/commit-range-draft/merge-preview":
+                        selected_hashes = payload.get("selected_hashes")
+                        if (
+                            not isinstance(selected_hashes, list)
+                            or len(selected_hashes) < 2
+                            or any(not isinstance(commit_hash, str) or not commit_hash.strip() for commit_hash in selected_hashes)
+                        ):
+                            raise ValueError("请选择至少两条提交进行合并。")
+                        if len({commit_hash.strip() for commit_hash in selected_hashes}) != len(selected_hashes):
+                            raise ValueError("待合并提交不能重复。")
+                        submitted_entries = payload.get("entries", draft["entries"])
+                        validated_entries = apply_commit_range_draft_edits(draft["entries"], submitted_entries)
+                        selected_hash_set = {commit_hash.strip() for commit_hash in selected_hashes}
+                        entries_by_hash = {entry["hash"]: entry for entry in validated_entries}
+                        source_hashes_by_entry = {
+                            entry["hash"]: list(entry.get("source_hashes", [entry["hash"]]))
+                            for entry in validated_entries
+                        }
+                        source_hashes_in_draft = {
+                            source_hash
+                            for source_hashes in source_hashes_by_entry.values()
+                            for source_hash in source_hashes
+                        }
+                        if not selected_hash_set.issubset(source_hashes_in_draft):
+                            raise ValueError("待合并提交不属于当前 Git 版本范围，请重新读取范围。")
+                        selected_entries = [
+                            entry
+                            for entry in validated_entries
+                            if selected_hash_set.intersection(source_hashes_by_entry[entry["hash"]])
+                        ]
+                        ordered_source_hashes = [
+                            source_hash
+                            for entry in selected_entries
+                            for source_hash in source_hashes_by_entry[entry["hash"]]
+                        ]
+                        if set(ordered_source_hashes) != selected_hash_set:
+                            raise ValueError("不能只选择合并条目中的部分来源提交。")
+                        if len(selected_entries) < 2:
+                            raise ValueError("请选择至少两条提交进行合并。")
+                        ordered_hashes = [entry["hash"] for entry in selected_entries]
+                        selected_title = payload.get("merged_title")
+                        if selected_title is None:
+                            selected_title = entries_by_hash[ordered_hashes[0]]["title"]
+                        if not isinstance(selected_title, str) or not selected_title.strip():
+                            raise ValueError("合并后的条目标题必须是非空文本。")
+                        summary = payload.get("summary")
+                        if summary is not None and not isinstance(summary, str):
+                            raise ValueError("合并摘要必须是文本。")
+                        merged_rows = merge_commit_range_draft_entries(
+                            validated_entries,
+                            ordered_hashes,
+                            title=selected_title.strip(),
+                            summary=summary,
+                        )
+                        merged_entry = next(
+                            entry
+                            for entry in merged_rows
+                            if entry.get("source_hashes") == ordered_source_hashes
+                        )
+                        category = payload.get("category")
+                        if category is not None:
+                            if (
+                                not isinstance(category, str)
+                                or not category.strip()
+                                or "\n" in category
+                                or "\r" in category
+                                or category.strip() not in {entry.get("category") for entry in validated_entries}
+                            ):
+                                raise ValueError("合并条目分类必须是当前草稿中的有效单行分类。")
+                            merged_entry["category"] = category.strip()
+                        original_entries_by_hash = {
+                            entry["hash"]: entry for entry in draft["entries"]
+                        }
+                        sources = [
+                            original_entries_by_hash[commit_hash]
+                            for commit_hash in ordered_source_hashes
+                        ]
+                        self._send_json(200, {"entry": merged_entry, "sources": sources})
+                        return
                     entries = payload.get("entries")
-                    if not isinstance(entries, list):
-                        raise ValueError("草稿条目必须是列表。")
-                    submitted_hashes = {
-                        str(entry.get("hash", "")).strip()
-                        for entry in entries
-                        if isinstance(entry, dict)
-                    }
-                    selected_git_entries = [
-                        entry for entry in draft["entries"]
-                        if entry["hash"] in submitted_hashes
-                    ]
-                    edited_entries = apply_commit_range_draft_edits(selected_git_entries, entries)
                     merge_duplicates = payload.get("merge_duplicates", False)
-                    if not isinstance(merge_duplicates, bool):
-                        raise ValueError("合并重复条目选项必须是布尔值。")
-                    markdown = render_commit_range_draft_markdown(
+                    validated = _validated_commit_range_draft(
+                        draft["entries"],
                         title or draft["title"],
-                        edited_entries,
-                        merge_duplicates=merge_duplicates,
+                        entries,
+                        merge_duplicates,
+                    )
+                    markdown = render_commit_range_draft_markdown(
+                        validated["title"],
+                        validated["entries"],
+                        merge_duplicates=validated["merge_duplicates"],
                     )
                     self._send_json(200, {
-                        "title": title or draft["title"],
+                        "title": validated["title"],
                         "from_ref": from_ref,
                         "to_ref": to_ref,
                         "markdown": markdown,

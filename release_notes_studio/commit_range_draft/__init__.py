@@ -2,6 +2,7 @@
 
 from .core import (
     apply_edits,
+    merge_entries,
     read_draft,
     read_new_commits,
     render_markdown,
@@ -10,6 +11,7 @@ from .core import (
 
 __all__ = [
     "apply_edits",
+    "merge_entries",
     "read_draft",
     "read_new_commits",
     "render_markdown",
