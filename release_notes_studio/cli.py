@@ -811,15 +811,51 @@ def _run_audiences(args: argparse.Namespace) -> int:
             state = loaded
 
         raw_commits = classify_commits(collect_commits(repo, args.from_ref, args.to_ref))
-        # 受众稿生成不需要提交作者及邮箱；只把渲染和再次生成所需字段写入本地状态。
-        commits = [
-            {
-                key: commit[key]
-                for key in ("hash", "short_hash", "date", "subject", "body", "files", "module", "category")
-                if key in commit
-            }
-            for commit in raw_commits
-        ]
+        saved_commits = state.get("commits")
+        saved_commits_by_identity: dict[str, dict[str, object]] = {}
+        if isinstance(saved_commits, list):
+            for saved_commit in saved_commits:
+                if not isinstance(saved_commit, dict):
+                    continue
+                for identity in (saved_commit.get("hash"), saved_commit.get("source_hash")):
+                    normalized_identity = str(identity or "").strip().casefold()
+                    if normalized_identity:
+                        saved_commits_by_identity.setdefault(normalized_identity, saved_commit)
+
+        # 受众稿生成不需要提交作者及邮箱；保留再次生成所需的来源和编辑字段。
+        commits = []
+        commit_fields = (
+            "hash",
+            "source_hash",
+            "short_hash",
+            "date",
+            "subject",
+            "body",
+            "files",
+            "module",
+            "category",
+            "breaking_change",
+            "migration_steps",
+            "user_included",
+            "references",
+        )
+        editorial_fields = ("source_hash", "breaking_change", "migration_steps", "user_included", "references")
+        for raw_commit in raw_commits:
+            commit = {key: raw_commit[key] for key in commit_fields if key in raw_commit}
+            identities = (commit.get("hash"), commit.get("source_hash"))
+            saved_commit = next(
+                (
+                    saved_commits_by_identity.get(str(identity or "").strip().casefold())
+                    for identity in identities
+                    if str(identity or "").strip().casefold() in saved_commits_by_identity
+                ),
+                None,
+            )
+            if saved_commit is not None:
+                for field in editorial_fields:
+                    if field not in commit and field in saved_commit:
+                        commit[field] = saved_commit[field]
+            commits.append(commit)
         project = args.project or str(state.get("project") or repo.name)
         release_date = args.date or str(state.get("release_date") or date.today().isoformat())
         title = args.title or str(state.get("title") or f"{project} {target} 发布说明")

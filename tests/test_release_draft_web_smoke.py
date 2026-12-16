@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import unittest
@@ -156,6 +157,128 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                     "repo": str(repo), "from_tag": "v1.0", "to_tag": "v2.0", "rules": []
                 })["commits"]
                 selected = [item for item in candidates if "安装指南" not in item["subject"]]
+                documentation_commit = next(item for item in candidates if "安装指南" in item["subject"])
+                first_source, second_source = selected[0], selected[-1]
+                merged_item = {
+                    "hash": first_source["hash"],
+                    "source_hashes": [first_source["hash"], second_source["hash"]],
+                    "source_metadata": [
+                        {
+                            "hash": first_source["hash"],
+                            "breaking_change": True,
+                            "migration_steps": "备份原配置",
+                            "user_included": True,
+                            "references": [{
+                                "title": "迁移指南",
+                                "url": "https://example.invalid/migrate",
+                            }],
+                        },
+                        {
+                            "hash": second_source["hash"],
+                            "migration_steps": "重新生成配置",
+                            "references": [
+                                {
+                                    "title": "迁移指南",
+                                    "url": "https://example.invalid/migrate",
+                                },
+                                {
+                                    "title": "问题 #8",
+                                    "url": "https://example.invalid/issues/8",
+                                },
+                            ],
+                        },
+                    ],
+                    "subject": "feat!: 改进导出体验",
+                    "body": "合并后的用户可见说明。",
+                    "category": "新增功能",
+                    "author": "伪造作者",
+                    "files": ["伪造文件.py"],
+                }
+                merged_draft = post("/api/release-draft", {
+                    "repo": str(repo),
+                    "from_tag": "v1.0",
+                    "to_tag": "v2.0",
+                    "commits": [documentation_commit, merged_item],
+                })
+                merged_release_items = merged_draft["draft"]["release_items"]
+                self.assertEqual(
+                    [item["hash"] for item in merged_release_items],
+                    [documentation_commit["hash"], first_source["hash"]],
+                )
+                merged_release_item = merged_release_items[1]
+                self.assertEqual(merged_release_item["author"], first_source["author"])
+                self.assertEqual(merged_release_item["files"], first_source["files"])
+                self.assertEqual(
+                    merged_release_item["source_hashes"],
+                    [first_source["hash"], second_source["hash"]],
+                )
+                self.assertTrue(merged_release_item["breaking_change"])
+                self.assertEqual(
+                    merged_release_item["migration_steps"],
+                    "备份原配置\n重新生成配置",
+                )
+                self.assertTrue(merged_release_item["user_included"])
+                self.assertEqual(
+                    merged_release_item["references"],
+                    [
+                        {
+                            "title": "迁移指南",
+                            "url": "https://example.invalid/migrate",
+                        },
+                        {
+                            "title": "问题 #8",
+                            "url": "https://example.invalid/issues/8",
+                        },
+                    ],
+                )
+
+                def assert_bad_selection(commits: list[dict]) -> None:
+                    with self.assertRaises(HTTPError) as error:
+                        post("/api/release-draft", {
+                            "repo": str(repo),
+                            "from_tag": "v1.0",
+                            "to_tag": "v2.0",
+                            "commits": commits,
+                        })
+                    self.assertEqual(error.exception.code, 400)
+
+                invalid_source = {
+                    **merged_item,
+                    "hash": "f" * 40,
+                    "source_hashes": ["f" * 40, second_source["hash"]],
+                    "source_metadata": [
+                        {"hash": "f" * 40}, {"hash": second_source["hash"]},
+                    ],
+                }
+                duplicate_source = {
+                    **merged_item,
+                    "source_hashes": [first_source["hash"], first_source["hash"]],
+                    "source_metadata": [
+                        {"hash": first_source["hash"]}, {"hash": first_source["hash"]},
+                    ],
+                }
+                reordered_metadata = {
+                    **merged_item,
+                    "source_metadata": list(reversed(merged_item["source_metadata"])),
+                }
+                reused_source = {
+                    **merged_item,
+                    "source_hashes": [documentation_commit["hash"], second_source["hash"]],
+                    "hash": documentation_commit["hash"],
+                    "source_metadata": [
+                        {"hash": documentation_commit["hash"]},
+                        {"hash": second_source["hash"]},
+                    ],
+                }
+                for invalid_commits in (
+                    [invalid_source],
+                    [duplicate_source],
+                    [reordered_metadata],
+                    [documentation_commit, reused_source],
+                ):
+                    with self.subTest(invalid_commits=invalid_commits):
+                        assert_bad_selection(invalid_commits)
+
                 target_commit = next(item for item in selected if "批量导出" in item["subject"])
                 draft_payload = {
                     "repo": str(repo),

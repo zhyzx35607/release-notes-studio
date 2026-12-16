@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .changelog import parse_changelog, read_changelog, update_changelog, write_changelog
 from .commit_picker import list_candidates, resolve_selected_commits
+from .reference_links import normalize_reference_links
 from .audience_variants import merge_variant_edits
 from .core import (
     classify_commits,
@@ -540,15 +541,23 @@ def _resolve_release_items(
     candidates: list[dict],
     submitted_items: list[dict],
 ) -> list[dict]:
-    """保留完整 Release 条目的发布者编辑，并校验其类型。"""
-    resolved = resolve_selected_commits(candidates, submitted_items)
-    submitted_by_hash = {
-        str(item.get("hash", "")).strip(): item
-        for item in submitted_items
-        if not item.get("manual") and str(item.get("hash", "")).strip()
+    """Validate selected sources while preserving submitted order and editorial data."""
+    candidate_by_hash = {
+        str(candidate.get("hash", "")): candidate
+        for candidate in candidates
+        if candidate.get("hash")
     }
-    for commit in resolved:
-        submitted = commit if commit.get("manual") else submitted_by_hash.get(str(commit.get("hash", "")), {})
+    claimed_hashes: set[str] = set()
+    resolved: list[dict] = []
+
+    def apply_editorial_fields(commit: dict, submitted: dict) -> None:
+        for field in ("subject", "body", "category"):
+            if field in submitted:
+                if not isinstance(submitted[field], str):
+                    raise ValueError(f"提交的 {field} 字段必须是字符串。")
+                commit[field] = submitted[field]
+        if "references" in submitted:
+            commit["references"] = normalize_reference_links(submitted["references"])
         if "breaking_change" in submitted:
             if not isinstance(submitted["breaking_change"], bool):
                 raise ValueError("破坏性变更标记必须是布尔值。")
@@ -563,6 +572,99 @@ def _resolve_release_items(
             commit["user_included"] = submitted["user_included"]
         if commit.get("breaking_change") is True or str(commit.get("migration_steps") or "").strip():
             commit["user_included"] = True
+
+    for submitted in submitted_items:
+        if not isinstance(submitted, dict):
+            raise ValueError("提交列表格式无效。")
+        if submitted.get("manual"):
+            manual = dict(submitted)
+            manual["references"] = normalize_reference_links(manual.get("references"))
+            apply_editorial_fields(manual, submitted)
+            resolved.append(manual)
+            continue
+
+        commit_hash = str(submitted.get("hash", "")).strip()
+        if not commit_hash:
+            raise ValueError("提交缺少 Git 哈希，请重新加载候选提交。")
+        if "source_hashes" not in submitted:
+            source_hashes = [commit_hash]
+            source_metadata: list[dict] | None = None
+        else:
+            source_hashes_value = submitted.get("source_hashes")
+            source_metadata_value = submitted.get("source_metadata")
+            if (
+                not isinstance(source_hashes_value, list)
+                or not source_hashes_value
+                or any(not isinstance(source_hash, str) or not source_hash.strip() for source_hash in source_hashes_value)
+            ):
+                raise ValueError("合并条目的来源提交格式无效。")
+            source_hashes = [source_hash.strip() for source_hash in source_hashes_value]
+            if len(set(source_hashes)) != len(source_hashes):
+                raise ValueError("合并条目不能重复包含来源提交。")
+            if source_hashes[0] != commit_hash:
+                raise ValueError("合并条目的 Git 哈希必须与首个来源提交一致。")
+            if (
+                not isinstance(source_metadata_value, list)
+                or len(source_metadata_value) != len(source_hashes)
+                or any(not isinstance(metadata, dict) for metadata in source_metadata_value)
+            ):
+                raise ValueError("合并条目的来源编辑信息格式无效。")
+            if [str(metadata.get("hash", "")).strip() for metadata in source_metadata_value] != source_hashes:
+                raise ValueError("合并条目的来源编辑信息顺序必须与来源提交一致。")
+
+            source_metadata = []
+            for metadata in source_metadata_value:
+                normalized_metadata = {"hash": metadata["hash"]}
+                for field in ("breaking_change", "user_included"):
+                    if field in metadata:
+                        if not isinstance(metadata[field], bool):
+                            label = "破坏性变更" if field == "breaking_change" else "用户版收录"
+                            raise ValueError(f"{label}标记必须是布尔值。")
+                        normalized_metadata[field] = metadata[field]
+                if "migration_steps" in metadata:
+                    if not isinstance(metadata["migration_steps"], str):
+                        raise ValueError("迁移步骤必须是文本。")
+                    normalized_metadata["migration_steps"] = metadata["migration_steps"]
+                if "references" in metadata:
+                    normalized_metadata["references"] = normalize_reference_links(metadata["references"])
+                source_metadata.append(normalized_metadata)
+
+        if any(source_hash not in candidate_by_hash for source_hash in source_hashes):
+            raise ValueError("所选提交已不在当前版本范围内，请重新加载候选提交。")
+        if any(source_hash in claimed_hashes for source_hash in source_hashes):
+            raise ValueError("同一来源提交不能在多个发布条目中重复使用。")
+
+        commit = dict(candidate_by_hash[commit_hash])
+        if source_metadata is not None:
+            commit["source_hashes"] = source_hashes
+            commit["source_metadata"] = source_metadata
+            commit["breaking_change"] = any(
+                metadata.get("breaking_change") is True for metadata in source_metadata
+            )
+            migration_steps = [
+                metadata["migration_steps"].strip()
+                for metadata in source_metadata
+                if str(metadata.get("migration_steps") or "").strip()
+            ]
+            if migration_steps:
+                commit["migration_steps"] = "\n".join(migration_steps)
+            commit["user_included"] = any(
+                metadata.get("user_included", True) is True for metadata in source_metadata
+            )
+            references = []
+            seen_references: set[tuple[str, str]] = set()
+            for metadata in source_metadata:
+                for reference in metadata.get("references", []):
+                    identity = (reference["title"], reference["url"])
+                    if identity not in seen_references:
+                        seen_references.add(identity)
+                        references.append(reference)
+            commit["references"] = references
+
+        apply_editorial_fields(commit, submitted)
+        claimed_hashes.update(source_hashes)
+        resolved.append(commit)
+
     return resolved
 
 

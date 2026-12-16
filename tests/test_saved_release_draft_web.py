@@ -97,20 +97,41 @@ class SavedReleaseDraftWebTest(unittest.TestCase):
             def query(from_tag: str, to_tag: str) -> str:
                 return f"{API_PATH}?{urlencode({'repo': str(repository), 'from_tag': from_tag, 'to_tag': to_tag})}"
 
+            release_items = [{
+                "hash": "0123456789abcdef0123456789abcdef01234567",
+                "short_hash": "0123456",
+                "subject": "feat!: 更新导出协议",
+                "body": "需要重新生成访问令牌。",
+                "category": "功能",
+                "files": ["src/export.py"],
+                "references": [{
+                    "title": "问题 #42",
+                    "url": "https://example.invalid/issues/42",
+                }],
+                "included": True,
+                "user_included": True,
+                "breaking_change": True,
+                "migration_steps": "先升级至 2.0，再重新生成访问令牌。",
+            }]
             document = {
                 "schema_version": 1,
                 "from_ref": "v1.0",
                 "to_ref": "v2.0",
                 "audience": "developer",
                 "markdowns": {
-                    "user": "# 用户版\n\n第一行\n第二行\n",
+                    "user": "# 用户版\n\n第一行\n迁移提醒\n",
                     "developer": "# 开发者版\r\n\r\nAPI 顺序\r\n数据库顺序\r\n",
                 },
                 "generated_markdowns": {
                     "user": "原用户版基线\n",
                     "developer": "原开发者版基线\r\n",
                 },
-                "fields": {"title": "发布说明 标题", "summary": "摘要"},
+                "fields": {
+                    "title": "发布说明 标题",
+                    "summary": "摘要",
+                    "include_other": "false",
+                    "release_items": json.dumps(release_items, ensure_ascii=False),
+                },
             }
             first_server, base_url = start_server()
             try:
@@ -169,6 +190,10 @@ class SavedReleaseDraftWebTest(unittest.TestCase):
                     ["# 开发者版", "", "API 顺序", "数据库顺序"],
                 )
                 self.assertEqual(reloaded["saved_draft"]["audience"], "developer")
+                reloaded_fields = reloaded["saved_draft"]["fields"]
+                self.assertEqual(json.loads(reloaded_fields["release_items"]), release_items)
+                self.assertEqual(reloaded_fields["include_other"], "false")
+                self.assertEqual(reloaded["saved_draft"]["markdowns"]["user"], "# 用户版\n\n第一行\n迁移提醒\n")
             finally:
                 stop_server(restarted_server)
 
