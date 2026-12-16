@@ -208,9 +208,12 @@ def render_markdown(title: str, commits: Sequence[Mapping[str, Any]], include_ot
         lines.extend((f"## {category}", ""))
         for commit in items:
             subject = str(commit.get("subject", "")).strip() or "（无提交说明）"
-            short_hash = str(commit.get("short_hash") or str(commit.get("hash", ""))[:7])
+            source_hash = str(commit.get("hash") or commit.get("source_hash", ""))
+            short_hash = str(commit.get("short_hash") or source_hash[:7])
             suffix = f" (`{short_hash}`)" if short_hash else ""
             lines.append(f"- {subject}{suffix}")
+            if commit.get("breaking_change") is True:
+                lines.append("  标记：破坏性变更")
             module = str(commit.get("module", "")).strip()
             if module:
                 lines.append(f"  模块：{module}")
@@ -220,6 +223,12 @@ def render_markdown(title: str, commits: Sequence[Mapping[str, Any]], include_ot
             body = str(commit.get("body", "")).strip()
             if body:
                 lines.extend(f"  {line}" if line else "  " for line in body.splitlines())
+            migration_steps = commit.get("migration_steps")
+            if isinstance(migration_steps, str):
+                steps = [line.strip() for line in migration_steps.splitlines() if line.strip()]
+                if steps:
+                    lines.append("  迁移步骤：")
+                    lines.extend(f"  {index}. {step}" for index, step in enumerate(steps, start=1))
             references = render_reference_links(commit.get("references"))
             if references:
                 lines.extend(f"  {line}" if line else "  " for line in references.splitlines())
@@ -263,6 +272,7 @@ def render_audience_views(
         else {str(item_id).strip().casefold() for item_id in user_included_item_ids if str(item_id).strip()}
     )
     upgrade_notes: list[str] = []
+    structured_upgrade_notes: list[str] = []
     category_map = {
         "新增功能": "新功能",
         "修复": "修复与体验优化",
@@ -277,16 +287,31 @@ def render_audience_views(
             upgrade_notes.append(f"{summary}：{body}" if body else summary)
 
         is_breaking_change = commit.get("breaking_change") is True
-        if category == "其他变更" and not include_other and not is_breaking_change:
+        migration_steps = commit.get("migration_steps")
+        steps = (
+            [line.strip() for line in migration_steps.splitlines() if line.strip()]
+            if isinstance(migration_steps, str)
+            else []
+        )
+        if is_breaking_change:
+            structured_upgrade_notes.append(f"破坏性变更：{summary}")
+        if steps:
+            structured_upgrade_notes.append(f"迁移步骤（{summary}）：")
+            structured_upgrade_notes.extend(
+                f"  {index}. {step}" for index, step in enumerate(steps, start=1)
+            )
+        if category == "其他变更" and not include_other and not is_breaking_change and not steps:
             continue
-        if not _INTERNAL_COMMIT_PREFIX.match(subject) or is_breaking_change:
+        if not _INTERNAL_COMMIT_PREFIX.match(subject) or is_breaking_change or steps:
             item_id = str(commit.get("hash") or commit.get("source_hash") or "").strip().casefold()
-            requires_user_inclusion = is_breaking_change or bool(
-                str(commit.get("migration_steps") or "").strip()
+            requires_user_inclusion = is_breaking_change or bool(steps)
+            explicitly_included = (
+                commit.get("user_included") is not False
+                if included_item_ids is None
+                else item_id in included_item_ids
             )
             if (
-                included_item_ids is None
-                or item_id in included_item_ids
+                explicitly_included
                 or requires_user_inclusion
             ):
                 target = category_map.get(category, "其他变更")
@@ -310,7 +335,8 @@ def render_audience_views(
     user_lines.extend(("## 升级注意事项", ""))
     if upgrade_notes:
         user_lines.extend(f"- {item}" for item in upgrade_notes)
-    else:
+    user_lines.extend(structured_upgrade_notes)
+    if not upgrade_notes and not structured_upgrade_notes:
         user_lines.append("暂无特殊升级注意事项。")
     user_markdown = "\n".join(user_lines).rstrip() + "\n"
     return {"user": user_markdown, "developer": developer_markdown}

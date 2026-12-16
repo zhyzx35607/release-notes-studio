@@ -52,6 +52,56 @@ class AudienceViewsCoreTest(unittest.TestCase):
         self.assertIn("修复导出文件名", views["user"])
         self.assertIn("调整配置格式", views["user"])
 
+    def test_structured_editorial_fields_render_for_both_audiences(self) -> None:
+        commits = [
+            {
+                "category": "其他变更",
+                "subject": "refactor!: 调整配置格式",
+                "hash": "c" * 40,
+                "breaking_change": True,
+                "migration_steps": "备份旧配置\n迁移到新的配置格式",
+                "user_included": False,
+                "references": [{"title": "迁移指南", "url": "https://example.com/migrate"}],
+            }
+        ]
+
+        views = render_audience_views(
+            "v2.0 发布说明",
+            commits,
+            include_other=False,
+            user_included_item_ids=[],
+        )
+        developer_views = render_audience_views(
+            "v2.0 发布说明",
+            commits,
+            user_included_item_ids=[],
+        )
+
+        self.assertIn("调整配置格式", views["user"])
+        self.assertIn("破坏性变更：调整配置格式", views["user"])
+        self.assertIn("1. 备份旧配置", views["user"])
+        self.assertIn("2. 迁移到新的配置格式", views["user"])
+        self.assertIn("[迁移指南](<https://example.com/migrate>)", views["user"])
+        self.assertIn("标记：破坏性变更", developer_views["developer"])
+        self.assertIn("迁移步骤：", developer_views["developer"])
+        self.assertIn("1. 备份旧配置", developer_views["developer"])
+        self.assertIn("[迁移指南](<https://example.com/migrate>)", developer_views["developer"])
+
+    def test_explicit_user_exclusion_is_respected_for_regular_items(self) -> None:
+        commits = [
+            {
+                "category": "新增功能",
+                "subject": "feat: 内部预览功能",
+                "hash": "d" * 40,
+                "user_included": False,
+            }
+        ]
+
+        views = render_audience_views("v2.0 发布说明", commits)
+
+        self.assertNotIn("内部预览功能", views["user"])
+        self.assertIn("内部预览功能", views["developer"])
+
 
 if __name__ == "__main__":
     unittest.main()

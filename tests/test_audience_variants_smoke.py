@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -86,6 +87,37 @@ class AudienceVariantsSmokeTest(unittest.TestCase):
             self.assertIn(developer_markdown, preview.stdout)
             self.assertEqual((export_dir / "user.md").read_text(encoding="utf-8"), user_markdown)
             self.assertEqual((export_dir / "developer.md").read_text(encoding="utf-8"), developer_markdown)
+
+            state_path = workspace / "draft.json"
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            editorial_commit = next(
+                commit for commit in state["commits"] if commit["subject"] == "feat: 新增状态筛选"
+            )
+            editorial_commit.update(
+                {
+                    "breaking_change": True,
+                    "migration_steps": "备份筛选设置\n重新配置状态筛选",
+                    "user_included": False,
+                    "references": [{"title": "迁移指南", "url": "https://example.com/migrate"}],
+                }
+            )
+            state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+            run("--regenerate")
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            editorial_commit = next(
+                commit for commit in state["commits"] if commit["subject"] == "feat: 新增状态筛选"
+            )
+            self.assertTrue(editorial_commit["breaking_change"])
+            self.assertEqual(editorial_commit["migration_steps"], "备份筛选设置\n重新配置状态筛选")
+            self.assertFalse(editorial_commit["user_included"])
+            self.assertEqual(editorial_commit["references"][0]["title"], "迁移指南")
+            user_markdown = user_path.read_text(encoding="utf-8")
+            developer_markdown = developer_path.read_text(encoding="utf-8")
+            self.assertIn("破坏性变更：新增状态筛选", user_markdown)
+            self.assertIn("2. 重新配置状态筛选", user_markdown)
+            self.assertIn("标记：破坏性变更", developer_markdown)
+            self.assertIn("[迁移指南](<https://example.com/migrate>)", developer_markdown)
 
             edited_user = user_markdown + "\n\n用户专属编辑。\n"
             edited_developer = developer_markdown + "\n\n开发者专属兼容说明。\n"

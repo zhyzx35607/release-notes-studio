@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import unittest
@@ -156,6 +157,232 @@ class ReleaseDraftWebSmokeTest(unittest.TestCase):
                     "repo": str(repo), "from_tag": "v1.0", "to_tag": "v2.0", "rules": []
                 })["commits"]
                 selected = [item for item in candidates if "安装指南" not in item["subject"]]
+                documentation_commit = next(item for item in candidates if "安装指南" in item["subject"])
+                first_source, second_source = selected[0], selected[-1]
+                merged_item = {
+                    "hash": first_source["hash"],
+                    "source_hashes": [first_source["hash"], second_source["hash"]],
+                    "source_metadata": [
+                        {
+                            "hash": f" {first_source['hash']} ",
+                            "breaking_change": True,
+                            "migration_steps": "备份原配置",
+                            "user_included": True,
+                            "references": [{
+                                "title": "迁移指南",
+                                "url": "https://example.invalid/migrate",
+                            }],
+                        },
+                        {
+                            "hash": second_source["hash"],
+                            "migration_steps": "重新生成配置",
+                            "references": [
+                                {
+                                    "title": "迁移指南",
+                                    "url": "https://example.invalid/migrate",
+                                },
+                                {
+                                    "title": "问题 #8",
+                                    "url": "https://example.invalid/issues/8",
+                                },
+                            ],
+                        },
+                    ],
+                    "subject": "feat!: 改进导出体验",
+                    "body": "合并后的用户可见说明。",
+                    "category": "新增功能",
+                    "breaking_change": False,
+                    "migration_steps": "",
+                    "user_included": False,
+                    "author": "伪造作者",
+                    "files": ["伪造文件.py"],
+                }
+                merged_draft = post("/api/release-draft", {
+                    "repo": str(repo),
+                    "from_tag": "v1.0",
+                    "to_tag": "v2.0",
+                    "commits": [documentation_commit, merged_item],
+                })
+                merged_release_items = merged_draft["draft"]["release_items"]
+                self.assertEqual(
+                    [item["hash"] for item in merged_release_items],
+                    [documentation_commit["hash"], first_source["hash"]],
+                )
+                merged_release_item = merged_release_items[1]
+                self.assertEqual(merged_release_item["author"], first_source["author"])
+                self.assertEqual(merged_release_item["files"], first_source["files"])
+                self.assertEqual(
+                    merged_release_item["source_hashes"],
+                    [first_source["hash"], second_source["hash"]],
+                )
+                self.assertTrue(merged_release_item["breaking_change"])
+                self.assertEqual(
+                    merged_release_item["migration_steps"],
+                    "备份原配置\n重新生成配置",
+                )
+                self.assertTrue(merged_release_item["user_included"])
+                self.assertEqual(
+                    merged_release_item["references"],
+                    [
+                        {
+                            "title": "迁移指南",
+                            "url": "https://example.invalid/migrate",
+                        },
+                        {
+                            "title": "问题 #8",
+                            "url": "https://example.invalid/issues/8",
+                        },
+                    ],
+                )
+
+                def assert_bad_selection(commits: list[dict]) -> None:
+                    with self.assertRaises(HTTPError) as error:
+                        post("/api/release-draft", {
+                            "repo": str(repo),
+                            "from_tag": "v1.0",
+                            "to_tag": "v2.0",
+                            "commits": commits,
+                        })
+                    self.assertEqual(error.exception.code, 400)
+
+                invalid_source = {
+                    **merged_item,
+                    "hash": "f" * 40,
+                    "source_hashes": ["f" * 40, second_source["hash"]],
+                    "source_metadata": [
+                        {"hash": "f" * 40}, {"hash": second_source["hash"]},
+                    ],
+                }
+                duplicate_source = {
+                    **merged_item,
+                    "source_hashes": [first_source["hash"], first_source["hash"]],
+                    "source_metadata": [
+                        {"hash": first_source["hash"]}, {"hash": first_source["hash"]},
+                    ],
+                }
+                reordered_metadata = {
+                    **merged_item,
+                    "source_metadata": list(reversed(merged_item["source_metadata"])),
+                }
+                reused_source = {
+                    **merged_item,
+                    "source_hashes": [documentation_commit["hash"], second_source["hash"]],
+                    "hash": documentation_commit["hash"],
+                    "source_metadata": [
+                        {"hash": documentation_commit["hash"]},
+                        {"hash": second_source["hash"]},
+                    ],
+                }
+                for invalid_commits in (
+                    [invalid_source],
+                    [duplicate_source],
+                    [reordered_metadata],
+                    [documentation_commit, reused_source],
+                ):
+                    with self.subTest(invalid_commits=invalid_commits):
+                        assert_bad_selection(invalid_commits)
+
+                merged_preview = post("/api/preview", {
+                    "from_tag": "v1.0",
+                    "to_tag": "v2.0",
+                    "commits": [documentation_commit, merged_item],
+                    "release_date": "2026-12-12",
+                    "release_draft": True,
+                })
+                merged_preview_items = merged_preview["draft"]["release_items"]
+                self.assertEqual(len(merged_preview_items), 2)
+                preview_documentation, preview_merged = merged_preview_items
+                for field, value in documentation_commit.items():
+                    self.assertEqual(preview_documentation[field], value)
+                self.assertNotIn("source_hashes", preview_documentation)
+                self.assertEqual(
+                    preview_merged["source_hashes"],
+                    [first_source["hash"], second_source["hash"]],
+                )
+                self.assertEqual(
+                    [metadata["hash"] for metadata in preview_merged["source_metadata"]],
+                    [first_source["hash"], second_source["hash"]],
+                )
+                self.assertTrue(preview_merged["breaking_change"])
+                self.assertEqual(
+                    preview_merged["migration_steps"],
+                    "备份原配置\n重新生成配置",
+                )
+                self.assertTrue(preview_merged["user_included"])
+                self.assertEqual(set(merged_preview["markdowns"]), {"user", "developer"})
+                user_markdown = merged_preview["markdowns"]["user"]
+                developer_markdown = merged_preview["markdowns"]["developer"]
+                user_changes = user_markdown.split("## 变更内容\n", 1)[1].split(
+                    "\n## 升级注意事项", 1
+                )[0]
+                self.assertEqual(
+                    sum(line == "- 改进导出体验" for line in user_changes.splitlines()),
+                    1,
+                    user_changes,
+                )
+                self.assertEqual(
+                    sum(line.startswith("- feat!: 改进导出体验 (`") for line in developer_markdown.splitlines()),
+                    1,
+                )
+                for audience_markdown in (user_markdown, developer_markdown):
+                    for expected in (
+                        "备份原配置",
+                        "重新生成配置",
+                        "https://example.invalid/migrate",
+                    ):
+                        self.assertIn(expected, audience_markdown)
+                    self.assertNotIn("新增批量导出", audience_markdown)
+                    self.assertNotIn("修复导出文件名", audience_markdown)
+                self.assertIn("更新安装指南", user_markdown)
+                self.assertIn("更新安装指南", developer_markdown)
+
+                merged_saved_document = {
+                    "schema_version": 1,
+                    "from_ref": "v1.0",
+                    "to_ref": "v2.0",
+                    "audience": "developer",
+                    "markdowns": merged_preview["markdowns"],
+                    "generated_markdowns": merged_preview["generated_markdowns"],
+                    "fields": {
+                        "release_date": "2026-12-12",
+                        "release_items": json.dumps(merged_preview_items, ensure_ascii=False),
+                    },
+                }
+                saved_merged = post("/api/release-draft/saved", {
+                    "repo": str(repo),
+                    "from_tag": "v1.0",
+                    "to_tag": "v2.0",
+                    "saved_draft": merged_saved_document,
+                })
+                self.assertEqual(saved_merged["saved_draft"], merged_saved_document)
+                merged_saved_query = urlencode({
+                    "repo": str(repo), "from_tag": "v1.0", "to_tag": "v2.0",
+                })
+                with urlopen(
+                    f"{base_url}/api/release-draft/saved?{merged_saved_query}", timeout=5
+                ) as response:
+                    reopened_merged = json.load(response)["saved_draft"]
+                reopened_merged_items = json.loads(
+                    reopened_merged["fields"]["release_items"]
+                )
+                self.assertEqual(reopened_merged_items, merged_preview_items)
+                self.assertEqual(reopened_merged["markdowns"], merged_preview["markdowns"])
+                merged_draft_path = next(
+                    (repo / ".release-notes-studio" / "release-drafts").glob("*-release.json")
+                )
+                for audience, audience_markdown in reopened_merged["markdowns"].items():
+                    output_path = temp_path / f"merged-{audience}.md"
+                    exported = subprocess.run(
+                        [
+                            sys.executable, "-m", "release_notes_studio", "release-export",
+                            str(merged_draft_path), "--audience", audience,
+                            "--output", str(output_path),
+                        ],
+                        cwd=temp_path, env=env, capture_output=True, text=True,
+                    )
+                    self.assertEqual(exported.returncode, 0, exported.stderr)
+                    self.assertEqual(output_path.read_bytes(), audience_markdown.encode("utf-8"))
+
                 target_commit = next(item for item in selected if "批量导出" in item["subject"])
                 draft_payload = {
                     "repo": str(repo),

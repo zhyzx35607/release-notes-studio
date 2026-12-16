@@ -1,0 +1,54 @@
+{
+  "command": "python scripts/smoke_editorial_entry_merge.py",
+  "started_at_utc": "2026-12-16T12:38:54.407700+00:00",
+  "python": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+  "source_commit": "e9dab53c15a464bba685c1197c80bfda2d64da77",
+  "tested_source_sha256": {
+    "release_notes_studio/web.py": "52160da5f2465ab0f10ea9bca36f77f047add0e2e051c78f9beebb9e72e92a53",
+    "release_notes_studio/static/index.html": "321fc4d531cd4c66d711fadb1f2901e7497df5a80d95c328b251e3c2673bfc00",
+    "release_notes_studio/release_draft/core.py": "5e218c31c290356145c515fe7571225ef8cf369f63a8cb5c39bf82679e3a8165"
+  },
+  "checks": [
+    {
+      "name": "Tagged Git range provides the three expected source entries",
+      "passed": true,
+      "detail": null
+    }
+  ],
+  "page_errors": [],
+  "console_errors": [],
+  "failed_requests": [],
+  "http_errors": [],
+  "result": "failed",
+  "fixture": {
+    "repository": "temporary tagged Git repository",
+    "from_tag": "v1.0",
+    "to_tag": "v2.0",
+    "commits": [
+      {
+        "subject": "chore: 初始化烟测项目",
+        "hash": "34111e8baedf44fbdea89b5e4acdd159de77187b"
+      },
+      {
+        "subject": "feat: 增加批量导出",
+        "hash": "2ea1ef23cb5535dee4e616c3125a283f83219374"
+      },
+      {
+        "subject": "fix: 更新导出配置",
+        "hash": "55cef7b7f63f697596d7b6342fe08c7a3bcab272"
+      },
+      {
+        "subject": "refactor: 优化渲染流程",
+        "hash": "0a399c731d91f484a3e5ee8e95598598a2a7607b"
+      }
+    ]
+  },
+  "browser": {
+    "engine": "Chromium",
+    "version": "159.0.8154.6",
+    "executable": "chrome-headless-shell",
+    "headless": true
+  },
+  "error": "TimeoutError: Locator.is_checked: Timeout 20000ms exceeded.\nCall log:\n  - waiting for get_by_label(\"合并条目 feat: 增加批量导出\", exact=True)\n",
+  "finished_at_utc": "2026-12-16T12:39:44.194977+00:00"
+}
