@@ -246,14 +246,13 @@ def _reverted_release_item_hashes(items: Sequence[dict[str, Any]]) -> set[str]:
     return reverted_hashes
 
 
-def _marked_release_items(draft: dict[str, Any]) -> list[dict[str, Any]]:
+def _active_release_items(draft: dict[str, Any]) -> list[dict[str, Any]]:
     items = _release_items(draft)
     reverted_hashes = _reverted_release_item_hashes(items)
     return [
         item
         for item in items
-        if item.get("breaking_change") is True
-        and str(item.get("hash", "")).strip().lower() not in reverted_hashes
+        if str(item.get("hash", "")).strip().lower() not in reverted_hashes
     ]
 
 
@@ -290,7 +289,8 @@ def render_markdown(draft: dict[str, Any]) -> str:
     lines.append(body or "（此版本范围内没有已选变更。）")
 
     breaking_changes = _breaking_change_summaries(draft)
-    marked_items = _marked_release_items(draft)
+    active_items = _active_release_items(draft)
+    marked_items = [item for item in active_items if item.get("breaking_change") is True]
     explicit_summaries = [_release_item_title(item) for item in marked_items]
     existing_summaries = {summary.casefold().rstrip("。") for summary in breaking_changes}
     for summary in explicit_summaries:
@@ -300,7 +300,7 @@ def render_markdown(draft: dict[str, Any]) -> str:
             existing_summaries.add(normalized)
 
     item_migrations = []
-    for item in marked_items:
+    for item in active_items:
         migration_steps = item.get("migration_steps")
         if not isinstance(migration_steps, str):
             continue

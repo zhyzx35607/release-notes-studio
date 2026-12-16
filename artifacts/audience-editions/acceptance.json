@@ -1,0 +1,393 @@
+{
+  "command": "python artifacts/audience-editions/browser_acceptance.py",
+  "started_at_utc": "2026-12-16T07:26:55.455835+00:00",
+  "python": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+  "source_commit": "01c9943e3b92928a0ed573561745425a3c2a0a9c",
+  "tested_source_sha256": {
+    "release_notes_studio/web.py": "0134df0cce62fedd5adb3da3c962d38ff0479b122592ca90f09f0a2c53b54737",
+    "release_notes_studio/core.py": "1ea93096928602cdcf47aa2be7e5062bae9de88712764d836c7bcb91a76abdd3",
+    "release_notes_studio/release_draft/core.py": "5e218c31c290356145c515fe7571225ef8cf369f63a8cb5c39bf82679e3a8165",
+    "release_notes_studio/static/index.html": "321fc4d531cd4c66d711fadb1f2901e7497df5a80d95c328b251e3c2673bfc00"
+  },
+  "checks": [
+    {
+      "name": "Three tagged-range candidates are selected",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Ordinary refactor can be excluded from the user edition",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Breaking changes force user inclusion",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Migration-only changes force user inclusion",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Both editions are generated through the browser",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "user edition preserves feature, fix, breaking section and both kinds of migration steps",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "user edition has the expected refactor visibility",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "user edition keeps the migration-only feature out of the breaking-change list",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "user browser Markdown matches the server response",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "user download contains the selected edition",
+      "passed": true,
+      "detail": "中文验收项目-v2.0-发布说明-用户版.md"
+    },
+    {
+      "name": "developer edition preserves feature, fix, breaking section and both kinds of migration steps",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "developer edition has the expected refactor visibility",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "developer edition keeps the migration-only feature out of the breaking-change list",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "developer browser Markdown matches the server response",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "developer download contains the selected edition",
+      "passed": true,
+      "detail": "中文验收项目-v2.0-发布说明-开发者版.md"
+    },
+    {
+      "name": "Saved user edition survives a fresh page load",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Saved developer edition survives a fresh page load",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Freshly reopened controls preserve forced inclusion and the user exclusion",
+      "passed": true,
+      "detail": {
+        "feat: 新增批量导出": {
+          "user_included": true,
+          "user_inclusion_disabled": true,
+          "breaking_change": false,
+          "migration_steps": "升级后打开批量导出设置并选择 UTF-8 编码。"
+        },
+        "fix: 修复导出文件名": {
+          "user_included": true,
+          "user_inclusion_disabled": true,
+          "breaking_change": true,
+          "migration_steps": "升级前备份 export.toml。\n将 file_name 配置项改为 export_name 并重新启动。"
+        },
+        "refactor: 拆分 renderer 模块": {
+          "user_included": false,
+          "user_inclusion_disabled": false,
+          "breaking_change": false,
+          "migration_steps": ""
+        }
+      }
+    },
+    {
+      "name": "Freshly reopened commit hashes and changed files match the tagged Git history",
+      "passed": true,
+      "detail": [
+        {
+          "hash": "3b6136a530fe571480ae9cc468a7dccf903660fc",
+          "short_hash": "3b6136a",
+          "subject": "feat: 新增批量导出",
+          "files": [
+            "src/export.py"
+          ]
+        },
+        {
+          "hash": "0b4cfdac354e9e85aa6300983d909ddddb2be72d",
+          "short_hash": "0b4cfda",
+          "subject": "fix: 修复导出文件名",
+          "files": [
+            "src/names.py"
+          ]
+        },
+        {
+          "hash": "4cbd7a656b38cc31355d7b6fd7524a43993ba3ac",
+          "short_hash": "4cbd7a6",
+          "subject": "refactor: 拆分 renderer 模块",
+          "files": [
+            "src/renderer.py"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Freshly reopened commit rows display the matching short hashes",
+      "passed": true,
+      "detail": [
+        "3b6136a",
+        "0b4cfda",
+        "4cbd7a6"
+      ]
+    },
+    {
+      "name": "Browser reports no JavaScript errors",
+      "passed": true,
+      "detail": []
+    },
+    {
+      "name": "Browser reports no failed requests",
+      "passed": true,
+      "detail": []
+    },
+    {
+      "name": "Browser reports no HTTP errors",
+      "passed": true,
+      "detail": []
+    },
+    {
+      "name": "Browser reports no HTTP 5xx responses",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Browser reports no console errors",
+      "passed": true,
+      "detail": []
+    }
+  ],
+  "page_errors": [],
+  "console_errors": [],
+  "failed_requests": [],
+  "http_errors": [],
+  "screenshots": [
+    {
+      "path": "artifacts/audience-editions/user-edition.png",
+      "sha256": "d02d1ff2660b393ed8fc8044c02817db400141750cfc455377e919868bcc86d0"
+    },
+    {
+      "path": "artifacts/audience-editions/developer-edition.png",
+      "sha256": "4b5973c73994eec26ec332acab51ced71f704b5b9969d779a4ce360fb9399262"
+    },
+    {
+      "path": "artifacts/audience-editions/reopened-review-controls.png",
+      "sha256": "e2ce86877ecdbd9fef58e28d6eb23ac58610509bb6493872e477b61b9cfd41ee"
+    }
+  ],
+  "capture_note": "The Markdown textarea was resized to its scroll height before each native browser screenshot.",
+  "result": "passed",
+  "fixture": {
+    "type": "disposable local Git repository",
+    "from_tag": "v1.0",
+    "to_tag": "v2.0",
+    "commits": [
+      {
+        "subject": "chore: 初始化验收项目",
+        "hash": "6ed9ee643165f6fe3c4e451bcfe39318814289f1"
+      },
+      {
+        "subject": "feat: 新增批量导出",
+        "hash": "3b6136a530fe571480ae9cc468a7dccf903660fc"
+      },
+      {
+        "subject": "fix: 修复导出文件名",
+        "hash": "0b4cfdac354e9e85aa6300983d909ddddb2be72d"
+      },
+      {
+        "subject": "refactor: 拆分 renderer 模块",
+        "hash": "4cbd7a656b38cc31355d7b6fd7524a43993ba3ac"
+      }
+    ]
+  },
+  "server_command": [
+    "python",
+    "-m",
+    "release_notes_studio",
+    "web",
+    "--repo",
+    "<temporary Git fixture>",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "<ephemeral>"
+  ],
+  "browser": {
+    "engine": "Chromium",
+    "version": "159.0.8154.6",
+    "executable": "chrome-headless-shell",
+    "headless": true
+  },
+  "edited_commit_controls": [
+    {
+      "subject": "feat: 新增批量导出",
+      "user_included": true,
+      "user_inclusion_disabled": true,
+      "breaking_change": false,
+      "migration_steps": "升级后打开批量导出设置并选择 UTF-8 编码。"
+    },
+    {
+      "subject": "fix: 修复导出文件名",
+      "user_included": true,
+      "user_inclusion_disabled": true,
+      "breaking_change": true,
+      "migration_steps": "升级前备份 export.toml。\n将 file_name 配置项改为 export_name 并重新启动。"
+    },
+    {
+      "subject": "refactor: 拆分 renderer 模块",
+      "user_included": false,
+      "user_inclusion_disabled": false,
+      "breaking_change": false,
+      "migration_steps": ""
+    }
+  ],
+  "preview_http_status": 200,
+  "submitted_commits": [
+    {
+      "hash": "3b6136a530fe571480ae9cc468a7dccf903660fc",
+      "short_hash": "3b6136a",
+      "author": "浏览器验收",
+      "date": "2026-12-16T07:26:55+00:00",
+      "subject": "feat: 新增批量导出",
+      "body": "",
+      "files": [
+        "src/export.py"
+      ],
+      "module": "src",
+      "category": "新增功能",
+      "changed_file_count": 1,
+      "user_included": true,
+      "checked": false,
+      "included": true,
+      "selected_for_release": true,
+      "migration_steps": "升级后打开批量导出设置并选择 UTF-8 编码。"
+    },
+    {
+      "hash": "0b4cfdac354e9e85aa6300983d909ddddb2be72d",
+      "short_hash": "0b4cfda",
+      "author": "浏览器验收",
+      "date": "2026-12-16T07:26:55+00:00",
+      "subject": "fix: 修复导出文件名",
+      "body": "",
+      "files": [
+        "src/names.py"
+      ],
+      "module": "src",
+      "category": "修复",
+      "changed_file_count": 1,
+      "user_included": true,
+      "checked": false,
+      "included": true,
+      "selected_for_release": true,
+      "breaking_change": true,
+      "migration_steps": "升级前备份 export.toml。\n将 file_name 配置项改为 export_name 并重新启动。"
+    },
+    {
+      "hash": "4cbd7a656b38cc31355d7b6fd7524a43993ba3ac",
+      "short_hash": "4cbd7a6",
+      "author": "浏览器验收",
+      "date": "2026-12-16T07:26:55+00:00",
+      "subject": "refactor: 拆分 renderer 模块",
+      "body": "",
+      "files": [
+        "src/renderer.py"
+      ],
+      "module": "src",
+      "category": "其他变更",
+      "changed_file_count": 1,
+      "user_included": false,
+      "checked": false,
+      "included": true,
+      "selected_for_release": true
+    }
+  ],
+  "generation_status": "已生成 v2.0 的用户版和开发者版 Release 草稿；可切换版本、编辑后复制或下载。",
+  "markdowns": {
+    "user": "# 中文验收项目 v2.0 发布说明\n\n**版本标签：** v2.0\n\n**发布日期：** 2026-12-16\n\n提供批量导出并修复文件名，请按迁移说明更新配置。\n\n## 安装与升级提示\n\n- 发布前请在预发布环境完成关键流程验证。\n\n## 变更内容\n\n## 新功能\n\n- 新增批量导出\n\n## 修复与体验优化\n\n- 修复导出文件名\n\n## 其他变更\n\n（本版本暂无相关变更。）\n\n## 升级注意事项\n\n暂无特殊升级注意事项。\n\n## ⚠️ 破坏性变更与迁移步骤\n\n### 破坏性变更\n\n- 修复导出文件名\n\n### 迁移步骤\n\n**新增批量导出**\n\n1. 升级后打开批量导出设置并选择 UTF-8 编码。\n\n**修复导出文件名**\n\n1. 升级前备份 export.toml。\n2. 将 file_name 配置项改为 export_name 并重新启动。\n\n\n## 下载与文档\n\n- 下载地址：待填写\n- 文档地址：待填写\n",
+    "developer": "# 中文验收项目 v2.0 发布说明\n\n**版本标签：** v2.0\n\n**发布日期：** 2026-12-16\n\n提供批量导出并修复文件名，请按迁移说明更新配置。\n\n## 安装与升级提示\n\n- 发布前请在预发布环境完成关键流程验证。\n\n## 变更内容\n\n## 新增功能\n\n- feat: 新增批量导出 (`3b6136a`)\n  模块：src\n  文件：`src/export.py`\n\n## 修复\n\n- fix: 修复导出文件名 (`0b4cfda`)\n  模块：src\n  文件：`src/names.py`\n\n## 其他变更\n\n- refactor: 拆分 renderer 模块 (`4cbd7a6`)\n  模块：src\n  文件：`src/renderer.py`\n\n## ⚠️ 破坏性变更与迁移步骤\n\n### 破坏性变更\n\n- 修复导出文件名\n\n### 迁移步骤\n\n**新增批量导出**\n\n1. 升级后打开批量导出设置并选择 UTF-8 编码。\n\n**修复导出文件名**\n\n1. 升级前备份 export.toml。\n2. 将 file_name 配置项改为 export_name 并重新启动。\n\n\n## 下载与文档\n\n- 下载地址：待填写\n- 文档地址：待填写\n"
+  },
+  "reopened_commit_controls": {
+    "feat: 新增批量导出": {
+      "user_included": true,
+      "user_inclusion_disabled": true,
+      "breaking_change": false,
+      "migration_steps": "升级后打开批量导出设置并选择 UTF-8 编码。"
+    },
+    "fix: 修复导出文件名": {
+      "user_included": true,
+      "user_inclusion_disabled": true,
+      "breaking_change": true,
+      "migration_steps": "升级前备份 export.toml。\n将 file_name 配置项改为 export_name 并重新启动。"
+    },
+    "refactor: 拆分 renderer 模块": {
+      "user_included": false,
+      "user_inclusion_disabled": false,
+      "breaking_change": false,
+      "migration_steps": ""
+    }
+  },
+  "reopened_commits": [
+    {
+      "hash": "3b6136a530fe571480ae9cc468a7dccf903660fc",
+      "short_hash": "3b6136a",
+      "subject": "feat: 新增批量导出",
+      "files": [
+        "src/export.py"
+      ]
+    },
+    {
+      "hash": "0b4cfdac354e9e85aa6300983d909ddddb2be72d",
+      "short_hash": "0b4cfda",
+      "subject": "fix: 修复导出文件名",
+      "files": [
+        "src/names.py"
+      ]
+    },
+    {
+      "hash": "4cbd7a656b38cc31355d7b6fd7524a43993ba3ac",
+      "short_hash": "4cbd7a6",
+      "subject": "refactor: 拆分 renderer 模块",
+      "files": [
+        "src/renderer.py"
+      ]
+    }
+  ],
+  "reopened_row_hashes": [
+    "3b6136a",
+    "0b4cfda",
+    "4cbd7a6"
+  ],
+  "cleanup": {
+    "server_stopped": true,
+    "server_exit_code": -15,
+    "temporary_directory_removed": true
+  },
+  "finished_at_utc": "2026-12-16T07:27:06.708325+00:00"
+}

@@ -88,6 +88,7 @@
     .commit-controls { display: grid; align-content: start; gap: 9px; }
     .commit-control { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; font-weight: 500; }
     .commit-control input[type="checkbox"] { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; accent-color: var(--green); }
+    .commit-user-note { color: var(--muted); font-size: 9px; line-height: 1.3; }
     .commit-order-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
     .commit-order-controls .button { padding: 5px 6px; font-size: 10px; }
     .commit-main { min-width: 0; }
@@ -1268,6 +1269,7 @@
         if (!item || typeof item !== "object" || Array.isArray(item)
           || typeof item.hash !== "string" || !item.hash.trim()
           || typeof item.subject !== "string"
+          || (item.user_included !== undefined && typeof item.user_included !== "boolean")
           || (item.breaking_change !== undefined && typeof item.breaking_change !== "boolean")
           || (item.migration_steps !== undefined && typeof item.migration_steps !== "string")
           || (item.files !== undefined && (!Array.isArray(item.files) || item.files.some((file) => typeof file !== "string")))
@@ -1275,12 +1277,25 @@
           throw new Error("保存的草稿发布条目格式不正确，现有编辑未改变。");
         }
         hashes.add(item.hash);
-        return {
+        const restored = {
           ...item,
+          user_included: item.user_included !== false,
           breaking_change: item.breaking_change === true,
           migration_steps: item.migration_steps || ""
         };
+        ensureUserInclusion(restored);
+        return restored;
       });
+    }
+
+    function commitRequiresUserInclusion(commit) {
+      return commit.breaking_change === true || Boolean(String(commit.migration_steps || "").trim());
+    }
+
+    function ensureUserInclusion(commit) {
+      if (typeof commit.user_included !== "boolean") commit.user_included = true;
+      if (commitRequiresUserInclusion(commit)) commit.user_included = true;
+      return commit.user_included;
     }
 
     async function saveReleaseDraft() {
@@ -1482,7 +1497,10 @@
         audience: state.releaseDraftAudience,
         markdowns: sameRange ? { ...state.releaseDraftMarkdowns } : { user: "", developer: "" },
         generated_markdowns: sameRange ? { ...state.releaseDraftGeneratedMarkdowns } : { user: "", developer: "" },
-        commits: selectedCommits
+        commits: selectedCommits.map((commit) => ({
+          ...commit,
+          user_included: ensureUserInclusion(commit)
+        }))
       };
       state.releaseDraftBusy = true;
       syncReleaseDraftControls();
@@ -1713,6 +1731,7 @@
         return;
       }
       list.replaceChildren(...visible.map((commit) => {
+        ensureUserInclusion(commit);
         const row = document.createElement("article");
         row.className = "commit";
         const controls = document.createElement("div");
@@ -1742,7 +1761,22 @@
           renderCommits();
         });
         checkedLabel.append(checked, document.createTextNode("已核对"));
-        controls.append(includeLabel, checkedLabel);
+        const userIncludedLabel = document.createElement("label");
+        userIncludedLabel.className = "commit-control";
+        const userIncluded = document.createElement("input");
+        userIncluded.type = "checkbox";
+        userIncluded.checked = commit.user_included;
+        userIncluded.disabled = commitRequiresUserInclusion(commit);
+        userIncluded.setAttribute("aria-label", `纳入用户版：${commit.subject}`);
+        userIncluded.addEventListener("change", () => {
+          commit.user_included = userIncluded.checked;
+          invalidateChecklistOutput({ previewChanged: true });
+        });
+        userIncludedLabel.append(userIncluded, document.createTextNode("用户版"));
+        const userIncludedNote = document.createElement("span");
+        userIncludedNote.className = "commit-user-note";
+        userIncludedNote.textContent = "破坏性变更或迁移项必含";
+        controls.append(includeLabel, checkedLabel, userIncludedLabel, userIncludedNote);
         const orderControls = document.createElement("div");
         orderControls.className = "commit-order-controls";
         const index = state.commits.indexOf(commit);
@@ -1829,6 +1863,9 @@
         breaking.setAttribute("aria-label", `标记为破坏性变更：${commit.subject}`);
         breaking.addEventListener("change", () => {
           commit.breaking_change = breaking.checked;
+          ensureUserInclusion(commit);
+          userIncluded.checked = commit.user_included;
+          userIncluded.disabled = commitRequiresUserInclusion(commit);
           invalidateChecklistOutput({ previewChanged: true });
         });
         breakingLabel.append(breaking, document.createTextNode("破坏性变更"));
@@ -1842,6 +1879,9 @@
         migrationSteps.setAttribute("aria-label", `编辑迁移步骤：${commit.subject}`);
         migrationSteps.addEventListener("input", () => {
           commit.migration_steps = migrationSteps.value;
+          ensureUserInclusion(commit);
+          userIncluded.checked = commit.user_included;
+          userIncluded.disabled = commitRequiresUserInclusion(commit);
           invalidateChecklistOutput({ previewChanged: true });
         });
         migrationLabel.append(migrationSteps);
@@ -2233,7 +2273,15 @@
       renderContributors();
       const allCommits = state.candidates.map((commit) => {
         const included = state.selectedCandidateHashes.has(commit.hash);
-        return { ...commit, checked: false, included, selected_for_release: included };
+        const confirmed = {
+          ...commit,
+          user_included: typeof commit.user_included === "boolean" ? commit.user_included : true,
+          checked: false,
+          included,
+          selected_for_release: included
+        };
+        ensureUserInclusion(confirmed);
+        return confirmed;
       });
       const selected = allCommits.filter((commit) => commit.included);
       const changedFiles = await requestJson("/api/changed-files", {
@@ -2673,7 +2721,10 @@
         audience: state.audience,
         markdowns: sameRange ? state.markdowns : { user: "", developer: "" },
         generated_markdowns: sameRange ? state.generatedMarkdowns : { user: "", developer: "" },
-        commits: state.commits.filter((commit) => commit.included !== false)
+        commits: state.commits.filter((commit) => commit.included !== false).map((commit) => ({
+          ...commit,
+          user_included: ensureUserInclusion(commit)
+        }))
       };
       const revision = state.checklistRevision;
       const data = await requestJson("/api/preview", {
@@ -2739,7 +2790,8 @@
           items: state.commits.map((commit) => ({
             ...commit,
             checked: Boolean(commit.checked),
-            included: commit.included !== false
+            included: commit.included !== false,
+            user_included: ensureUserInclusion(commit)
           }))
         })
       });
@@ -2890,6 +2942,7 @@
         category,
         checked: false,
         included: true,
+        user_included: true,
         manual: true,
         author: "手工补充",
         date: ""
