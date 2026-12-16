@@ -635,19 +635,22 @@ def _resolve_release_items(
             raise ValueError("同一来源提交不能在多个发布条目中重复使用。")
 
         commit = dict(candidate_by_hash[commit_hash])
+        source_breaking_change = False
+        source_migration_steps: list[str] = []
         if source_metadata is not None:
             commit["source_hashes"] = source_hashes
             commit["source_metadata"] = source_metadata
-            commit["breaking_change"] = any(
+            source_breaking_change = any(
                 metadata.get("breaking_change") is True for metadata in source_metadata
             )
-            migration_steps = [
+            source_migration_steps = [
                 metadata["migration_steps"].strip()
                 for metadata in source_metadata
                 if str(metadata.get("migration_steps") or "").strip()
             ]
-            if migration_steps:
-                commit["migration_steps"] = "\n".join(migration_steps)
+            if source_migration_steps:
+                commit["migration_steps"] = "\n".join(source_migration_steps)
+            commit["breaking_change"] = source_breaking_change
             commit["user_included"] = any(
                 metadata.get("user_included", True) is True for metadata in source_metadata
             )
@@ -662,6 +665,25 @@ def _resolve_release_items(
             commit["references"] = references
 
         apply_editorial_fields(commit, submitted)
+        if source_metadata is not None:
+            commit["breaking_change"] = (
+                source_breaking_change or commit.get("breaking_change") is True
+            )
+            if source_migration_steps:
+                source_steps = set(source_migration_steps)
+                additional_steps = [
+                    step.strip()
+                    for step in str(commit.get("migration_steps") or "").splitlines()
+                    if step.strip() and step.strip() not in source_steps
+                ]
+                commit["migration_steps"] = "\n".join(
+                    [*source_migration_steps, *additional_steps]
+                )
+            if (
+                commit.get("breaking_change") is True
+                or str(commit.get("migration_steps") or "").strip()
+            ):
+                commit["user_included"] = True
         claimed_hashes.update(source_hashes)
         resolved.append(commit)
 
