@@ -140,6 +140,7 @@ def smoke_test() -> dict[str, str]:
             for part in (str(ROOT), environment.get("PYTHONPATH", ""))
             if part
         )
+        environment["GIT_CEILING_DIRECTORIES"] = str(temporary_directory)
         run_command(
             [
                 sys.executable,

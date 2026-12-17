@@ -25,6 +25,7 @@ class TagRangeCliTest(unittest.TestCase):
             environment["PYTHONPATH"] = os.pathsep.join(
                 (str(ROOT), environment.get("PYTHONPATH", ""))
             ).rstrip(os.pathsep)
+            environment["GIT_CEILING_DIRECTORIES"] = str(temporary_path)
             for repo in (non_repository, missing_repository):
                 with self.subTest(repo=repo):
                     result = subprocess.run(
