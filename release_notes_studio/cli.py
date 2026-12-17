@@ -114,7 +114,10 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     generate.add_argument("--title", help="发布说明标题（默认使用目标版本）")
     generate.add_argument("--rules", type=Path, help="自定义分类规则 JSON 文件，包含 pattern 和 category")
     generate.add_argument("--exclude-other", action="store_true", help="导出时省略“其他变更”分类")
-    generate.add_argument("-o", "--output", type=Path, help="Markdown 输出文件（默认输出到终端预览）")
+    generate.add_argument(
+        "-o", "--output", "--output-file", type=Path,
+        help="Markdown 输出文件（默认输出到终端预览）",
+    )
     generate.set_defaults(handler=_run_generate)
 
     commit_summary = commands.add_parser(
@@ -165,7 +168,10 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
         action="store_true",
         help="合并重复条目",
     )
-    draft_range.add_argument("-o", "--output", type=Path, help="Markdown 输出文件（默认输出到终端预览）")
+    draft_range.add_argument(
+        "-o", "--output", "--output-file", type=Path,
+        help="Markdown 草稿输出文件（默认终端预览；已存在的文件不会覆盖）",
+    )
     draft_range.set_defaults(handler=_run_draft_range)
 
     compare = commands.add_parser(
@@ -679,12 +685,19 @@ def _run_draft_range(args: argparse.Namespace) -> int:
             contributors=draft["contributors"],
         )
         if args.output:
-            args.output.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+            except (OSError, ValueError) as exc:
+                raise ValueError(
+                    f"无法创建草稿输出目录以写入输出文件“{args.output}”：{exc}"
+                ) from None
             try:
                 with args.output.open("x", encoding="utf-8") as output:
                     output.write(markdown)
             except FileExistsError:
                 raise ValueError(f"草稿文件已存在，未覆盖原内容：{args.output}") from None
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"无法写入草稿输出文件“{args.output}”：{exc}") from None
             print(f"发布说明草稿已导出：{args.output}（读取 {len(draft['entries'])} 条提交）")
         else:
             sys.stdout.write(markdown)
