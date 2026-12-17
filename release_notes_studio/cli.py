@@ -30,7 +30,12 @@ from .component_overview import (
     load_component_drafts,
     render_markdown as render_overview_markdown,
 )
-from .core import classify_commits, collect_commits, render_markdown as render_changes_markdown
+from .core import (
+    classify_commits,
+    collect_commits,
+    render_commit_summary,
+    render_markdown as render_changes_markdown,
+)
 from .release_draft import (
     generate_release_draft,
     load_draft,
@@ -111,6 +116,17 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     generate.add_argument("--exclude-other", action="store_true", help="导出时省略“其他变更”分类")
     generate.add_argument("-o", "--output", type=Path, help="Markdown 输出文件（默认输出到终端预览）")
     generate.set_defaults(handler=_run_generate)
+
+    commit_summary = commands.add_parser(
+        "commit-summary",
+        help="汇总 Git 版本范围内的提交分类与变更",
+        description="读取起始版本之后、目标版本及之前的提交，并生成中文摘要。",
+    )
+    commit_summary.add_argument("from_ref", metavar="起始版本", help="起始 Git 标签、分支或提交（不包含）")
+    commit_summary.add_argument("to_ref", metavar="目标版本", help="目标 Git 标签、分支或提交（包含）")
+    commit_summary.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
+    commit_summary.add_argument("--rules", type=Path, help="自定义分类规则 JSON 文件，包含 pattern 和 category")
+    commit_summary.set_defaults(handler=_run_commit_summary)
 
     draft_range = commands.add_parser(
         "draft-range",
@@ -579,6 +595,24 @@ def _run_generate(args: argparse.Namespace) -> int:
             print(f"发布说明已导出：{args.output}（读取 {len(commits)} 条提交）")
         else:
             sys.stdout.write(markdown)
+        return 0
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_commit_summary(args: argparse.Namespace) -> int:
+    try:
+        rules = json.loads(args.rules.read_text(encoding="utf-8")) if args.rules else None
+        if rules is not None and not isinstance(rules, (list, dict)):
+            raise ValueError("分类规则 JSON 必须是包含 pattern 和 category 的对象数组或分类映射")
+        commits = classify_commits(
+            collect_commits(args.repo, args.from_ref, args.to_ref), rules=rules
+        )
+        if not commits:
+            print("此版本范围内没有提交。")
+            return 0
+        sys.stdout.write(render_commit_summary(commits))
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"错误：{exc}", file=sys.stderr)

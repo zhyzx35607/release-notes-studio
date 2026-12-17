@@ -80,6 +80,20 @@ release-notes-studio draft-range v1.2.0 v1.3.0 --repo . \
 
 该名单只依据本地提交作者，不查询 GitHub 资料；完整 Release 草稿的模板、编辑和 GitHub 发布正文导出流程不受影响。可运行 `python scripts/smoke_release_contributors.py`，用临时真实 Git 仓库验证范围过滤、作者去重、预览和 Markdown 导出。
 
+### 查看提交分类摘要
+
+`commit-summary` 只读汇总 Git 版本范围内的提交分类，并显示短提交哈希；范围不包含起始版本，包含目标版本。`feat`、`fix`、`perf`、`chore` 分别归入「新增功能」「修复」「性能优化」「维护变更」，无匹配前缀的提交归入「其他变更」：
+
+```bash
+release-notes-studio commit-summary <起始版本> <目标版本> --repo <仓库路径>
+```
+
+空范围会明确提示没有可汇总的提交；仓库或版本范围无法读取时会报告错误，而不会生成误导性摘要。可用真实 CLI 冒烟脚本验证分类和范围行为：
+
+```bash
+python scripts/smoke_release_commit_categories.py
+```
+
 ### 网页审阅和导出
 
 在目标仓库启动本地工作台：

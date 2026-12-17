@@ -1,0 +1,107 @@
+"""Verify commit-summary output against a temporary Git repository."""
+
+from __future__ import annotations
+
+from contextlib import redirect_stderr, redirect_stdout
+import io
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+from release_notes_studio.cli import main
+
+
+class ReleaseCommitCategoriesCliTest(unittest.TestCase):
+    def _create_repo(self, directory: Path) -> tuple[Path, dict[str, str]]:
+        repo = directory / "repo"
+        repo.mkdir()
+
+        def git(*arguments: str) -> str:
+            result = subprocess.run(
+                ["git", *arguments],
+                cwd=repo,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            return result.stdout.strip()
+
+        def commit(message: str) -> str:
+            (repo / "README.md").write_text(message + "\n", encoding="utf-8")
+            git("add", "README.md")
+            git("commit", "-qm", message)
+            return git("rev-parse", "HEAD")
+
+        git("init", "-q")
+        git("config", "user.name", "提交分类测试")
+        git("config", "user.email", "commit-categories@example.invalid")
+        commit("历史基线提交")
+        git("tag", "v1.0")
+        hashes = {
+            "feature": commit("feat: [账户] 支持使用安全密钥登录"),
+            "fix": commit("fix: 修复登录后的会话状态"),
+            "maintenance": commit("chore: 清理测试配置"),
+        }
+        git("tag", "v2.0")
+        return repo, hashes
+
+    @staticmethod
+    def _run_summary(*arguments: str) -> tuple[int, str, str]:
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            return_code = main(["commit-summary", *arguments])
+        return return_code, stdout.getvalue(), stderr.getvalue()
+
+    def test_summary_groups_categories_and_shows_readable_subjects_and_short_hashes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo, hashes = self._create_repo(Path(temporary_directory))
+
+            return_code, output, error = self._run_summary(
+                "v1.0", "v2.0", "--repo", str(repo)
+            )
+
+            self.assertEqual(return_code, 0, error)
+            self.assertEqual(error, "")
+            self.assertIn("## 新增功能", output)
+            self.assertIn("## 修复", output)
+            self.assertIn("## 维护变更", output)
+            self.assertLess(output.index("## 新增功能"), output.index("## 修复"))
+            self.assertLess(output.index("## 修复"), output.index("## 维护变更"))
+            self.assertIn(
+                f"- [账户] 支持使用安全密钥登录 (`{hashes['feature'][:7]}`)", output
+            )
+            self.assertIn(f"- 修复登录后的会话状态 (`{hashes['fix'][:7]}`)", output)
+            self.assertIn(f"- 清理测试配置 (`{hashes['maintenance'][:7]}`)", output)
+            self.assertNotIn("feat:", output)
+            self.assertNotIn("chore:", output)
+            self.assertNotIn("历史基线提交", output)
+
+    def test_empty_range_reports_no_commits(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo, _ = self._create_repo(Path(temporary_directory))
+
+            return_code, output, error = self._run_summary(
+                "v2.0", "v2.0", "--repo", str(repo)
+            )
+
+            self.assertEqual(return_code, 0, error)
+            self.assertEqual(output, "此版本范围内没有提交。\n")
+            self.assertEqual(error, "")
+
+    def test_invalid_range_reports_error_without_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo, _ = self._create_repo(Path(temporary_directory))
+
+            return_code, output, error = self._run_summary(
+                "v1.0", "不存在的版本", "--repo", str(repo)
+            )
+
+            self.assertEqual(return_code, 2)
+            self.assertEqual(output, "")
+            self.assertIn("无法在仓库中解析版本", error)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -200,6 +200,40 @@ def classify_commits(
     return [classify_commit(commit, rules) for commit in commits]
 
 
+def render_commit_summary(commits: Sequence[Mapping[str, Any]]) -> str:
+    """按固定分类顺序渲染简洁的提交摘要，不修改原始提交字段。"""
+    categories = ("新增功能", "修复", "性能优化", "维护变更", "其他变更")
+    grouped: dict[str, list[Mapping[str, Any]]] = {category: [] for category in categories}
+    for commit in commits:
+        category = str(commit.get("category") or "其他变更")
+        if category == "维护":
+            category = "维护变更"
+        if category not in grouped:
+            category = "其他变更"
+        grouped[category].append(commit)
+
+    lines: list[str] = []
+    for category in categories:
+        items = grouped[category]
+        if not items:
+            continue
+        lines.extend((f"## {category}", ""))
+        for commit in items:
+            raw_subject = str(commit.get("subject", "")).strip()
+            subject = _COMMIT_PREFIX.sub("", raw_subject).strip() or raw_subject or "（无提交说明）"
+            short_hash = str(commit.get("short_hash") or "").strip()
+            if not short_hash:
+                source_hash = str(commit.get("hash") or commit.get("source_hash") or "").strip()
+                short_hash = source_hash[:7]
+            suffix = f" (`{short_hash}`)" if short_hash else ""
+            lines.append(f"- {subject}{suffix}")
+        lines.append("")
+
+    if not lines:
+        return "（没有提交。）\n"
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def render_markdown(title: str, commits: Sequence[Mapping[str, Any]], include_other: bool = True) -> str:
     """按分类将已选提交渲染为可编辑的 Markdown 草稿。"""
     categories = ["新增功能", "修复", "性能优化", "维护", "其他变更"]
