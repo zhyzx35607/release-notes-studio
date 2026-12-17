@@ -88,7 +88,7 @@ class UpgradeGuideSmokeTest(unittest.TestCase):
             git(
                 "commit",
                 "-m",
-                "feat!: remove legacy config",
+                "api-change!: remove legacy config",
                 "-m",
                 "BREAKING CHANGE: the legacy setting is no longer supported.",
             )

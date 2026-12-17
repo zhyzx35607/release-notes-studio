@@ -70,6 +70,26 @@ class CommitRangeDraftCoreTest(unittest.TestCase):
         self.assertEqual(result["entries"][1]["migration_steps"], "")
         self.assertEqual(resolve_commit_hash(self.repo, "HEAD"), second_hash)
 
+    def test_normalizes_header_and_footer_breaking_markers(self):
+        anchor_hash = self.commit("初始化项目")
+        header_hash = self.commit("feat(api)!: 调整配置格式")
+        footer_hash = self.commit(
+            "fix: 更新配置读取",
+            "读取说明。\n\nBREAKING CHANGE: 旧配置需要迁移。",
+        )
+        ordinary_hash = self.commit("fix: 修复普通读取问题")
+
+        result = read_new_commits(self.repo, anchor_hash)
+
+        self.assertEqual(
+            [entry["hash"] for entry in result["entries"]],
+            [header_hash, footer_hash, ordinary_hash],
+        )
+        self.assertEqual(
+            [entry["breaking_change"] for entry in result["entries"]],
+            [True, True, False],
+        )
+
     def test_reads_commits_between_two_git_tag_boundaries_with_traceable_hashes(self):
         from_hash = self.commit("初始化 v1.0")
         self.git("tag", "v1.0")

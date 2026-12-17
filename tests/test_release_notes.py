@@ -56,7 +56,10 @@ class ReleaseNotesFlowTests(unittest.TestCase):
 
     def commit(self, subject: str, body: str = "") -> None:
         self.git("add", "README.md")
-        self.git("commit", "-q", "-m", subject, "-m", body)
+        arguments = ["commit", "-q", "-m", subject]
+        if body:
+            arguments.extend(("-m", body))
+        self.git(*arguments)
 
     def test_collects_only_range_commits_and_parses_metadata(self) -> None:
         commits = collect_commits(self.repo, "v1.0", "v2.0")
@@ -70,6 +73,41 @@ class ReleaseNotesFlowTests(unittest.TestCase):
         self.assertEqual(commits[0]["files"], ["README.md"])
         self.assertEqual(len(commits[0]["hash"]), 40)
         self.assertEqual(commits[0]["short_hash"], commits[0]["hash"][:7])
+
+    def test_detects_header_and_footer_breaking_markers(self) -> None:
+        self.git("tag", "v2.1")
+        (self.repo / "README.md").write_text("下一版本内容\n调整 API 配置格式\n", encoding="utf-8")
+        self.commit("feat(api)!: 调整配置格式")
+        (self.repo / "README.md").write_text(
+            "下一版本内容\n调整 API 配置格式\n迁移旧版配置读取\n", encoding="utf-8"
+        )
+        self.commit(
+            "fix: 更新配置读取",
+            "读取说明。\n\nBREAKING CHANGE: 旧配置需要迁移。",
+        )
+        (self.repo / "README.md").write_text(
+            "下一版本内容\n调整 API 配置格式\n迁移旧版配置读取\n修复普通读取问题\n",
+            encoding="utf-8",
+        )
+        self.commit("fix: 修复普通读取问题")
+        self.git("tag", "v3.0")
+
+        commits = collect_commits(self.repo, "v2.1", "v3.0")
+        self.assertEqual(
+            [commit["breaking_change"] for commit in commits],
+            [True, True, False],
+        )
+
+        classified = classify_commits(commits)
+        self.assertEqual(
+            [commit["breaking_change"] for commit in classified],
+            [True, True, False],
+        )
+
+        manually_marked = classify_commits(
+            [{"subject": "fix: 需要人工标记", "breaking_change": True}]
+        )[0]
+        self.assertTrue(manually_marked["breaking_change"])
 
     def test_classifies_custom_rules_and_exports_selected_categories(self) -> None:
         commits = classify_commits(
@@ -142,7 +180,7 @@ class CommitTypeFilterTests(unittest.TestCase):
     def test_filters_by_selected_types_preserving_input_order(self) -> None:
         commits = [
             {"subject": "maintenance", "category": "维护"},
-            {"subject": "feature", "category": "新增功能"},
+            {"subject": "feature", "category": "新增功能", "breaking_change": True},
             {"subject": "custom", "category": "文档"},
             {"subject": "bugfix", "category": "修复"},
             {"subject": "other", "category": "其他变更"},
@@ -155,6 +193,7 @@ class CommitTypeFilterTests(unittest.TestCase):
             ["feature", "bugfix", "other"],
         )
         self.assertIs(filtered[0], commits[1])
+        self.assertTrue(filtered[0]["breaking_change"])
         self.assertEqual(filter_commits_by_type(commits, []), [])
 
     def test_rejects_unknown_type_keys(self) -> None:

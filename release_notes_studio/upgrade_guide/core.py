@@ -9,6 +9,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from ..core import _has_breaking_change
+
 
 FEATURE = "新增功能"
 CHANGES = "变化内容"
@@ -122,9 +124,11 @@ def _is_feature(commit: dict[str, str]) -> bool:
 
 
 def _is_breaking(commit: dict[str, str]) -> bool:
+    subject = commit["subject"]
+    body = commit["body"]
     return bool(
-        re.match(r"^[a-z]+(?:\([^)]*\))?!:", commit["subject"], re.I)
-        or re.search(r"BREAKING CHANGE|不兼容|破坏性变更", commit["body"], re.I)
+        _has_breaking_change(subject, body)
+        or re.search(r"BREAKING CHANGE|不兼容|破坏性变更", body, re.I)
     )
 
 

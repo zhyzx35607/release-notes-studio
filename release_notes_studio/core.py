@@ -33,6 +33,13 @@ _COMMIT_PREFIX = re.compile(
     r"(?:\([^)]+\))?!?\s*[:：]\s*",
     re.IGNORECASE,
 )
+_BREAKING_HEADER_PATTERN = re.compile(
+    r"^[A-Za-z][A-Za-z0-9-]*(?:\([^)]*\))?!\s*[:：]",
+    re.IGNORECASE,
+)
+_BREAKING_FOOTER_PATTERN = re.compile(
+    r"(?im)^[ \t]*BREAKING(?:[ \t]+|-)CHANGE[ \t]*[:：]",
+)
 _INTERNAL_COMMIT_PREFIX = re.compile(
     r"^(?:docs?|chore|refactor|test|build|ci|style)(?:\([^)]+\))?!?\s*[:：]\s*",
     re.IGNORECASE,
@@ -59,6 +66,14 @@ def _commit_type_from_subject(subject: str) -> str:
     if any(word in subject for word in _FEATURE_WORDS):
         return "feat"
     return "other"
+
+
+def _has_breaking_change(subject: str, body: str) -> bool:
+    """Return whether a commit uses a Conventional Commits breaking marker."""
+    return bool(
+        _BREAKING_HEADER_PATTERN.match(subject.strip())
+        or _BREAKING_FOOTER_PATTERN.search(body)
+    )
 
 
 def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[str, Any]]:
@@ -149,6 +164,7 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
                 "date": date,
                 "subject": subject,
                 "body": body.strip(),
+                "breaking_change": _has_breaking_change(subject, body),
                 "files": changed_files,
                 "module": "、".join(modules),
             }
@@ -192,8 +208,13 @@ def classify_commit(
     """按首条匹配的自定义正则规则或默认提交前缀确定分类。"""
     classified = dict(commit)
     subject = str(classified.get("subject", "")).strip()
-    message = "\n".join((subject, str(classified.get("body", ""))))
+    body = str(classified.get("body", ""))
+    message = "\n".join((subject, body))
     classified["type"] = _commit_type_from_subject(subject)
+    classified["breaking_change"] = (
+        _has_breaking_change(subject, body)
+        or classified.get("breaking_change") is True
+    )
 
     if isinstance(rules, Mapping):
         rule_items = ({"pattern": pattern, "category": category} for pattern, category in rules.items())
