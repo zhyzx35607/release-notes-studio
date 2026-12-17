@@ -39,3 +39,5 @@ jobs:
         run: python scripts/smoke_audience_editions.py
       - name: 实跑 GitHub 发布正文生成
         run: python scripts/smoke_github_release_body.py
+      - name: 实跑 GitHub 发布页草稿预览与导出
+        run: python scripts/smoke_github_release_draft.py
