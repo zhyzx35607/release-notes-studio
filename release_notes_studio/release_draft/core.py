@@ -318,13 +318,17 @@ def generate_release_draft(
     if from_commit == to_commit:
         raise ValueError("起始版本和目标版本指向同一个提交，无法生成 Release 草稿")
 
+    range_commits = classify_commits(collect_commits(path, from_commit, to_commit))
+    if not range_commits:
+        raise ValueError(f"Git 提交范围“{_display_ref(from_ref)}..{_display_ref(to_ref)}”内没有提交，无法生成 Release 草稿")
+
     project = project_name.strip() if project_name and project_name.strip() else path.name
     target_ref = _display_ref(to_ref)
     version = format_prerelease_version(target_ref, prerelease_stage, prerelease_number)
     commits = (
         list(selected_commits)
         if selected_commits is not None
-        else classify_commits(collect_commits(path, from_commit, to_commit))
+        else range_commits
     )
     guide = generate_upgrade_guide(
         path,
