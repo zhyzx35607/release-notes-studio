@@ -71,6 +71,15 @@ release-notes-studio draft-range v1.2.0 v1.3.0 --repo . \
 
 省略 `--output` 会把草稿输出到终端。两个位置参数也接受分支或提交哈希，工具只读取 Git 历史，不会创建提交或移动标签。需要包含安装提示、下载地址和升级信息的完整发布草稿时，可将 `generate` 换成 `release`，详见下文“生成可直接发布的 Release 草稿”。
 
+`draft-range` 会按所选 Git 范围自动列出贡献者：作者名称去除首尾空白并去重，范围内即使被隐藏的条目也会计入名单。直接预览时名单会显示在终端 Markdown 中，指定 `--output` 时则一并导出；网页 `/commit-range-draft` 会在条目编辑区展示名单，并在预览和导出中保留：
+
+```bash
+release-notes-studio draft-range v1.2.0 v1.3.0 --repo . \
+  --output RELEASE-v1.3.0.md
+```
+
+该名单只依据本地提交作者，不查询 GitHub 资料；完整 Release 草稿的模板、编辑和 GitHub 发布正文导出流程不受影响。可运行 `python scripts/smoke_release_contributors.py`，用临时真实 Git 仓库验证范围过滤、作者去重、预览和 Markdown 导出。
+
 ### 网页审阅和导出
 
 在目标仓库启动本地工作台：
@@ -213,6 +222,19 @@ release-notes-studio release v1.2.0 v1.3.0 --repo . \
 
 若已知提交哈希，也可重复传入 `--commit <提交哈希>` 精确指定纳入范围。交互选择和哈希选择会限定自动生成的变更正文以及按需生成的贡献者致谢，生成内容以所选提交为准。安装与升级提示由 `--installation` 参数提供，留空时使用固定的预发布验证提醒。
 
+### 按版本范围生成贡献者致谢
+
+`release --contributor-credits` 会读取本地 Git 版本范围内的提交作者，按作者名称汇总后生成致谢；范围外的作者不会纳入，致谢中重复的展示名称只保留一次。可同时预览、导出 Markdown，并用 `--draft-output` 保存可继续编辑的完整 JSON 草稿：
+
+```bash
+release-notes-studio release v1.2.0 v1.3.0 --repo . \
+  --contributor-credits --preview \
+  --draft-output drafts/release-v1.3.0.json \
+  --output RELEASE-v1.3.0.md
+```
+
+若只想致谢实际纳入发布的部分提交，可加 `--select-commits` 交互选择，或重复传入 `--commit <提交哈希>`；贡献者名单会随所选提交范围更新。此功能仅读取本地 Git 历史，不查询 GitHub 用户资料，也不会发布到 GitHub；已有的手动 `--acknowledgements`、草稿编辑及 GitHub Release 正文导出流程保持不变。
+
 ### 保存、编辑和重新打开完整草稿
 
 为 `release` 加上 `--draft-output`，即可把生成的完整 Markdown 保存为可再次打开的 JSON 草稿；`--output` 仍用于导出 Markdown 文件。下面先生成同一份草稿和可编辑正文：
@@ -303,6 +325,8 @@ release-notes-studio web --repo .
 需要筛选或编辑时，在下方版本范围区选择相同引用，点击「读取候选提交」，取消不应发布的临时提交、内部维护或尚未上线的条目，再点击「确认选择并生成草稿」。这一选择会同时限定变更说明、文件审阅和完整 Release 草稿。变更说明默认生成用户版和开发者版，可分别审阅和编辑，使用「复制当前版本」或「下载当前版本」导出。
 
 需要完整发布说明时，在「编辑与预览」中完善标题、发布日期、摘要、安装与升级提示、变更正文、下载地址、文档地址和致谢，再点击「生成 Release 草稿」。在「完整 Release 草稿」区切换「普通读者 · 精简版」和「维护者 · 完整版」分别编辑 Markdown，并在可视预览中核对所选版本的标题与条目。通过「保存草稿」「打开草稿」继续审阅并恢复保存时的受众选择，或使用「复制 Markdown」「下载 Markdown」导出当前所选版本的完整正文。
+
+贡献者致谢也可在首页工作台生成：运行 `release-notes-studio web --repo .`，确认版本范围并生成草稿后，在「本次版本贡献者」区域点击「读取当前范围贡献者」，按需取消勾选作者或修改展示名称，再点击「生成致谢区」。致谢会写入 Release 草稿并更新双版本预览，之后沿用「复制 Markdown」或「下载 Markdown」导出。此入口位于首页 `/` 的完整版本草稿流程；`/commit-range-draft` 仍用于编辑提交范围变更说明，不替代完整 Release 草稿的致谢与导出流程。
 
 ## 从提交范围起草并编辑变更说明
 

@@ -11,6 +11,7 @@ from release_notes_studio.commit_range_draft import (
     apply_edits,
     read_draft,
     read_new_commits,
+    render_markdown,
     resolve_commit_hash,
 )
 
@@ -37,13 +38,16 @@ class CommitRangeDraftCoreTest(unittest.TestCase):
         )
         return result.stdout.strip()
 
-    def commit(self, message: str, body: str = "") -> str:
+    def commit(self, message: str, body: str = "", author: str | None = None) -> str:
         (self.repo / "README.md").write_text(message + "\n", encoding="utf-8")
         self.git("add", "README.md")
         command = ["commit", "-q", "-m", message]
         if body:
             command.extend(("-m", body))
-        self.git(*command)
+        if author is not None:
+            self.git("-c", f"user.name={author}", *command)
+        else:
+            self.git(*command)
         return self.git("rev-parse", "HEAD")
 
     def test_reads_and_normalizes_commits_after_exact_hash_anchor(self):
@@ -88,6 +92,34 @@ class CommitRangeDraftCoreTest(unittest.TestCase):
         self.assertEqual(resolve_commit_hash(self.repo, "v1.0"), from_hash)
         self.assertEqual(resolve_commit_hash(self.repo, "v2.0"), to_hash)
         self.assertTrue(all(len(entry["hash"]) in (40, 64) for entry in draft["entries"]))
+
+    def test_read_draft_deduplicates_authors_and_renders_hidden_contributors(self):
+        anchor_hash = self.commit("初始化项目")
+        self.git("tag", "v1.0")
+        self.commit("feat: 增加公开功能", author=" Alice ")
+        self.commit("docs: 更新内部文档", author=" Bob ")
+        self.commit("fix: 修复问题", author="Alice")
+        self.git("tag", "v2.0")
+
+        draft = read_draft(self.repo, "v1.0", "v2.0")
+        markdown = render_markdown(draft["title"], draft["entries"])
+
+        self.assertEqual(draft["contributors"], ["Alice", "Bob"])
+        self.assertTrue(draft["entries"][1]["hidden"])
+        self.assertIn("## 贡献者\n\n- Alice\n- Bob", markdown)
+
+    def test_render_markdown_normalizes_explicit_contributors_and_omits_empty_section(self):
+        entries = [{"title": "公开变更", "category": "修复", "author": "   "}]
+
+        markdown = render_markdown(
+            "v2.0",
+            entries,
+            contributors=[" Alice ", "", "Alice", "  Bob  "],
+        )
+        without_contributors = render_markdown("v2.0", entries)
+
+        self.assertIn("## 贡献者\n\n- Alice\n- Bob", markdown)
+        self.assertNotIn("## 贡献者", without_contributors)
 
     def test_apply_edits_preserves_breaking_change_fields_and_original_order(self):
         anchor_hash = self.commit("初始化项目")

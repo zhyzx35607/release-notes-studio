@@ -605,7 +605,10 @@ def _run_draft_range(args: argparse.Namespace) -> int:
             )
             return 0
         markdown = render_markdown(
-            draft["title"], draft["entries"], merge_duplicates=args.merge_duplicates
+            draft["title"],
+            draft["entries"],
+            merge_duplicates=args.merge_duplicates,
+            contributors=draft["contributors"],
         )
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
