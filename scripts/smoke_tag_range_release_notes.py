@@ -19,6 +19,7 @@ def run_command(
     *,
     cwd: Path,
     environment: dict[str, str] | None = None,
+    expected_returncode: int = 0,
 ) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
         command,
@@ -30,8 +31,10 @@ def run_command(
         encoding="utf-8",
         errors="replace",
     )
-    if result.returncode:
-        details = [f"命令执行失败（退出码 {result.returncode}）：{command!r}"]
+    if result.returncode != expected_returncode:
+        details = [
+            f"命令执行失败（预期退出码 {expected_returncode}，实际 {result.returncode}）：{command!r}"
+        ]
         if result.stdout:
             details.append(f"标准输出：\n{result.stdout.rstrip()}")
         if result.stderr:
@@ -173,6 +176,54 @@ def smoke_test() -> dict[str, str]:
 
         require_absent(markdown, hashes["start"], "起始标签提交哈希不包含")
         require_absent(markdown, hashes["outside"], "范围外提交哈希排除")
+
+        for context, start_ref, target_ref, expected_returncode, expected_message in (
+            (
+                "无效起始标签",
+                "不存在的起始标签",
+                "v1.1.0",
+                2,
+                "错误：无法在仓库中解析版本“不存在的起始标签”，请检查标签或提交是否存在",
+            ),
+            (
+                "无效结束标签",
+                "v1.0.0",
+                "不存在的结束标签",
+                2,
+                "错误：无法在仓库中解析版本“不存在的结束标签”，请检查标签或提交是否存在",
+            ),
+            (
+                "相同标签空范围",
+                "v1.1.0",
+                "v1.1.0",
+                0,
+                "提示：Git 提交范围“v1.1.0..v1.1.0”内没有提交，未生成草稿。",
+            ),
+        ):
+            scenario_output = temporary_directory / f"{context}.md"
+            result = run_command(
+                [
+                    sys.executable,
+                    "-m",
+                    "release_notes_studio",
+                    "draft-range",
+                    start_ref,
+                    target_ref,
+                    "--repo",
+                    str(repo),
+                    "--output",
+                    str(scenario_output),
+                ],
+                cwd=ROOT,
+                environment=environment,
+                expected_returncode=expected_returncode,
+            )
+            if expected_message not in result.stderr:
+                raise AssertionError(f"{context}：缺少清晰提示 {expected_message!r}")
+            if result.stdout:
+                raise AssertionError(f"{context}：不应输出草稿或导出提示")
+            if scenario_output.exists():
+                raise AssertionError(f"{context}：不应生成草稿文件")
         return hashes
 
 
@@ -186,6 +237,7 @@ def main() -> int:
     print(
         "Git 标签范围版本说明冒烟验证通过："
         "起点排除、目标包含、范围外排除、三类内容分类及 4 个完整提交哈希追溯均正确；"
+        "无效起始/结束标签报错、相同标签空范围不生成草稿均正确；"
         f"临时仓库已清理（{len(hashes)} 个样例提交）。"
     )
     return 0

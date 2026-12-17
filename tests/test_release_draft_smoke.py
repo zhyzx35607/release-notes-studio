@@ -223,6 +223,18 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
             self.assertNotIn("2026.sql", selected_markdown)
             self.assertNotIn("破坏性变更与迁移步骤", selected_markdown)
 
+            with self.assertRaisesRegex(ValueError, "v2.0..v1.0.*没有提交"):
+                generate_release_draft(repo, "v2.0", "v1.0")
+
+            empty_selection = generate_release_draft(
+                repo,
+                "v1.0",
+                "v2.0",
+                selected_commits=[],
+            )
+            self.assertEqual(empty_selection["release_items"], [])
+            self.assertEqual(empty_selection["summary"], "本次发布草稿未纳入变更提交。")
+
             selected = generate_release_draft(
                 repo,
                 "v1.0",
