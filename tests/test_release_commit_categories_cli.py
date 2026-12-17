@@ -41,8 +41,15 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
         hashes = {
             "feature": commit("feat: [账户] 支持使用安全密钥登录"),
             "fix": commit("fix: 修复登录后的会话状态"),
-            "maintenance": commit("chore: 清理测试配置"),
         }
+        git("tag", "v1.5")
+        hashes.update(
+            {
+                "performance": commit("perf: 加快账户列表加载"),
+                "maintenance": commit("chore: 清理测试配置"),
+                "other": commit("发布测试版本"),
+            }
+        )
         git("tag", "v2.0")
         return repo, hashes
 
@@ -52,6 +59,14 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
         stderr = io.StringIO()
         with redirect_stdout(stdout), redirect_stderr(stderr):
             return_code = main(["commit-summary", *arguments])
+        return return_code, stdout.getvalue(), stderr.getvalue()
+
+    @staticmethod
+    def _run_generate(*arguments: str) -> tuple[int, str, str]:
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            return_code = main(["generate", *arguments])
         return return_code, stdout.getvalue(), stderr.getvalue()
 
     def test_summary_groups_categories_and_shows_readable_subjects_and_short_hashes(self) -> None:
@@ -101,6 +116,88 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
             self.assertEqual(return_code, 2)
             self.assertEqual(output, "")
             self.assertIn("无法在仓库中解析版本", error)
+
+    def test_generate_filters_by_repeated_types_and_shows_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo, hashes = self._create_repo(Path(temporary_directory))
+
+            return_code, output, error = self._run_generate(
+                "v1.0", "v2.0", "--repo", str(repo), "--type", "feat", "--type", "fix"
+            )
+
+            self.assertEqual(return_code, 0, error)
+            self.assertEqual(error, "")
+            self.assertIn("筛选类型：新增功能、修复", output)
+            self.assertIn("## 新增功能", output)
+            self.assertIn("## 修复", output)
+            self.assertIn(hashes["feature"][:7], output)
+            self.assertIn(hashes["fix"][:7], output)
+            self.assertNotIn("性能优化", output)
+            self.assertNotIn("维护变更", output)
+            self.assertNotIn("发布测试版本", output)
+
+    def test_generate_exports_type_scope_and_selected_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo, hashes = self._create_repo(Path(temporary_directory))
+            output_file = Path(temporary_directory) / "release-notes.md"
+
+            return_code, output, error = self._run_generate(
+                "v1.0",
+                "v2.0",
+                "--repo",
+                str(repo),
+                "--type",
+                "perf",
+                "--output",
+                str(output_file),
+            )
+
+            self.assertEqual(return_code, 0, error)
+            self.assertEqual(error, "")
+            markdown = output_file.read_text(encoding="utf-8")
+            self.assertIn("筛选类型：性能优化", markdown)
+            self.assertIn("## 性能优化", markdown)
+            self.assertIn(hashes["performance"][:7], markdown)
+            self.assertNotIn("新增功能", markdown)
+            self.assertIn("发布说明已导出", output)
+
+    def test_generate_reports_no_match_for_selected_type(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo, _ = self._create_repo(Path(temporary_directory))
+
+            return_code, output, error = self._run_generate(
+                "v1.0", "v1.5", "--repo", str(repo), "--type", "perf"
+            )
+
+            self.assertEqual(return_code, 0, error)
+            self.assertEqual(error, "")
+            self.assertIn("筛选类型：性能优化", output)
+            self.assertIn("所选类型没有匹配的提交。", output)
+            self.assertNotIn("没有已选变更", output)
+
+    def test_generate_type_filter_uses_conventional_type_with_custom_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo, _ = self._create_repo(Path(temporary_directory))
+            rules_file = Path(temporary_directory) / "rules.json"
+            rules_file.write_text('{"feat:": "自定义分类"}', encoding="utf-8")
+
+            return_code, output, error = self._run_generate(
+                "v1.0",
+                "v2.0",
+                "--repo",
+                str(repo),
+                "--rules",
+                str(rules_file),
+                "--type",
+                "feat",
+            )
+
+            self.assertEqual(return_code, 0, error)
+            self.assertEqual(error, "")
+            self.assertIn("筛选类型：新增功能", output)
+            self.assertIn("## 自定义分类", output)
+            self.assertIn("支持使用安全密钥登录", output)
+            self.assertNotIn("修复登录后的会话状态", output)
 
 
 if __name__ == "__main__":

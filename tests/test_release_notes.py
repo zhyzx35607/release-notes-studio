@@ -7,7 +7,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from release_notes_studio.core import classify_commits, collect_commits, render_markdown
+from release_notes_studio.core import (
+    COMMIT_TYPE_CATEGORIES,
+    classify_commits,
+    collect_commits,
+    filter_commits_by_type,
+    render_markdown,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -118,6 +124,61 @@ class ReleaseNotesFlowTests(unittest.TestCase):
             [line[3:] for line in markdown.splitlines() if line.startswith("## ")],
             ["新增功能", "修复", "性能优化", "维护", "其他变更"],
         )
+
+
+class CommitTypeFilterTests(unittest.TestCase):
+    def test_type_keys_map_to_existing_categories(self) -> None:
+        self.assertEqual(
+            COMMIT_TYPE_CATEGORIES,
+            {
+                "feat": "新增功能",
+                "fix": "修复",
+                "perf": "性能优化",
+                "maintenance": "维护",
+                "other": "其他变更",
+            },
+        )
+
+    def test_filters_by_selected_types_preserving_input_order(self) -> None:
+        commits = [
+            {"subject": "maintenance", "category": "维护"},
+            {"subject": "feature", "category": "新增功能"},
+            {"subject": "custom", "category": "文档"},
+            {"subject": "bugfix", "category": "修复"},
+            {"subject": "other", "category": "其他变更"},
+        ]
+
+        filtered = filter_commits_by_type(commits, {"fix", "feat", "other"})
+
+        self.assertEqual(
+            [commit["subject"] for commit in filtered],
+            ["feature", "bugfix", "other"],
+        )
+        self.assertIs(filtered[0], commits[1])
+        self.assertEqual(filter_commits_by_type(commits, []), [])
+
+    def test_rejects_unknown_type_keys(self) -> None:
+        with self.assertRaisesRegex(ValueError, "未知提交类型"):
+            filter_commits_by_type([], ["features"])
+
+    def test_classification_preserves_original_type_when_custom_rules_override_category(self) -> None:
+        commits = classify_commits(
+            [
+                {"subject": "feat: add export"},
+                {"subject": "fix: handle missing values"},
+                {"subject": "perf: speed up lookup"},
+                {"subject": "docs: update guide"},
+                {"subject": "miscellaneous update"},
+            ],
+            rules=[{"pattern": ".*", "category": "自定义"}],
+        )
+
+        self.assertEqual(
+            [commit["type"] for commit in commits],
+            ["feat", "fix", "perf", "maintenance", "other"],
+        )
+        self.assertEqual([commit["category"] for commit in commits], ["自定义"] * 5)
+        self.assertEqual(filter_commits_by_type(commits, ["feat"]), [commits[0]])
 
 
 if __name__ == "__main__":

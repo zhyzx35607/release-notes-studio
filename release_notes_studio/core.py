@@ -4,12 +4,20 @@ from __future__ import annotations
 
 import re
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from .reference_links import normalize_reference_links, render_reference_links
 
+
+COMMIT_TYPE_CATEGORIES = {
+    "feat": "新增功能",
+    "fix": "修复",
+    "perf": "性能优化",
+    "maintenance": "维护",
+    "other": "其他变更",
+}
 
 _FEATURE_PATTERN = re.compile(r"^(?:feat|feature)(?:\([^)]+\))?!?\s*[:：]", re.IGNORECASE)
 _FIX_PATTERN = re.compile(r"^(?:fix|bugfix|hotfix)(?:\([^)]+\))?!?\s*[:：]", re.IGNORECASE)
@@ -33,6 +41,24 @@ _UPGRADE_NOTE_PATTERN = re.compile(
     r"兼容|不兼容|破坏性|breaking(?:\s+change)?|迁移|migration|升级|upgrade",
     re.IGNORECASE,
 )
+
+
+def _commit_type_from_subject(subject: str) -> str:
+    if _FEATURE_PATTERN.match(subject):
+        return "feat"
+    if _FIX_PATTERN.match(subject):
+        return "fix"
+    if _PERFORMANCE_PATTERN.match(subject):
+        return "perf"
+    if _MAINTENANCE_PATTERN.match(subject):
+        return "maintenance"
+    if _COMMIT_PREFIX.match(subject):
+        return "other"
+    if any(word in subject for word in _FIX_WORDS):
+        return "fix"
+    if any(word in subject for word in _FEATURE_WORDS):
+        return "feat"
+    return "other"
 
 
 def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[str, Any]]:
@@ -167,6 +193,7 @@ def classify_commit(
     classified = dict(commit)
     subject = str(classified.get("subject", "")).strip()
     message = "\n".join((subject, str(classified.get("body", ""))))
+    classified["type"] = _commit_type_from_subject(subject)
 
     if isinstance(rules, Mapping):
         rule_items = ({"pattern": pattern, "category": category} for pattern, category in rules.items())
@@ -187,22 +214,7 @@ def classify_commit(
             classified["category"] = category
             return classified
 
-    if _FEATURE_PATTERN.match(subject):
-        classified["category"] = "新增功能"
-    elif _FIX_PATTERN.match(subject):
-        classified["category"] = "修复"
-    elif _PERFORMANCE_PATTERN.match(subject):
-        classified["category"] = "性能优化"
-    elif _MAINTENANCE_PATTERN.match(subject):
-        classified["category"] = "维护"
-    elif _COMMIT_PREFIX.match(subject):
-        classified["category"] = "其他变更"
-    elif any(word in subject for word in _FIX_WORDS):
-        classified["category"] = "修复"
-    elif any(word in subject for word in _FEATURE_WORDS):
-        classified["category"] = "新增功能"
-    else:
-        classified["category"] = "其他变更"
+    classified["category"] = COMMIT_TYPE_CATEGORIES[classified["type"]]
     return classified
 
 
@@ -212,6 +224,27 @@ def classify_commits(
 ) -> list[dict[str, Any]]:
     """分类一组提交，并保留原始字段以供页面筛选与编辑。"""
     return [classify_commit(commit, rules) for commit in commits]
+
+
+def filter_commits_by_type(
+    commits: Sequence[Mapping[str, Any]],
+    types: Iterable[str],
+) -> list[Mapping[str, Any]]:
+    """按规范类型键筛选已分类提交，并保留提交原有顺序。"""
+    try:
+        selected_types = set(types)
+        categories = {COMMIT_TYPE_CATEGORIES[type_key] for type_key in selected_types}
+    except KeyError as error:
+        raise ValueError(f"未知提交类型“{error.args[0]}”") from error
+    return [
+        commit
+        for commit in commits
+        if (
+            commit.get("type") in selected_types
+            if "type" in commit
+            else commit.get("category") in categories
+        )
+    ]
 
 
 def render_commit_summary(commits: Sequence[Mapping[str, Any]]) -> str:
