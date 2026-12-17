@@ -153,8 +153,8 @@ def smoke_test() -> None:
         )
         if no_changes.returncode == 0 or no_changes.stdout.strip():
             raise AssertionError(f"无变更范围不应生成空白 Release 草稿：{no_changes!r}")
-        if "没有提交" not in no_changes.stderr or "无法生成 Release 草稿" not in no_changes.stderr:
-            raise AssertionError(f"无变更范围应显示清晰提示：{no_changes.stderr!r}")
+        if "指向同一个提交" not in no_changes.stderr or "无法生成 Release 草稿" not in no_changes.stderr:
+            raise AssertionError(f"相同提交的版本范围应拒绝生成空草稿：{no_changes.stderr!r}")
         if empty_markdown_path.exists() or empty_draft_path.exists():
             raise AssertionError("无变更范围不应创建 Markdown 导出或可编辑草稿")
 
