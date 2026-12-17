@@ -689,7 +689,15 @@ def _run_draft_range(args: argparse.Namespace) -> int:
         else:
             sys.stdout.write(markdown)
         return 0
-    except (OSError, TypeError, ValueError, subprocess.CalledProcessError) as exc:
+    except subprocess.CalledProcessError as exc:
+        detail = exc.stderr
+        if isinstance(detail, bytes):
+            detail = detail.decode("utf-8", errors="replace")
+        detail = detail.strip() if detail else ""
+        message = f"无法读取 Git 仓库提交记录：{detail}" if detail else "无法读取 Git 仓库提交记录"
+        print(f"错误：{message}", file=sys.stderr)
+        return 2
+    except (OSError, TypeError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
 

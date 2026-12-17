@@ -61,7 +61,7 @@ release-notes-studio generate v1.2.0 v1.3.0 --repo . \
   --output RELEASE-v1.3.0.md
 ```
 
-需要逐条修改标题、分类或隐藏提交时，使用 `draft-range`：
+需要逐条修改标题、分类或隐藏提交时，使用 `draft-range`（`tag-range` 为同一命令的别名）：
 
 ```bash
 release-notes-studio draft-range v1.2.0 v1.3.0 --repo . \
@@ -109,15 +109,15 @@ release-notes-studio web --repo .
 安装后可用一条命令验证标签范围解析、提交分类和 Markdown 导出：
 
 ```bash
-python scripts/smoke_tag_range_release_notes.py
+python scripts/smoke_release_tag_draft.py
 ```
 
-脚本会在系统临时目录创建真实 Git 仓库和标签，调用 `draft-range` 生成 Markdown 文件，并检查起始标签不包含、目标标签包含、三类提交分类、完整提交哈希追溯及范围外提交排除；也会验证无效标签报错、空范围不生成草稿。验证结束会自动清理临时仓库，不会修改目标仓库。成功时退出码为 `0`，失败时为非零值。安装后的通用 CLI 冒烟检查仍可单独运行：`release-notes-studio smoke --repo .`。
+脚本会在系统临时目录创建真实 Git 仓库和标签，调用 `draft-range` 生成 Markdown 文件，并检查起始标签不包含、目标标签包含、三类提交分类、完整提交哈希追溯及范围外提交排除；也会验证无效标签报错、空范围不生成草稿，以及非 Git 目录给出简体中文错误提示。验证结束会自动清理临时仓库，不会修改目标仓库。成功时退出码为 `0`，失败时为非零值。安装后的通用 CLI 冒烟检查仍可单独运行：`release-notes-studio smoke --repo .`。旧入口 `python scripts/smoke_tag_range_release_notes.py` 仍可使用。
 
 如果刚从源码克隆仓库，可以把安装和验证合并为一条命令：
 
 ```bash
-python3 -m pip install . && python3 scripts/smoke_tag_range_release_notes.py
+python3 -m pip install . && python3 scripts/smoke_release_tag_draft.py
 ```
 
 这条命令只创建并清理临时测试仓库。想验证完整 Release 草稿的保存、人工编辑和脱离 Git 导出，可运行：

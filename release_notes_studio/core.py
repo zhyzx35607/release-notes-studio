@@ -38,6 +38,20 @@ _UPGRADE_NOTE_PATTERN = re.compile(
 def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[str, Any]]:
     """从旧到新读取 Git 版本范围：不包含起点，包含终点。"""
     repo_path = Path(repo).expanduser().resolve()
+    if not repo_path.is_dir():
+        raise ValueError(f"无法读取 Git 仓库“{repo_path}”：路径不存在或不是目录")
+    try:
+        repository_result = subprocess.run(
+            ["git", "rev-parse", "--git-dir"],
+            cwd=repo_path,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError as error:
+        raise ValueError(f"无法读取 Git 仓库“{repo_path}”：路径不可访问") from error
+    if repository_result.returncode:
+        raise ValueError(f"无法读取 Git 仓库“{repo_path}”：请确认目录是有效的 Git 仓库")
     if not to_tag:
         raise ValueError("请指定目标 Git 标签或版本")
     resolved: dict[str, str] = {}
