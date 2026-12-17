@@ -82,6 +82,21 @@
     .manual-add { display: flex; gap: 8px; padding: 12px 18px; border-bottom: 1px solid #edf0ed; background: #fcfdfc; }
     .manual-add input { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; font-size: 12px; }
     .manual-add .button { flex: 0 0 auto; padding: 8px 10px; }
+    .merge-toolbar { display: flex; align-items: center; gap: 10px; padding: 11px 18px; border-bottom: 1px solid #edf0ed; background: #fcfdfc; }
+    .merge-toolbar-status { color: var(--muted); font-size: 11px; }
+    .merge-dialog { width: min(620px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); box-shadow: 0 20px 70px #17211d40; }
+    .merge-dialog::backdrop { background: #17211d80; }
+    .merge-dialog-content { padding: 20px; }
+    .merge-dialog h2 { margin-bottom: 16px; }
+    .merge-dialog label { margin-top: 12px; }
+    .merge-dialog input, .merge-dialog textarea { margin-top: 6px; }
+    .merge-dialog textarea { min-height: 110px; resize: vertical; }
+    .merge-preview { margin-top: 14px; padding: 12px; border: 1px solid #dce9df; border-radius: 8px; background: #f8fbf8; }
+    .merge-preview h3 { margin: 0 0 7px; font-size: 14px; overflow-wrap: anywhere; }
+    .merge-preview p { margin: 0; color: #405148; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .merge-preview-sources { margin: 9px 0 0; padding-left: 19px; color: var(--muted); font-size: 11px; }
+    .merge-dialog-error { min-height: 18px; margin: 8px 0 0; color: var(--red); font-size: 12px; }
+    .merge-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
     .commit-list { max-height: 660px; overflow: auto; }
     .commit { display: grid; grid-template-columns: 86px minmax(0, 1fr); gap: 10px; padding: 14px 18px; border-bottom: 1px solid #edf0ed; }
     .commit:last-child { border-bottom: 0; }
@@ -433,6 +448,10 @@
           <label class="manual-item-field" for="manual-summary">补充发布条目<input id="manual-summary" type="text" placeholder="例如：更新部署文档中的回滚步骤" autocomplete="off"></label>
           <button id="add-manual-item" class="button" type="button">添加待核对条目</button>
         </div>
+        <div class="merge-toolbar">
+          <button id="merge-release-items" class="button" type="button" disabled>合并所选条目</button>
+          <span id="merge-release-items-status" class="merge-toolbar-status" aria-live="polite">选择至少两条提交记录后可合并。</span>
+        </div>
         <div id="commit-view"><div class="commit-list" id="commit-list"><div class="empty">选择起止标签后生成草稿</div></div></div>
         <div id="file-view" hidden>
           <div class="files-intro" id="files-intro">生成草稿后，可按目录检查版本间变更文件。</div>
@@ -602,6 +621,20 @@
     </section>
   </main>
 
+  <dialog id="merge-release-items-dialog" class="merge-dialog" aria-labelledby="merge-release-items-heading">
+    <div class="merge-dialog-content">
+      <h2 id="merge-release-items-heading">合并发布条目</h2>
+      <label for="merge-release-title">合并后的发布摘要<input id="merge-release-title" type="text" required></label>
+      <label for="merge-release-body">合并后的变更说明<textarea id="merge-release-body"></textarea></label>
+      <div id="merge-release-preview" class="merge-preview" aria-live="polite"></div>
+      <p id="merge-release-items-error" class="merge-dialog-error" role="status"></p>
+      <div class="merge-dialog-actions">
+        <button id="merge-release-items-cancel" class="button" type="button">取消</button>
+        <button id="merge-release-items-confirm" class="button primary" type="button">确认合并</button>
+      </div>
+    </div>
+  </dialog>
+
   <script>
     const $ = (selector) => document.querySelector(selector);
     const state = {
@@ -617,6 +650,8 @@
       generatedContributorCredits: null,
       generatedContributorRange: null,
       selectedCandidateHashes: new Set(),
+      selectedMergeHashes: new Set(),
+      pendingMergeSourceHashes: [],
       selectionCounts: null,
       commits: [],
       changedFiles: null,
