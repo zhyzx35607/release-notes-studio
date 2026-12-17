@@ -1,12 +1,12 @@
 # Release Notes Studio · 发布说明工作台
 
-从本地 Git 历史生成可审阅、可编辑的中文发布说明。给定起止标签，工具会读取真实提交，按「新增功能」「修复」「其他变更」整理草稿；你可以在命令行导出 Markdown，也可以在本地网页中筛选提交、调整分类、修改文字并预览最终内容。
+从本地 Git 历史生成可审阅、可编辑的中文发布说明。给定起止标签，工具会读取真实提交，按「新增功能」「修复」「性能优化」「维护」「其他变更」整理草稿；你可以在命令行导出 Markdown，也可以在本地网页中筛选提交、调整分类、修改文字并预览最终内容。
 
 生成和审阅只使用 Python 标准库，在本地完成，无需账号、令牌或外部生成服务。可选的 GitHub Release 发布功能会调用 GitHub API，并使用你已有的 GitHub 凭据。
 
 ## 功能亮点
 
-- 按 Git 标签、分支或提交范围读取真实变更，整理新增功能、修复和其他变更。
+- 按 Git 标签、分支或提交范围读取真实变更，整理新增功能、修复、性能优化、维护和其他变更。
 - 在命令行或本地网页中编辑版本草稿、审阅提交与文件，并预览和导出 Markdown。
 - 从同一份完整 Release 草稿分别整理用户版和开发者版：人工筛选用户版条目、保留开发者版完整内容；破坏性变更和迁移说明始终保留，保存后可重新打开。
 - 将 Release 草稿导出为可离线使用的网站公告组件，支持明暗主题，并在浏览器中记住已读版本。
@@ -53,7 +53,7 @@ git tag --sort=version:refname
 
 ### 命令行生成草稿
 
-`generate` 会按提交前缀和主题将范围内的提交归入新增功能、修复和其他变更，并导出 Markdown：
+`generate` 会按提交前缀和主题将范围内的提交归入新增功能、修复、性能优化、维护和其他变更，并导出 Markdown：
 
 ```bash
 release-notes-studio generate v1.2.0 v1.3.0 --repo . \
@@ -344,11 +344,11 @@ release-notes-studio draft-range v1.2.0 v1.3.0 --repo . \
 
 省略 `--output` 时，草稿会显示在终端中。指定的输出文件必须尚不存在；如果文件已存在，命令会提示且不覆盖原内容。范围内没有提交时会提示未生成草稿；标签、分支或提交无法解析时会显示错误并以非零状态退出。草稿只供审阅和编辑，不会自动改写已有草稿或发布内容。
 
-两个位置参数分别是起始引用和目标引用；`--title` 设置草稿总标题，`--entry 完整哈希=标题` 修改对应提交的条目标题，`--category 完整哈希=分类` 修改分类（可选「新增功能」「修复」「其他变更」），`--hide 完整哈希` 隐藏对应提交的条目。这三个按提交操作的选项都可重复传入，哈希必须是完整提交哈希，可用 `git log --format=%H 起始引用..目标引用` 查看。`--merge-duplicates` 按分类合并同名条目，`--output` 指定 Markdown 文件路径；省略输出路径时草稿会输出到终端。命令只读取仓库历史并写入草稿，不会创建提交或移动标签。
+两个位置参数分别是起始引用和目标引用；`--title` 设置草稿总标题，`--entry 完整哈希=标题` 修改对应提交的条目标题，`--category 完整哈希=分类` 修改分类（默认分类包括「新增功能」「修复」「性能优化」「维护」「其他变更」，也可指定自定义分类），`--hide 完整哈希` 隐藏对应提交的条目。这三个按提交操作的选项都可重复传入，哈希必须是完整提交哈希，可用 `git log --format=%H 起始引用..目标引用` 查看。`--merge-duplicates` 按分类合并同名条目，`--output` 指定 Markdown 文件路径；省略输出路径时草稿会输出到终端。命令只读取仓库历史并写入草稿，不会创建提交或移动标签。
 
-默认分类与 `generate` 使用相同规则：`feat`/`feature` 前缀归为「新增功能」，`fix`/`bugfix`/`hotfix` 归为「修复」，文档、维护、重构、性能、样式、测试、构建和 CI 等常见前缀归为「其他变更」。无标准前缀时，主题含「修复」「纠正」「解决」「修正」归为修复；含「新增」「增加」「添加」「支持」「实现」归为新增功能；其余归为其他变更。需要更正单条结果时，用 `--category HASH=分类` 覆盖自动分类。
+默认分类与 `generate` 使用相同规则：`feat`/`feature` 前缀归为「新增功能」，`fix`/`bugfix`/`hotfix` 归为「修复」，`perf` 归为「性能优化」，`docs`、`chore`、`refactor`、`style`、`test`、`build` 和 `ci` 等维护前缀归为「维护」。无标准前缀时，主题含「修复」「纠正」「解决」「修正」归为修复；含「新增」「增加」「添加」「支持」「实现」归为新增功能；其余归为其他变更。需要更正单条结果时，用 `--category HASH=分类` 覆盖自动分类。
 
-为避免内部记录意外出现在公开草稿中，`docs`、`chore`、`refactor`、`test`、`build`、`ci`、`style` 前缀的提交默认标记为隐藏；网页可在编辑列表中调整隐藏状态，CLI 可用 `--hide HASH` 隐藏条目。隐藏条目不会写入 Markdown。
+为避免内部记录意外出现在公开草稿中，`docs`、`refactor`、`test`、`build`、`ci`、`style` 前缀的提交默认标记为隐藏；`chore` 归入「维护」且默认可见。网页可在编辑列表中调整隐藏状态，CLI 可用 `--hide HASH` 隐藏条目。隐藏条目不会写入 Markdown。
 
 也可以在网页中生成并增量检查提交范围草稿。先在目标仓库运行本地工作台，再打开终端显示的地址，点击首页顶部的「提交范围草稿」，或访问 `/commit-range-draft`：
 
@@ -576,15 +576,16 @@ release-notes-studio web --repo ./my-project
 
 ## 自定义提交分类
 
-默认识别 `feat:`、`feat(模块):`、`feat!:` 等新增功能前缀，以及 `fix:`、`bugfix:`、`hotfix:` 等修复前缀。`docs:`、`chore:`、`refactor:` 等归入「其他变更」；无标准前缀的中文说明会按「修复」「新增」「支持」等关键词分类。
+默认按 Conventional Commits 类型分类：`feat` / `feature` 对应「新增功能」，`fix` / `bugfix` / `hotfix` 对应「修复」，`perf` 对应「性能优化」，`chore`、`refactor`、`docs`、`test`、`build`、`ci` 和 `style` 对应「维护」。无法识别的类型默认归入「其他变更」；没有类型前缀的中文提交仍会尝试按「修复」「新增」「支持」等关键词识别，未识别时归入「其他变更」。如需覆盖默认分类或添加自定义分类，可使用 JSON 规则：
 
 创建一个 UTF-8 JSON 规则文件，例如 `release-rules.json`：
 
 ```json
 [
+  {"pattern": "^feat(?:ure)?(?:\\([^)]*\\))?!?[:：]", "category": "新增功能"},
+  {"pattern": "^(?:fix|bugfix|hotfix)(?:\\([^)]*\\))?!?[:：]", "category": "修复"},
   {"pattern": "^perf(?:\\([^)]*\\))?!?[:：]", "category": "性能优化"},
-  {"pattern": "^docs(?:\\([^)]*\\))?!?[:：]", "category": "文档"},
-  {"pattern": "安全|security", "category": "修复"}
+  {"pattern": "^(?:docs?|chore|refactor|test|build|ci|style)(?:\\([^)]*\\))?!?[:：]", "category": "维护"}
 ]
 ```
 
@@ -593,7 +594,19 @@ release-notes-studio generate v1.0.0 v1.1.0 --repo . \
   --rules release-rules.json -o RELEASE-v1.1.0.md
 ```
 
-规则使用 Python 正则表达式，不区分大小写，对提交主题和正文匹配。**按数组顺序使用首条匹配规则**；没有命中时使用默认分类。自定义分类会作为单独的 Markdown 小节导出。仓库附带可直接复制的 [规则示例](examples/rules.json)。
+规则使用 Python 正则表达式，不区分大小写，对提交主题和正文匹配。**按数组顺序使用首条匹配规则**；没有命中自定义规则时继续应用上述内置分类。`generate` 与 `draft-range` 都可以通过 `--rules` 读取规则文件；`draft-range` 不指定 `--output` 时在终端预览，指定后导出 Markdown：
+
+```bash
+# 预览分类草稿
+release-notes-studio draft-range v1.2.0 v1.3.0 --repo ./my-project \
+  --rules release-rules.json
+
+# 导出分类草稿
+release-notes-studio draft-range v1.2.0 v1.3.0 --repo ./my-project \
+  --rules release-rules.json --output RELEASE-v1.3.0.md
+```
+
+自定义分类会作为单独的 Markdown 小节导出。仓库附带可直接复制的 [规则示例](examples/rules.json)。可以运行 `python scripts/smoke_release_note_categories.py`，用临时 Git 仓库检查分类映射、未匹配时的默认分类以及草稿预览和导出。
 
 网页中展开「自定义提交分类规则」，把同样的 JSON 内容粘贴到「规则 JSON」后再读取提交。需要只调整一条提交时，直接修改该条目的分类即可。
 

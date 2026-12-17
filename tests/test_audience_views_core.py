@@ -102,6 +102,27 @@ class AudienceViewsCoreTest(unittest.TestCase):
         self.assertNotIn("内部预览功能", views["user"])
         self.assertIn("内部预览功能", views["developer"])
 
+    def test_performance_and_maintenance_categories_map_to_audience_sections(self) -> None:
+        commits = [
+            {
+                "category": "性能优化",
+                "subject": "perf: 加快搜索速度",
+                "hash": "e" * 40,
+            },
+            {
+                "category": "维护",
+                "subject": "更新发布配置",
+                "hash": "f" * 40,
+            },
+        ]
+
+        views = render_audience_views("v2.0 发布说明", commits)
+
+        self.assertIn("## 修复与体验优化\n\n- 加快搜索速度", views["user"])
+        self.assertIn("## 其他变更\n\n- 更新发布配置", views["user"])
+        self.assertIn("## 性能优化\n\n- perf: 加快搜索速度", views["developer"])
+        self.assertIn("## 维护\n\n- 更新发布配置", views["developer"])
+
 
 if __name__ == "__main__":
     unittest.main()

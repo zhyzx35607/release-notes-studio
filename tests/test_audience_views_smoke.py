@@ -146,7 +146,7 @@ class AudienceViewsSmokeTest(unittest.TestCase):
                 self.assertEqual(len(commits), 3)
                 self.assertEqual(
                     [commit["category"] for commit in commits],
-                    ["新增功能", "修复", "其他变更"],
+                    ["新增功能", "修复", "维护"],
                 )
                 commits[0]["subject"] = "feat: 新增并人工校订的状态筛选"
                 commits[0]["body"] = "经审阅：仅显示当前处理状态。"

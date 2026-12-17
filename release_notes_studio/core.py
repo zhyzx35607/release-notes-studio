@@ -13,6 +13,11 @@ from .reference_links import normalize_reference_links, render_reference_links
 
 _FEATURE_PATTERN = re.compile(r"^(?:feat|feature)(?:\([^)]+\))?!?\s*[:：]", re.IGNORECASE)
 _FIX_PATTERN = re.compile(r"^(?:fix|bugfix|hotfix)(?:\([^)]+\))?!?\s*[:：]", re.IGNORECASE)
+_PERFORMANCE_PATTERN = re.compile(r"^perf(?:\([^)]+\))?!?\s*[:：]", re.IGNORECASE)
+_MAINTENANCE_PATTERN = re.compile(
+    r"^(?:docs?|chore|refactor|style|test|build|ci)(?:\([^)]+\))?!?\s*[:：]",
+    re.IGNORECASE,
+)
 _FEATURE_WORDS = ("新增", "增加", "添加", "支持", "实现")
 _FIX_WORDS = ("修复", "纠正", "解决", "修正")
 _COMMIT_PREFIX = re.compile(
@@ -172,6 +177,10 @@ def classify_commit(
         classified["category"] = "新增功能"
     elif _FIX_PATTERN.match(subject):
         classified["category"] = "修复"
+    elif _PERFORMANCE_PATTERN.match(subject):
+        classified["category"] = "性能优化"
+    elif _MAINTENANCE_PATTERN.match(subject):
+        classified["category"] = "维护"
     elif _COMMIT_PREFIX.match(subject):
         classified["category"] = "其他变更"
     elif any(word in subject for word in _FIX_WORDS):
@@ -193,7 +202,7 @@ def classify_commits(
 
 def render_markdown(title: str, commits: Sequence[Mapping[str, Any]], include_other: bool = True) -> str:
     """按分类将已选提交渲染为可编辑的 Markdown 草稿。"""
-    categories = ["新增功能", "修复", "其他变更"]
+    categories = ["新增功能", "修复", "性能优化", "维护", "其他变更"]
     grouped: dict[str, list[Mapping[str, Any]]] = {category: [] for category in categories}
     for commit in commits:
         category = str(commit.get("category") or "其他变更")
@@ -276,6 +285,8 @@ def render_audience_views(
     category_map = {
         "新增功能": "新功能",
         "修复": "修复与体验优化",
+        "性能优化": "修复与体验优化",
+        "维护": "其他变更",
         "其他变更": "其他变更",
     }
     for commit in commits:

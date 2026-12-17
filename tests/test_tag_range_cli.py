@@ -37,7 +37,7 @@ class TagRangeCliTest(unittest.TestCase):
             git("config", "user.email", "tag-range@example.invalid")
             commit("初始化项目")
             git("tag", "v1.0")
-            in_range_hash = commit("feat: 新增标签范围草稿")
+            in_range_hash = commit("feat: [移动端] 新增标签范围草稿")
             git("tag", "v2.0")
 
             environment = os.environ.copy()
@@ -72,6 +72,38 @@ class TagRangeCliTest(unittest.TestCase):
             self.assertIn(f"`{in_range_hash}`", markdown)
             self.assertEqual(len(in_range_hash), 40)
             self.assertNotIn("初始化项目", markdown)
+
+            rules_path = temporary_path / "rules.json"
+            rules_path.write_text(
+                '[{"pattern":"移动端","category":"移动端"}]',
+                encoding="utf-8",
+            )
+            categorized_output_path = temporary_path / "CATEGORIZED.md"
+            categorized_result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "release_notes_studio",
+                    "draft-range",
+                    "v1.0",
+                    "v2.0",
+                    "--repo",
+                    str(repo),
+                    "--rules",
+                    str(rules_path),
+                    "--output",
+                    str(categorized_output_path),
+                ],
+                cwd=ROOT,
+                env=environment,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(categorized_result.returncode, 0, categorized_result.stderr)
+            categorized_markdown = categorized_output_path.read_text(encoding="utf-8")
+            self.assertIn("## 移动端", categorized_markdown)
+            self.assertIn("[移动端] 新增标签范围草稿", categorized_markdown)
 
 
 if __name__ == "__main__":
