@@ -880,10 +880,14 @@ python scripts/smoke_tag_range_release_notes.py
 当前 HEAD 增量恢复的真实 Git 与本地网页服务验证可单独运行：
 
 ```bash
-python scripts/smoke_current_head_ci_recovery.py
+mkdir -p .tmp
+TMPDIR="$PWD/.tmp" python -m unittest discover -s tests -p test_tag_range_cli.py -v
+TMPDIR="$PWD/.tmp" python scripts/smoke_current_head_ci_recovery.py
 ```
 
-脚本会在临时目录创建带 `v1.0` 和 `v1.1` 标签的真实 Git 仓库，启动本地网页服务并读取初始范围；随后在目标标签之后新增两个提交，通过网页服务的 HTTP 接口确认刷新保留原锚点、按顺序返回这两个提交并追踪到当前 `HEAD`。再次刷新应返回空列表。脚本会停止服务并清理临时仓库，不会修改当前项目，也不需要 Playwright 或 GitHub 凭据。
+以上命令从源码根目录运行。官方信息仅确认失败步骤，尚未取得完整官方日志。针对失败 SHA `529e1d5` 的本地复现发现：当 `TMPDIR` 位于仓库内时，未初始化 Git 的临时目录会向上识别到父级 checkout，导致非 Git 目录负例误报为无法解析 `v1.0`。当前基线已包含通过 `GIT_CEILING_DIRECTORIES` 限定 Git 查找边界的修复；本轮保留该修复并补齐恢复回归。
+
+恢复冒烟脚本会在临时目录创建带 `v1.0` 和 `v1.1` 标签的真实 Git 仓库，启动本地网页服务后通过 HTTP `load` 读取初始范围；随后新增两个提交，通过 `refresh` 检查锚点保持不变、提交顺序正确且范围追踪到当前 `HEAD`，再以上次返回的 `head_hash` 为新锚点刷新，应返回空列表。脚本还检查非 Git 目录的 HTTP/CLI 负例不会误认父级仓库，并使用实际返回的 `head_hash` 生成 Markdown 预览。脚本会停止服务并清理临时仓库，不会修改当前项目的提交或标签，也不会推送，无需 Playwright 或 GitHub 凭据。
 
 多条功能记录合并、来源提交追溯，以及合并结果保存、重新打开并用于两种受众版本的流程可单独验证：
 
