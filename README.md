@@ -155,11 +155,17 @@ python3 scripts/smoke_release_draft_edit.py
    release-notes-studio release-check 草稿.json [--audience user|developer] [--timeout 秒]
    ```
 
-   检查会按指定受众检查草稿，并在 Markdown 输出中用行号定位失效链接、缺少目标版本信息、未关联 Git 来源等问题。`--timeout` 指定链接检查的超时秒数；检查只报告问题，不会改写或删除草稿内容或链接。以下示例检查用户版；如有问题，先修改 Markdown，再用 `release-edit` 写回草稿并重新检查：
+   `release-check` 会按指定受众核对目标版本信息、变更分类内容和未替换的占位文本，并检查链接及 Git 来源追溯。发现问题时，会列出问题类别、位置（适用时标出 Markdown 行号）和修改提示，并指引使用 `release-edit` 修订。完整草稿通过时会明确报告“Release 草稿完整，可进入发布流程”。这是只读检查，不会改写原稿；`--timeout` 指定链接检查的超时秒数。以下示例检查用户版；如有问题，先修改 Markdown，再用 `release-edit` 写回草稿并重新检查：
 
    ```bash
    release-notes-studio release-check drafts/release-v1.3.0.json \
      --audience user --timeout 10
+   ```
+
+   可运行本机冒烟检查验证发布就绪检查流程：
+
+   ```bash
+   python scripts/smoke_release_readiness.py
    ```
 
    ```bash

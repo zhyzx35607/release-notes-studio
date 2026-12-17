@@ -300,8 +300,11 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
 
     release_check = commands.add_parser(
         "release-check",
-        help="检查已保存的 Release 草稿是否可以发布",
-        description="检查已保存的 Release 草稿，并列出需要修订的问题。",
+        help="检查已保存的 Release 草稿版本、分类内容和未处理占位符",
+        description=(
+            "只读检查指定受众的已保存草稿：核对目标版本、变更分类内容与未处理占位符，"
+            "并检查链接和来源追溯；列出需要修订的问题，不修改原稿。"
+        ),
     )
     release_check.add_argument("draft_path", metavar="草稿文件", type=Path, help="已保存的 Release 草稿 JSON 文件")
     release_check.add_argument("--audience", choices=("user", "developer"), default="user", help="检查用户版或开发者版（默认 user）")
@@ -1289,7 +1292,10 @@ def _run_release_check(args: argparse.Namespace) -> int:
                 print(f"- [{issue['kind']}] {issue['location']}：{issue['message']}")
             print(f"请使用 release-edit {args.draft_path} --audience {args.audience} 返回修订。")
         else:
-            print("检查通过，未发现发布问题。")
+            print(
+                "检查通过：未发现版本、分类内容、未处理占位符、链接或来源追溯问题；"
+                "Release 草稿完整，可进入发布流程。"
+            )
         return 1 if issues else 0
     except (OSError, ValueError, TypeError, KeyError) as exc:
         print(f"错误：{exc}", file=sys.stderr)

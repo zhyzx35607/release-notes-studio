@@ -41,6 +41,8 @@ jobs:
         run: python scripts/smoke_release_draft_edit.py
       - name: 实跑 Release 草稿版本差异比较
         run: python scripts/smoke_release_draft_diff.py
+      - name: 实跑发布前草稿就绪检查
+        run: python scripts/smoke_release_readiness.py
       - name: 实跑双版本选择与导出
         run: python scripts/smoke_audience_editions.py
       - name: 实跑 GitHub 发布正文生成
