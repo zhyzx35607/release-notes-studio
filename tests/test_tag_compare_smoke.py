@@ -92,6 +92,54 @@ class TagCompareSmokeTest(unittest.TestCase):
             self.assertIn("新增标签比较", cli_markdown)
             self.assertIn("补充比较用法", cli_markdown)
 
+    def test_empty_range_can_be_previewed_but_not_generated_as_a_draft(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo = Path(temporary_directory) / "empty-range"
+            repo.mkdir()
+
+            def git(*args: str) -> str:
+                result = subprocess.run(
+                    ["git", *args], cwd=repo, check=True,
+                    capture_output=True, text=True,
+                )
+                return result.stdout.strip()
+
+            git("init", "-q")
+            git("config", "user.name", "发布验证者")
+            git("config", "user.email", "tag-compare@example.invalid")
+            (repo / "app.py").write_text("初始版本\n", encoding="utf-8")
+            git("add", "app.py")
+            git("commit", "-qm", "建立初始版本")
+            git("tag", "v1.0")
+
+            comparison = subprocess.run(
+                [
+                    sys.executable, "-m", "release_notes_studio", "compare",
+                    "v1.0", "v1.0", "--repo", str(repo),
+                ],
+                cwd=ROOT,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn("此范围内没有提交", comparison.stdout)
+            self.assertIn("此范围内没有变更文件", comparison.stdout)
+
+            output_path = Path(temporary_directory) / "empty-release.md"
+            draft = subprocess.run(
+                [
+                    sys.executable, "-m", "release_notes_studio", "compare",
+                    "v1.0", "v1.0", "--repo", str(repo), "--draft",
+                    "--draft-output", str(output_path),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(draft.returncode, 2)
+            self.assertIn("没有变更提交", draft.stderr)
+            self.assertFalse(output_path.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
