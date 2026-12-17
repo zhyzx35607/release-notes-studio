@@ -265,11 +265,16 @@ release-notes-studio release-edit 版本草稿-v1.3.0.json --audience user
 
 ### 对比两个已保存的 Release 草稿
 
-`release-diff` 可比较两份已保存的完整 Release 草稿，并将差异 Markdown 输出到终端或文件。省略 `--audience` 时，分别使用两份草稿各自保存时选中的受众（`user` 或 `developer`）进行比较；指定 `user` 或 `developer` 时，则按指定受众比较两份草稿。省略 `-o` 会将结果输出到终端。此命令只读取输入草稿，不会修改原稿；如果草稿不存在，会明确提示缺失文件的路径。
+`release-diff` 可比较两份已保存的完整 Release 草稿，并将差异 Markdown 输出到终端或文件。可以直接传入两份 JSON 草稿路径，也可以使用 `--draft-source` 指定草稿文件或目录，并在位置参数中传入两个版本号来查找草稿。按版本查找时，可使用草稿中的版本、标签或 `to_ref` 标识；版本号可省略 `v` 前缀或 `refs/tags/`。省略 `--audience` 时，分别使用两份草稿各自保存时选中的受众（`user` 或 `developer`）进行比较；指定 `user` 或 `developer` 时，则按指定受众比较两份草稿。省略 `-o` 会将结果输出到终端。此命令只读取输入草稿，不会修改原稿；找不到版本对应的草稿时会显示中文错误并以状态码 `2` 退出。
+
+差异按 Markdown 非空行比较，并保留原有顺序，报告分为「新增」「删除」「修改」和「保持不变」四类。两份正文没有差异时，报告会显示「两份草稿正文没有内容差异。」；新增、删除和修改均显示为 `（0）`，相同内容列在「保持不变」下。某一类没有条目时显示「无」。
 
 ```bash
 release-notes-studio release-diff drafts/release-v1.2.0.json drafts/release-v1.3.0.json
 release-notes-studio release-diff drafts/release-v1.2.0.json drafts/release-v1.3.0.json \
+  --audience user -o drafts/release-v1.2.0-v1.3.0-diff.md
+release-notes-studio release-diff v1.2.0 v1.3.0 \
+  --draft-source .release-notes-studio/release-drafts \
   --audience user -o drafts/release-v1.2.0-v1.3.0-diff.md
 ```
 
@@ -277,9 +282,10 @@ release-notes-studio release-diff drafts/release-v1.2.0.json drafts/release-v1.3
 
 ```text
 release-notes-studio release-diff 旧草稿.json 新草稿.json [--audience user|developer] [-o 对比结果.md]
+release-notes-studio release-diff 旧版本 新版本 --draft-source 草稿文件或目录 [--audience user|developer] [-o 对比结果.md]
 ```
 
-网页也可直接对比已保存的草稿：在目标仓库运行 `release-notes-studio web --repo .`，打开页面后从「对比已保存的 Release 草稿」区域分别选择较早和较新的草稿，点击「比较草稿」查看新增、删除和保持不变的条目，再点击「下载 Markdown 对比结果」导出报告。若列表中没有所需版本，先在「完整 Release 草稿」区保存对应草稿，再点击「重新读取草稿列表」。
+网页也可直接对比已保存的草稿：在目标仓库运行 `release-notes-studio web --repo .`，打开页面后从「对比已保存的 Release 草稿」区域分别选择较早和较新的草稿，点击「比较草稿」查看新增、删除、修改和保持不变的条目，再点击「下载 Markdown 对比结果」导出报告。若列表中没有所需版本，先在「完整 Release 草稿」区保存对应草稿，再点击「重新读取草稿列表」。
 
 网页中，在「完整 Release 草稿」区生成草稿后，可以切换「普通读者 · 精简版」和「维护者 · 完整版」分别预览、编辑。在「当前 Release 可视预览」中可核对所选版本的标题和条目。两版沿用同一版本范围和发布信息，正文分别保存；普通读者版可人工挑选面向使用者的条目，维护者版保留完整变更与技术细节。点击「保存草稿」后，用同一仓库和起止引用选择「打开草稿」，即可继续编辑两版，并恢复保存时选择的受众，不必重新读取提交或生成草稿。切换受众不会丢失另一版的修改；使用「复制 Markdown」或「下载 Markdown」导出当前所选版本的正文。
 
