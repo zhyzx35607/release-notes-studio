@@ -183,6 +183,27 @@ release-notes-studio release v1.2.0 v1.3.0 --repo . \
 
 不传 `--title`、`--summary` 或 `--installation` 时，工具会按仓库名称和版本、提交记录及版本差异生成默认内容；发布日期默认为当天。已有整理好的变更正文可以通过 `--body-file notes.md` 使用。`--copy` 可将完整 Markdown 复制到系统剪贴板，`--output` 可导出文件，二者都可与 `--preview` 一起使用。省略 `--output` 和 `--copy` 时，Markdown 会输出到终端，方便直接复制。
 
+需要为同一仓库重复使用标题格式和分类顺序时，可以保存发布模板并查看已有模板：
+
+```bash
+release-notes-studio template save 团队版 --repo ./my-project \
+  --title-format '{project} {version} 更新说明' \
+  --category-order '修复,新增功能,其他变更'
+release-notes-studio template list --repo ./my-project
+```
+
+标题格式中的 `{project}` 会替换为项目名称，`{version}` 会替换为目标版本。`--category-order` 按逗号分隔的分类名称指定 Markdown 中的分类顺序。生成草稿时通过 `--template` 选择模板；以下命令同时预览并导出 Markdown，可将预览结果审阅后作为 GitHub Release 正文：
+
+```bash
+release-notes-studio github-release-draft v1.2.0 v1.3.0 --repo ./my-project \
+  --template 团队版 --draft-output drafts/release-v1.3.0.json \
+  --output GITHUB-RELEASE-v1.3.0.md --preview
+release-notes-studio release-body v1.3.0 \
+  --draft-source drafts/release-v1.3.0.json --output GITHUB-RELEASE-v1.3.0.md
+```
+
+`github-release-draft` 是 `release` 的别名，会输出适用于 GitHub 发布页的标题、变更内容和升级提示；`release-body` 可从已保存草稿再次导出正文，不会重新生成或改写内容。未指定 `--template` 时，命令仍使用默认生成流程。
+
 需要先确认实际发布范围时，为 `release` 命令加上 `--select-commits`。交互列表会展示每条真实提交的摘要、作者、时间和变更文件，输入逗号分隔的序号即可仅用所选提交生成 Release 草稿，也可以输入 `all` 或 `none`。
 
 ```bash
@@ -747,6 +768,12 @@ python scripts/smoke_release_draft_edit.py
 ```
 
 脚本使用真实临时 Git 仓库生成完整草稿，修改标题和正文、重排条目，再保存、重新打开并导出，检查人工编辑后的 Markdown 原文是否保持一致。验证在本地完成，不需要外部服务。
+
+Release 模板的保存、列出、选择及标题占位符和分类顺序可单独验收：
+
+```bash
+python scripts/smoke_release_note_templates.py
+```
 
 两个已保存 Release 草稿的命令行对比流程可单独验证：
 

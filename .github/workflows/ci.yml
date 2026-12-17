@@ -41,3 +41,5 @@ jobs:
         run: python scripts/smoke_github_release_body.py
       - name: 实跑 GitHub 发布页草稿预览与导出
         run: python scripts/smoke_github_release_draft.py
+      - name: 实跑发布说明模板保存、预览与导出
+        run: python scripts/smoke_release_note_templates.py
