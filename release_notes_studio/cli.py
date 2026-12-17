@@ -40,6 +40,7 @@ from .release_draft import (
     save_draft,
 )
 from .release_draft_diff import compare_markdown, render_markdown_diff
+from .release_note_templates import apply_template, list_templates, load_template, save_template
 from .release_readiness import check_release_readiness
 from .upgrade_guide import generate_upgrade_guide, render_markdown
 from .tag_compare import compare_refs
@@ -208,6 +209,7 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     release.add_argument("from_ref", metavar="起始版本", help="较早的 Git 标签、分支或提交")
     release.add_argument("to_ref", metavar="目标版本", help="要发布的 Git 标签、分支或提交")
     release.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
+    release.add_argument("--template", help="应用指定的发布说明模板")
     release.add_argument("--project", help="发布项目名称（默认使用仓库目录名）")
     release.add_argument("--title", help="自定义发布标题（默认使用项目名和目标版本）")
     release.add_argument("--date", help="发布日期，格式 YYYY-MM-DD（默认今天）")
@@ -256,6 +258,33 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     release.add_argument("--copy", action="store_true", help="将最终 Markdown 复制到系统剪贴板")
     release.add_argument("--preview", action="store_true", help="复制或导出后，同时在终端预览最终 Markdown")
     release.set_defaults(handler=_run_release)
+
+    templates = commands.add_parser(
+        "template",
+        help="管理发布说明模板",
+        description="保存并查看仓库专属的发布说明标题与分类顺序模板。",
+    )
+    template_commands = templates.add_subparsers(dest="template_command", required=True)
+
+    template_save = template_commands.add_parser(
+        "save", help="保存发布说明模板",
+        description="为指定 Git 仓库保存标题格式和分类顺序。",
+    )
+    template_save.add_argument("name", metavar="名称", help="模板名称")
+    template_save.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
+    template_save.add_argument("--title-format", required=True, help="标题格式，可使用 {project} 和 {version}")
+    template_save.add_argument(
+        "--category-order",
+        help="分类顺序，以逗号分隔（默认：新增功能、修复、其他变更）",
+    )
+    template_save.set_defaults(handler=_run_template_save)
+
+    template_list = template_commands.add_parser(
+        "list", help="列出发布说明模板",
+        description="查看指定 Git 仓库中已保存的发布说明模板。",
+    )
+    template_list.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
+    template_list.set_defaults(handler=_run_template_list)
 
     release_edit = commands.add_parser(
         "release-edit",
@@ -467,6 +496,43 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     web.set_defaults(handler=_run_web)
 
     return parser
+
+
+def _run_template_save(args: argparse.Namespace) -> int:
+    try:
+        category_order = ["新增功能", "修复", "其他变更"]
+        if args.category_order is not None:
+            category_order = [category.strip() for category in args.category_order.split(",")]
+            if not category_order or any(not category for category in category_order):
+                raise ValueError("分类顺序必须是以逗号分隔的非空分类名称")
+        save_template(args.repo, args.name, args.title_format, category_order)
+        print(f"已保存发布说明模板：{args.name}（仓库：{args.repo}）")
+        return 0
+    except (OSError, ValueError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_template_list(args: argparse.Namespace) -> int:
+    try:
+        templates = list_templates(args.repo)
+        if not templates:
+            print(f"此仓库尚未保存发布说明模板：{args.repo}")
+            return 0
+        print(f"仓库发布说明模板（{args.repo}）：")
+        for template in templates:
+            if isinstance(template, dict):
+                name = template.get("name", "（未命名）")
+                title_format = template.get("title_format", "")
+                category_order = template.get("category_order", [])
+                categories = "、".join(str(category) for category in category_order)
+                print(f"- {name}：标题格式「{title_format}」；分类顺序：{categories}")
+            else:
+                print(f"- {template}")
+        return 0
+    except (OSError, ValueError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
 
 
 def _run_generate(args: argparse.Namespace) -> int:
@@ -1085,6 +1151,16 @@ def _run_release(args: argparse.Namespace) -> int:
             acknowledgements=acknowledgements,
             selected_commits=selected_commits,
         )
+        if args.template:
+            template = load_template(args.repo, args.template)
+            applied_draft = apply_template(
+                draft,
+                template,
+                use_template_title=args.title is None,
+            )
+            if applied_draft is not None:
+                draft = applied_draft
+            draft["template_name"] = args.template
         if args.command == "github-release-draft":
             markdown = render_github_release_markdown(
                 draft["title"],
