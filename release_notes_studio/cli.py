@@ -31,8 +31,10 @@ from .component_overview import (
     render_markdown as render_overview_markdown,
 )
 from .core import (
+    COMMIT_TYPE_CATEGORIES,
     classify_commits,
     collect_commits,
+    filter_commits_by_type,
     render_commit_summary,
     render_markdown as render_changes_markdown,
 )
@@ -113,6 +115,14 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     generate.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
     generate.add_argument("--title", help="发布说明标题（默认使用目标版本）")
     generate.add_argument("--rules", type=Path, help="自定义分类规则 JSON 文件，包含 pattern 和 category")
+    generate.add_argument(
+        "--type",
+        action="append",
+        choices=tuple(COMMIT_TYPE_CATEGORIES),
+        dest="types",
+        metavar="类型",
+        help="仅包含指定提交类型；可重复指定（feat、fix、perf、maintenance、other）",
+    )
     generate.add_argument("--exclude-other", action="store_true", help="导出时省略“其他变更”分类")
     generate.add_argument(
         "-o", "--output", "--output-file", type=Path,
@@ -592,9 +602,33 @@ def _run_generate(args: argparse.Namespace) -> int:
         if rules is not None and not isinstance(rules, (list, dict)):
             raise ValueError("分类规则 JSON 必须是包含 pattern 和 category 的对象数组或分类映射")
         commits = classify_commits(collect_commits(args.repo, args.from_ref, args.to_ref), rules=rules)
-        markdown = render_changes_markdown(
-            args.title or f"{args.to_ref} 发布说明", commits, include_other=not args.exclude_other
-        )
+        selected_types = list(dict.fromkeys(args.types or ()))
+        if selected_types:
+            commits = filter_commits_by_type(commits, selected_types)
+        title = args.title or f"{args.to_ref} 发布说明"
+        if selected_types and not commits:
+            selected_categories = "、".join(
+                COMMIT_TYPE_CATEGORIES[commit_type] for commit_type in selected_types
+            )
+            markdown = (
+                f"# {title}\n\n"
+                f"筛选类型：{selected_categories}\n\n"
+                "所选类型没有匹配的提交。\n"
+            )
+        else:
+            markdown = render_changes_markdown(
+                title, commits, include_other=not args.exclude_other
+            )
+            if selected_types:
+                selected_categories = "、".join(
+                    COMMIT_TYPE_CATEGORIES[commit_type] for commit_type in selected_types
+                )
+                title_line = f"# {title}\n\n"
+                markdown = markdown.replace(
+                    title_line,
+                    f"{title_line}筛选类型：{selected_categories}\n\n",
+                    1,
+                )
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(markdown, encoding="utf-8")

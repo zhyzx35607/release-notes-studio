@@ -61,6 +61,16 @@ release-notes-studio generate v1.2.0 v1.3.0 --repo . \
   --output RELEASE-v1.3.0.md
 ```
 
+可用可重复的 `--type` 只导出指定分类及其提交。支持的类型值为 `feat`（新增功能）、`fix`（修复）、`perf`（性能优化）、`maintenance`（维护）和 `other`（其他变更）；例如只导出新增功能和修复：
+
+```bash
+release-notes-studio generate v1.2.0 v1.3.0 --repo . \
+  --type feat --type fix \
+  --output RELEASE-v1.3.0.md
+```
+
+该筛选仅影响导出的发布说明内容，不改变读取的 Git 版本范围。所选类型没有匹配的提交时，命令会显示简体中文提示「所选类型没有匹配的提交。」。
+
 需要逐条修改标题、分类或隐藏提交时，使用 `draft-range`（`tag-range` 为同一命令的别名）：
 
 ```bash
