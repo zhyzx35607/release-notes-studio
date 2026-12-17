@@ -170,6 +170,7 @@ class CommitRangeDraftSmokeTest(unittest.TestCase):
                     "to_ref": "v2.0",
                 }
                 loaded = post("/api/commit-range-draft/load", request_payload)
+                self.assertEqual(loaded["contributors"], ["测试发布者"])
                 web_entries = [dict(entry) for entry in loaded["entries"]]
                 for entry in web_entries:
                     if entry["category"] == "新增功能":
@@ -186,7 +187,11 @@ class CommitRangeDraftSmokeTest(unittest.TestCase):
                 web_export = post(
                     "/api/commit-range-draft/export", web_preview_payload
                 )
+                self.assertEqual(web_preview["contributors"], loaded["contributors"])
+                self.assertEqual(web_export["contributors"], loaded["contributors"])
                 self.assertEqual(web_preview["markdown"], web_export["markdown"])
+                self.assertEqual(web_preview["markdown"].count("## 贡献者"), 1)
+                self.assertIn("- 测试发布者", web_preview["markdown"])
                 self.assertEqual(web_preview["markdown"].count("- 网页编辑后的批量导出"), 1)
                 self.assertNotIn("更新内部维护说明", web_preview["markdown"])
             finally:

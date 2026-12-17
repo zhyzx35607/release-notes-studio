@@ -1262,11 +1262,13 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         title or draft["title"],
                         edited_entries,
                         merge_duplicates=merge_duplicates,
+                        contributors=draft["contributors"],
                     )
                     self._send_json(200, {
                         "title": title or draft["title"],
                         "from_ref": from_ref,
                         "to_ref": to_ref,
+                        "contributors": draft["contributors"],
                         "markdown": markdown,
                     })
                     return

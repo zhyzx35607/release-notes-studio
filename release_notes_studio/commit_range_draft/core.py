@@ -73,6 +73,19 @@ def _normalize_entries(
     return _add_revert_metadata(entries, known_entries=known_entries, bodies=bodies)
 
 
+def _normalize_contributors(contributors: Sequence[Any]) -> list[str]:
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for contributor in contributors:
+        if not isinstance(contributor, str):
+            continue
+        name = contributor.strip()
+        if name and name not in seen:
+            seen.add(name)
+            normalized.append(name)
+    return normalized
+
+
 def _add_revert_metadata(
     entries: list[dict[str, Any]],
     known_entries: Sequence[Mapping[str, Any]] | None = None,
@@ -173,6 +186,7 @@ def read_draft(
         "to_ref": to_ref,
         "title": (title or f"{to_ref} 发布说明").strip(),
         "entries": entries,
+        "contributors": _normalize_contributors([entry.get("author", "") for entry in entries]),
     }
 
 
@@ -289,10 +303,14 @@ def render_markdown(
     title: str,
     entries: Sequence[Mapping[str, Any]],
     merge_duplicates: bool = False,
+    contributors: Sequence[str] | None = None,
 ) -> str:
     """渲染只包含公开条目的 Markdown，可按分类合并重复标题。"""
     if not isinstance(title, str) or not title.strip() or "\n" in title or "\r" in title:
         raise ValueError("发布说明标题必须是非空单行文本。")
+    contributor_names = _normalize_contributors(
+        contributors if contributors is not None else [entry.get("author", "") for entry in entries]
+    )
     visible = [entry for entry in entries if not entry.get("hidden", False)]
 
     categories = list(_CATEGORIES)
@@ -331,4 +349,8 @@ def render_markdown(
         lines.append("")
     if len(lines) == 2:
         lines.extend(("（此版本范围内没有可公开的变更。）", ""))
+    if contributor_names:
+        lines.extend(("## 贡献者", ""))
+        lines.extend(f"- {contributor}" for contributor in contributor_names)
+        lines.append("")
     return "\n".join(lines).rstrip() + "\n"

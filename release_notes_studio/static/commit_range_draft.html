@@ -32,6 +32,10 @@
     .section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
     h2 { margin: 0; font-size: 17px; }
     .count, .entry-meta { color: #748078; font-size: 12px; }
+    .contributors-preview { margin-bottom: 14px; padding: 12px 14px; border: 1px solid #dbe3de; border-radius: 8px; background: #f8faf8; }
+    .contributors-preview h3 { margin: 0; font-size: 14px; }
+    .contributors-preview p { margin: 5px 0 0; }
+    .contributors-preview ul { margin: 5px 0 0; padding-left: 22px; overflow-wrap: anywhere; }
     #entry-list { display: grid; gap: 9px; }
     .entry { display: grid; grid-template-columns: minmax(0, 1fr) minmax(155px, .34fr) auto; gap: 10px; align-items: center; padding: 12px; border: 1px solid #e1e8e3; border-radius: 8px; background: #fcfdfc; }
     .entry-main { min-width: 0; }
@@ -102,6 +106,12 @@
 
     <section id="editor" class="panel" hidden aria-label="编辑发布说明条目">
       <div class="section-heading"><h2>编辑条目</h2><span id="entry-count" class="count"></span></div>
+      <section class="contributors-preview" aria-label="贡献者预览">
+        <h3>贡献者预览</h3>
+        <p class="hint">名单按原始范围提交作者去重；编辑或隐藏条目不会改变名单，预览和导出会由服务端重新读取。</p>
+        <ul id="contributors-list"></ul>
+        <p id="contributors-empty" class="count" hidden>当前范围没有可识别的贡献者。</p>
+      </section>
       <p class="hint">撤销关系只按提交正文中的完整哈希关联，不根据标题推断。范围外目标、连续撤销或无法唯一识别的关系需要人工核对；不会自动隐藏条目。完整哈希只确认 Git 撤销提交指向某提交，不证明相关改动后来未被重新引入。</p>
       <section class="refresh-panel" aria-label="检查新增提交">
         <p id="refresh-anchor" class="refresh-anchor">当前检查锚点：尚未读取提交范围。</p>
@@ -149,6 +159,8 @@
     const newEntryList = document.querySelector('#new-entry-list');
     const outputPanel = document.querySelector('#preview-panel');
     const markdownOutput = document.querySelector('#markdown-output');
+    const contributorsList = document.querySelector('#contributors-list');
+    const contributorsEmpty = document.querySelector('#contributors-empty');
     const categories = ['新增功能', '修复', '其他变更'];
     let draftEntries = [];
     let draftLoaded = false;
@@ -176,6 +188,19 @@
     function setStatus(message, isError = false) {
       status.textContent = message;
       status.classList.toggle('error', isError);
+    }
+
+    function renderContributors(contributors) {
+      contributorsList.replaceChildren();
+      const names = Array.isArray(contributors)
+        ? contributors.filter(name => typeof name === 'string' && name.trim())
+        : [];
+      for (const name of names) {
+        const item = document.createElement('li');
+        item.textContent = name;
+        contributorsList.append(item);
+      }
+      contributorsEmpty.hidden = names.length > 0;
     }
 
     function buildRevertAnnotations(entries) {
@@ -563,6 +588,7 @@
         };
         const data = await postJson('/api/commit-range-draft/load', payload);
         draftEntries = (data.entries || []).map(entry => ({ ...entry }));
+        renderContributors(data.contributors);
         draftFromRef = payload.from_ref;
         anchorHash = data.anchor_hash || '';
         pendingHeadHash = anchorHash;
@@ -593,6 +619,7 @@
       setStatus('正在校验提交范围并生成 Markdown…');
       try {
         const data = await postJson('/api/commit-range-draft/preview', collectPayload());
+        renderContributors(data.contributors);
         markdownOutput.textContent = data.markdown;
         outputPanel.hidden = false;
         downloadButton.disabled = false;
