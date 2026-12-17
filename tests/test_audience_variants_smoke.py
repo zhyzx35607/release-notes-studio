@@ -42,6 +42,11 @@ class AudienceVariantsSmokeTest(unittest.TestCase):
             git("commit", "-qam", "修复导出换行", "-m", "升级前请迁移旧配置。")
             source.write_text("初始内容\n支持按状态筛选\n导出保留换行\n拆分 renderer 模块\n", encoding="utf-8")
             git("commit", "-qam", "refactor: 拆分 renderer 模块")
+            source.write_text(
+                "初始内容\n支持按状态筛选\n导出保留换行\n拆分 renderer 模块\n配置格式升级\n",
+                encoding="utf-8",
+            )
+            git("commit", "-qam", "feat!: 升级配置格式")
             git("tag", "v2.0.0")
 
             workspace = temp / "版本草稿"
@@ -101,6 +106,11 @@ class AudienceVariantsSmokeTest(unittest.TestCase):
                     "references": [{"title": "迁移指南", "url": "https://example.com/migrate"}],
                 }
             )
+            detected_breaking_commit = next(
+                commit for commit in state["commits"] if commit["subject"] == "feat!: 升级配置格式"
+            )
+            self.assertTrue(detected_breaking_commit["breaking_change"])
+            detected_breaking_commit["breaking_change"] = False
             state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
             run("--regenerate")
@@ -112,6 +122,10 @@ class AudienceVariantsSmokeTest(unittest.TestCase):
             self.assertEqual(editorial_commit["migration_steps"], "备份筛选设置\n重新配置状态筛选")
             self.assertFalse(editorial_commit["user_included"])
             self.assertEqual(editorial_commit["references"][0]["title"], "迁移指南")
+            detected_breaking_commit = next(
+                commit for commit in state["commits"] if commit["subject"] == "feat!: 升级配置格式"
+            )
+            self.assertTrue(detected_breaking_commit["breaking_change"])
             user_markdown = user_path.read_text(encoding="utf-8")
             developer_markdown = developer_path.read_text(encoding="utf-8")
             self.assertIn("破坏性变更：新增状态筛选", user_markdown)

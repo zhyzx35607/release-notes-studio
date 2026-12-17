@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from ..core import classify_commits, collect_commits
+from ..core import _has_breaking_change, classify_commits, collect_commits
 
 
 _CATEGORIES = ("新增功能", "修复", "性能优化", "维护", "其他变更")
@@ -68,7 +68,10 @@ def _normalize_entries(
                 "hidden": bool(_HIDDEN_BY_DEFAULT_PREFIX.match(subject)),
                 "author": commit.get("author", ""),
                 "date": commit.get("date", ""),
-                "breaking_change": False,
+                "breaking_change": (
+                    commit.get("breaking_change") is True
+                    or _has_breaking_change(subject, str(commit.get("body", "")))
+                ),
                 "migration_steps": "",
             }
         )

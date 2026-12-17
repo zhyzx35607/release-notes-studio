@@ -602,33 +602,46 @@ def _run_generate(args: argparse.Namespace) -> int:
         if rules is not None and not isinstance(rules, (list, dict)):
             raise ValueError("分类规则 JSON 必须是包含 pattern 和 category 的对象数组或分类映射")
         commits = classify_commits(collect_commits(args.repo, args.from_ref, args.to_ref), rules=rules)
+        breaking_commits = [commit for commit in commits if commit.get("breaking_change") is True]
         selected_types = list(dict.fromkeys(args.types or ()))
         if selected_types:
             commits = filter_commits_by_type(commits, selected_types)
         title = args.title or f"{args.to_ref} 发布说明"
         if selected_types and not commits:
-            selected_categories = "、".join(
-                COMMIT_TYPE_CATEGORIES[commit_type] for commit_type in selected_types
-            )
-            markdown = (
-                f"# {title}\n\n"
-                f"筛选类型：{selected_categories}\n\n"
-                "所选类型没有匹配的提交。\n"
-            )
+            markdown = f"# {title}\n\n所选类型没有匹配的提交。\n"
         else:
             markdown = render_changes_markdown(
                 title, commits, include_other=not args.exclude_other
             )
-            if selected_types:
-                selected_categories = "、".join(
-                    COMMIT_TYPE_CATEGORIES[commit_type] for commit_type in selected_types
-                )
-                title_line = f"# {title}\n\n"
-                markdown = markdown.replace(
-                    title_line,
-                    f"{title_line}筛选类型：{selected_categories}\n\n",
-                    1,
-                )
+
+        preamble: list[str] = []
+        if selected_types:
+            selected_categories = "、".join(
+                COMMIT_TYPE_CATEGORIES[commit_type] for commit_type in selected_types
+            )
+            preamble.extend((f"筛选类型：{selected_categories}", ""))
+        preamble.extend(("## 升级注意事项", ""))
+        if breaking_commits:
+            for commit in breaking_commits:
+                subject = str(commit.get("subject", "")).strip() or "（无提交说明）"
+                short_hash = str(commit.get("short_hash") or "").strip()
+                if not short_hash:
+                    source_hash = str(commit.get("hash") or commit.get("source_hash") or "").strip()
+                    short_hash = source_hash[:7]
+                suffix = f" (`{short_hash}`)" if short_hash else ""
+                preamble.append(f"- {subject}{suffix}")
+                body = str(commit.get("body", "")).strip()
+                if body:
+                    preamble.extend(f"  {line}" if line else "  " for line in body.splitlines())
+        else:
+            preamble.append("暂无特殊升级注意事项。")
+        title_line = f"# {title}\n\n"
+        preamble_markdown = "\n".join(preamble).rstrip() + "\n\n"
+        markdown = markdown.replace(
+            title_line,
+            f"{title_line}{preamble_markdown}",
+            1,
+        )
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(markdown, encoding="utf-8")
@@ -1104,8 +1117,18 @@ def _run_audiences(args: argparse.Namespace) -> int:
                 None,
             )
             if saved_commit is not None:
+                # Breaking markers discovered from the current Git message must
+                # survive regeneration.  A previously checked editorial flag
+                # may add a breaking change, while a saved false value must not
+                # hide a marker that is present in the raw commit.
+                commit["breaking_change"] = (
+                    commit.get("breaking_change") is True
+                    or saved_commit.get("breaking_change") is True
+                )
                 for field in editorial_fields:
-                    if field not in commit and field in saved_commit:
+                    if field == "breaking_change":
+                        continue
+                    if field in saved_commit:
                         commit[field] = saved_commit[field]
             commits.append(commit)
         project = args.project or str(state.get("project") or repo.name)

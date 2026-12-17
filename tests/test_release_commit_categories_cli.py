@@ -136,6 +136,59 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
             self.assertNotIn("维护变更", output)
             self.assertNotIn("发布测试版本", output)
 
+    def test_generate_shows_no_breaking_change_notice_before_categories(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo, _ = self._create_repo(Path(temporary_directory))
+
+            return_code, output, error = self._run_generate(
+                "v1.0", "v2.0", "--repo", str(repo)
+            )
+
+            self.assertEqual(return_code, 0, error)
+            self.assertIn("## 升级注意事项\n\n暂无特殊升级注意事项。", output)
+            self.assertLess(output.index("## 升级注意事项"), output.index("## 新增功能"))
+
+    def test_generate_keeps_breaking_changes_at_top_when_filtered_and_exports_them(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo, _ = self._create_repo(Path(temporary_directory))
+            output_file = Path(temporary_directory) / "release-notes.md"
+
+            def commit(message: str) -> str:
+                (repo / "README.md").write_text(message + "\n", encoding="utf-8")
+                subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
+                subprocess.run(["git", "commit", "-qm", message], cwd=repo, check=True)
+                return subprocess.run(
+                    ["git", "rev-parse", "HEAD"],
+                    cwd=repo,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout.strip()
+
+            breaking_hash = commit("docs!: 删除旧版 API")
+            feature_hash = commit("feat: 支持简洁登录模式")
+
+            return_code, output, error = self._run_generate(
+                "v2.0",
+                "HEAD",
+                "--repo",
+                str(repo),
+                "--type",
+                "feat",
+                "--exclude-other",
+                "--output",
+                str(output_file),
+            )
+
+            self.assertEqual(return_code, 0, error)
+            markdown = output_file.read_text(encoding="utf-8")
+            self.assertIn("## 升级注意事项", markdown)
+            self.assertIn(f"docs!: 删除旧版 API (`{breaking_hash[:7]}`)", markdown)
+            self.assertIn(f"支持简洁登录模式 (`{feature_hash[:7]}`)", markdown)
+            self.assertNotIn("## 其他变更", markdown)
+            self.assertLess(markdown.index("## 升级注意事项"), markdown.index("## 新增功能"))
+            self.assertIn("发布说明已导出", output)
+
     def test_generate_exports_type_scope_and_selected_changes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             repo, hashes = self._create_repo(Path(temporary_directory))

@@ -61,6 +61,8 @@ release-notes-studio generate v1.2.0 v1.3.0 --repo . \
   --output RELEASE-v1.3.0.md
 ```
 
+`generate` 会将 `feat!:`、`fix(api)!:` 等主题标记，以及正文中的 `BREAKING CHANGE:` 或 `BREAKING-CHANGE:` 识别为破坏性变更，并在分类摘要之前集中列出「升级注意事项」；对应提交仍会在分类条目中标注「破坏性变更」。如果没有识别到不兼容变更，会明确显示「暂无特殊升级注意事项。」。该提示会保留在 `--type` 筛选结果和 Markdown 文件中，方便发布者先审阅迁移影响，再查看其他变更；实际迁移步骤应由维护者确认后补充。
+
 可用可重复的 `--type` 只导出指定分类及其提交。支持的类型值为 `feat`（新增功能）、`fix`（修复）、`perf`（性能优化）、`maintenance`（维护）和 `other`（其他变更）；例如只导出新增功能和修复：
 
 ```bash
