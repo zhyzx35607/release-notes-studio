@@ -31,6 +31,8 @@ jobs:
         run: release-notes overview --help
       - name: 实跑已安装的发布说明工具
         run: release-notes-studio smoke --repo .
+      - name: 实跑 Git 标签范围说明生成
+        run: python scripts/smoke_tag_range_release_notes.py
       - name: 实跑草稿编辑与脱离 Git 导出
         run: python scripts/smoke_release_draft_edit.py
       - name: 实跑双版本选择与导出

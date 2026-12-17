@@ -261,7 +261,7 @@ release-notes-studio release-diff 旧草稿.json 新草稿.json [--audience user
 release-notes-studio compare v1.2.0 v1.3.0 --repo ./my-project
 ```
 
-确认范围后，加入 `--create-draft` 可以立即把同一批提交生成版本说明草稿；`--output` 将草稿写入文件，`--title` 可指定标题。这样可以在保存草稿前先检查发布边界，避免误把其他版本的提交带入发布说明。
+确认范围后，加入 `--draft` 可以立即把同一批提交生成版本说明草稿；`--create-draft` 和 `--update-draft` 是它的别名。`--output` 将草稿写入文件，`--title` 可指定标题。这样可以在保存草稿前先检查发布边界，避免误把其他版本的提交带入发布说明。
 
 ```bash
 release-notes-studio compare v1.2.0 v1.3.0 --repo ./my-project \
@@ -320,6 +320,8 @@ release-notes-studio web --repo .
 5. 新增条目后重新点击「生成预览」，核对最终 Markdown，再点击「下载 Markdown」导出当前内容。
 
 网页编辑器不会自动把草稿写回 Git 仓库；请下载 Markdown 文件保留当前编辑结果。检查提交只读取仓库历史，不会创建提交或移动标签。
+
+候选提交列表显示提交摘要、短哈希、日期和作者；导出的 Markdown 保留完整提交哈希。合并重复条目时会保留全部来源提交哈希，便于追溯。
 
 ### 演示撤销关系复核
 
