@@ -296,6 +296,23 @@ release-notes-studio release-diff 旧草稿.json 新草稿.json [--audience user
 
 网页完整草稿保存在仓库内的 `.release-notes-studio/release-drafts/<范围哈希>-release.json`，与升级指南使用的 `<范围哈希>.json` 分开存放。此 JSON 与命令行保存的草稿格式一致，可直接传给 `release-edit` 或 `release-export`，无需重新读取 Git。保存和导出保留完整 Markdown 原文，不会重建标题、段落或条目顺序。
 
+### 导出发布素材包
+
+已有完整 Release JSON 草稿时，可将所选受众导出为包含 `release-notes.md` 和 `metadata.json` 的发布素材包。元数据包含标题、版本及按分类整理的 `sections`；若所选版本的正文为空，命令会显示中文提示。导出在本地完成，不调用外部服务，也不会发布内容。
+
+```text
+release-notes-studio release-bundle-export 草稿.json --output-dir ./发布素材包 [--audience user|developer]
+```
+
+例如，先沿用 `release` 保存可编辑 JSON 草稿，再导出用户版素材包：
+
+```bash
+release-notes-studio release v1.2.0 v1.3.0 --repo . \
+  --draft-output drafts/release-v1.3.0.json
+release-notes-studio release-bundle-export drafts/release-v1.3.0.json \
+  --output-dir ./发布素材包 --audience user
+```
+
 ## 比较任意两个标签并送入版本草稿
 
 准备发布前，可以先用 `compare` 命令快速核对任意两个 Git 标签、分支或提交引用之间的真实差异。命令会列出范围内的提交、作者和变更文件，并显示提交总数、文件总数及作者汇总；范围使用 Git 的 `起始引用..目标引用` 语义（不包含起始引用，包含目标引用），提交按从旧到新排列。范围为空时，预览会明确显示「此范围内没有提交」和「此范围内没有变更文件」，便于检查是否选错标签。

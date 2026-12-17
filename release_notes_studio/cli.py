@@ -39,6 +39,7 @@ from .release_draft import (
     render_markdown as render_release_markdown,
     save_draft,
 )
+from .release_draft.bundle_export import build_release_bundle
 from .release_draft_diff import compare_markdown, render_markdown_diff
 from .release_note_templates import apply_template, list_templates, load_template, save_template
 from .release_readiness import check_release_readiness
@@ -317,6 +318,16 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     release_export.add_argument("-o", "--output", type=Path, help="Markdown 输出文件（默认原样输出到终端）")
     release_export.add_argument("--audience", choices=("user", "developer"), help="导出用户版或开发者版（默认使用草稿中保存的选择）")
     release_export.set_defaults(handler=_run_release_export)
+
+    release_bundle_export = commands.add_parser(
+        "release-bundle-export",
+        help="将已保存的 Release 草稿导出为发布包",
+        description="导出指定受众的 Release Markdown 和 metadata.json。",
+    )
+    release_bundle_export.add_argument("draft_path", metavar="草稿文件", type=Path, help="已保存的 Release 草稿 JSON 文件")
+    release_bundle_export.add_argument("--output-dir", type=Path, required=True, metavar="目录", help="发布包输出目录")
+    release_bundle_export.add_argument("--audience", choices=("user", "developer"), help="导出用户版或开发者版（默认使用草稿中保存的选择）")
+    release_bundle_export.set_defaults(handler=_run_release_bundle_export)
 
     release_diff = commands.add_parser(
         "release-diff",
@@ -1284,6 +1295,29 @@ def _run_release_export(args: argparse.Namespace) -> int:
             sys.stdout.write(markdown)
         return 0
     except (OSError, ValueError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_release_bundle_export(args: argparse.Namespace) -> int:
+    try:
+        document = load_draft(args.draft_path)
+        audience = args.audience or document["audience"]
+        if not document["markdowns"][audience].strip():
+            raise ValueError(f"Release 草稿正文不能为空，无法导出发布包：{args.draft_path}")
+        markdown, metadata = build_release_bundle(document, audience=audience)
+        metadata_json = json.dumps(metadata, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+        output_dir = args.output_dir.expanduser()
+        markdown_path = output_dir / "release-notes.md"
+        metadata_path = output_dir / "metadata.json"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        with markdown_path.open("w", encoding="utf-8", newline="") as output:
+            output.write(markdown)
+        with metadata_path.open("w", encoding="utf-8", newline="") as output:
+            output.write(metadata_json)
+        print(f"Release 发布包已导出：{markdown_path} 和 {metadata_path}")
+        return 0
+    except (OSError, TypeError, ValueError, KeyError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
 

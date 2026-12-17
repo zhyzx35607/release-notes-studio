@@ -47,3 +47,5 @@ jobs:
         run: python scripts/smoke_github_release_draft.py
       - name: 实跑发布说明模板保存、预览与导出
         run: python scripts/smoke_release_note_templates.py
+      - name: 实跑发布素材包导出与空草稿提示
+        run: python scripts/smoke_release_bundle_export.py
