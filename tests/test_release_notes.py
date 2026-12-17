@@ -81,11 +81,43 @@ class ReleaseNotesFlowTests(unittest.TestCase):
         self.assertIn("补充了空行处理。", markdown)
 
         default_commits = classify_commits(collect_commits(self.repo, "v1.0", "v2.0"))
-        self.assertEqual(default_commits[-1]["category"], "其他变更")
-        self.assertNotIn("整理使用文档", render_markdown("2.0.0", default_commits, include_other=False))
+        self.assertEqual(default_commits[-1]["category"], "维护")
+        self.assertIn("整理使用文档", render_markdown("2.0.0", default_commits, include_other=False))
+
+        other_commit = classify_commits([{"subject": "vendor: experimental integration"}])[0]
+        self.assertEqual(other_commit["category"], "其他变更")
+        self.assertNotIn("experimental integration", render_markdown("2.0.0", [other_commit], include_other=False))
 
         with self.assertRaisesRegex(ValueError, "无效的分类正则表达式"):
             classify_commits(commits, rules=[{"pattern": "[", "category": "无效"}])
+
+    def test_classifies_conventional_labels_and_renders_categories_in_stable_order(self) -> None:
+        subjects_and_categories = [
+            ("ci: update workflow", "维护"),
+            ("miscellaneous update", "其他变更"),
+            ("perf(api)!: speed up lookup", "性能优化"),
+            ("feature(ui): add filters", "新增功能"),
+            ("hotfix: handle empty input", "修复"),
+            ("style: format files", "维护"),
+            ("docs: update guide", "维护"),
+            ("build: update packaging", "维护"),
+            ("refactor(core): simplify parsing", "维护"),
+            ("test: cover parser", "维护"),
+            ("chore: update dependencies", "维护"),
+            ("bugfix: correct output", "修复"),
+            ("feat: add export", "新增功能"),
+        ]
+        commits = classify_commits([{"subject": subject} for subject, _ in subjects_and_categories])
+
+        self.assertEqual(
+            [commit["category"] for commit in commits],
+            [category for _, category in subjects_and_categories],
+        )
+        markdown = render_markdown("2.0.0", commits)
+        self.assertEqual(
+            [line[3:] for line in markdown.splitlines() if line.startswith("## ")],
+            ["新增功能", "修复", "性能优化", "维护", "其他变更"],
+        )
 
 
 if __name__ == "__main__":

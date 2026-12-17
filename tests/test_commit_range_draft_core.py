@@ -108,6 +108,47 @@ class CommitRangeDraftCoreTest(unittest.TestCase):
         self.assertTrue(draft["entries"][1]["hidden"])
         self.assertIn("## 贡献者\n\n- Alice\n- Bob", markdown)
 
+    def test_conventional_labels_render_in_stable_category_order(self):
+        anchor_hash = self.commit("初始化项目")
+        self.commit("chore: update dependencies")
+        self.commit("refactor: simplify setup")
+        self.commit("style: format modules")
+        self.commit("test: cover edge cases")
+        self.commit("build: update toolchain")
+        self.commit("ci: run release checks")
+        self.commit("perf: speed up search")
+        self.commit("fix: handle empty input")
+        self.commit("feat: add export")
+        self.commit("custom: experimental integration")
+
+        result = read_new_commits(self.repo, anchor_hash)
+        entries = result["entries"]
+        self.assertEqual(
+            [entry["category"] for entry in entries],
+            [
+                "维护",
+                "维护",
+                "维护",
+                "维护",
+                "维护",
+                "维护",
+                "性能优化",
+                "修复",
+                "新增功能",
+                "其他变更",
+            ],
+        )
+        self.assertEqual(
+            [entry["hidden"] for entry in entries[:6]],
+            [False, True, True, True, True, True],
+        )
+
+        markdown = render_markdown("v2.0", entries, contributors=[])
+        self.assertEqual(
+            [line[3:] for line in markdown.splitlines() if line.startswith("## ")],
+            ["新增功能", "修复", "性能优化", "维护", "其他变更"],
+        )
+
     def test_render_markdown_normalizes_explicit_contributors_and_omits_empty_section(self):
         entries = [{"title": "公开变更", "category": "修复", "author": "   "}]
 

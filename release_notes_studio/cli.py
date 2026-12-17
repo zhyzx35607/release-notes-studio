@@ -121,6 +121,7 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     draft_range.add_argument("to_ref", metavar="目标版本", help="目标 Git 标签、分支或提交（包含）")
     draft_range.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
     draft_range.add_argument("--title", help="发布说明总标题")
+    draft_range.add_argument("--rules", type=Path, help="自定义分类规则 JSON 文件，包含 pattern 和 category")
     draft_range.add_argument(
         "--entry",
         action="append",
@@ -275,7 +276,7 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     template_save.add_argument("--title-format", required=True, help="标题格式，可使用 {project} 和 {version}")
     template_save.add_argument(
         "--category-order",
-        help="分类顺序，以逗号分隔（默认：新增功能、修复、其他变更）",
+        help="分类顺序，以逗号分隔（默认：新增功能、修复、性能优化、维护、其他变更）",
     )
     template_save.set_defaults(handler=_run_template_save)
 
@@ -500,7 +501,7 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
 
 def _run_template_save(args: argparse.Namespace) -> int:
     try:
-        category_order = ["新增功能", "修复", "其他变更"]
+        category_order = ["新增功能", "修复", "性能优化", "维护", "其他变更"]
         if args.category_order is not None:
             category_order = [category.strip() for category in args.category_order.split(",")]
             if not category_order or any(not category for category in category_order):
@@ -560,6 +561,10 @@ def _run_draft_range(args: argparse.Namespace) -> int:
     from .commit_range_draft import apply_edits, read_draft, render_markdown
 
     try:
+        rules = json.loads(args.rules.read_text(encoding="utf-8")) if args.rules else None
+        if rules is not None and not isinstance(rules, (list, dict)):
+            raise ValueError("分类规则 JSON 必须是包含 pattern 和 category 的对象数组或分类映射")
+
         edits_by_hash: dict[str, dict[str, object]] = {}
 
         def add_edit(argument: str, field: str) -> None:
@@ -585,6 +590,7 @@ def _run_draft_range(args: argparse.Namespace) -> int:
             args.from_ref,
             args.to_ref,
             title=args.title,
+            rules=rules,
         )
         original_entries = draft["entries"]
         edited_entries = [
@@ -755,14 +761,14 @@ def _run_smoke(args: argparse.Namespace) -> int:
             markdown = output.read_text(encoding="utf-8")
             expected = (
                 "# v1.1.0 发布说明", "## 新增功能\n\n- feat: 新增提交筛选",
-                "## 修复\n\n- fix: 支持含空格的路径", "## 其他变更\n\n- docs: 完善使用说明",
+                "## 修复\n\n- fix: 支持含空格的路径", "## 维护\n\n- docs: 完善使用说明",
                 "文件：`docs/发布说明 草稿.md`",
             )
             if not all(text in markdown for text in expected):
                 raise ValueError("冒烟验证失败：导出的 Markdown 缺少预期分类或提交")
             if "初始化示例仓库" in markdown or "后续版本内容" in markdown:
                 raise ValueError("冒烟验证失败：导出了版本范围以外的提交")
-        print("冒烟验证通过：已验证真实 Git 标签范围、新增功能、修复、其他变更及 Markdown 文件导出；临时仓库已清理。")
+        print("冒烟验证通过：已验证真实 Git 标签范围、新增功能、修复、维护及 Markdown 文件导出；临时仓库已清理。")
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         detail = exc.stderr.strip() if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else str(exc)

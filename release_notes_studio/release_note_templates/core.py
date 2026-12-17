@@ -12,7 +12,7 @@ from string import Formatter
 from typing import Any
 
 
-DEFAULT_CATEGORY_ORDER = ("新增功能", "修复", "其他变更")
+DEFAULT_CATEGORY_ORDER = ("新增功能", "修复", "性能优化", "维护", "其他变更")
 _TITLE_FIELDS = frozenset({"project", "version", "date"})
 _CATEGORY_ALIASES = {
     "added": "新增功能",

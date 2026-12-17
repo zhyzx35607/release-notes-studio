@@ -11,13 +11,16 @@ from typing import Any
 from ..core import classify_commits, collect_commits
 
 
-_CATEGORIES = ("新增功能", "修复", "其他变更")
+_CATEGORIES = ("新增功能", "修复", "性能优化", "维护", "其他变更")
 _CONVENTIONAL_PREFIX = re.compile(
     r"^(?:feat(?:ure)?|fix|bugfix|hotfix|docs?|chore|refactor|perf|style|test|build|ci)"
     r"(?:\([^)]+\))?!?\s*[:：]\s*",
     re.IGNORECASE,
 )
-_INTERNAL_PREFIX = re.compile(r"^(?:docs?|chore|refactor|test|build|ci|style)(?:\([^)]+\))?!?\s*[:：]", re.IGNORECASE)
+_HIDDEN_BY_DEFAULT_PREFIX = re.compile(
+    r"^(?:docs?|refactor|test|build|ci|style)(?:\([^)]+\))?!?\s*[:：]",
+    re.IGNORECASE,
+)
 _FULL_COMMIT_HASH = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$", re.IGNORECASE)
 _REVERT_SUBJECT = re.compile(r"^revert(?:\s|:|$)", re.IGNORECASE)
 _REVERT_LINE = re.compile(
@@ -62,7 +65,7 @@ def _normalize_entries(
                 "subject": subject,
                 "title": entry_title,
                 "category": commit.get("category", "其他变更"),
-                "hidden": bool(_INTERNAL_PREFIX.match(subject)),
+                "hidden": bool(_HIDDEN_BY_DEFAULT_PREFIX.match(subject)),
                 "author": commit.get("author", ""),
                 "date": commit.get("date", ""),
                 "breaking_change": False,

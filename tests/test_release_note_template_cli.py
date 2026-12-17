@@ -102,7 +102,7 @@ class ReleaseNoteTemplateCliTest(unittest.TestCase):
                 "--title-format",
                 "{project} {version} 发布说明",
                 "--category-order",
-                "修复,新增功能,其他变更",
+                "修复,新增功能,维护,其他变更",
             )
             self.assertEqual(saved.returncode, 0, saved.stderr)
 
@@ -123,7 +123,7 @@ class ReleaseNoteTemplateCliTest(unittest.TestCase):
             self.assertTrue(markdown.startswith(f"# {expected_title}\n"))
             category_positions = [
                 markdown.index(f"### {category}")
-                for category in ("修复", "新增功能", "其他变更")
+                for category in ("修复", "新增功能", "维护")
             ]
             self.assertEqual(category_positions, sorted(category_positions))
 
@@ -140,7 +140,7 @@ class ReleaseNoteTemplateCliTest(unittest.TestCase):
                 "--title-format",
                 "{project} {version} 发布说明",
                 "--category-order",
-                "修复,新增功能,其他变更",
+                "修复,新增功能,维护,其他变更",
             )
             self.assertEqual(saved.returncode, 0, saved.stderr)
 
@@ -157,7 +157,7 @@ class ReleaseNoteTemplateCliTest(unittest.TestCase):
             self.assertTrue(overridden_markdown.startswith("# 人工指定标题\n"))
             template_category_positions = [
                 overridden_markdown.index(f"### {category}")
-                for category in ("修复", "新增功能", "其他变更")
+                for category in ("修复", "新增功能", "维护")
             ]
             self.assertEqual(template_category_positions, sorted(template_category_positions))
 
@@ -171,7 +171,7 @@ class ReleaseNoteTemplateCliTest(unittest.TestCase):
             self.assertTrue(default_markdown.startswith(f"# {default_title}\n"))
             default_category_positions = [
                 default_markdown.index(f"### {category}")
-                for category in ("新增功能", "修复", "其他变更")
+                for category in ("新增功能", "修复", "维护")
             ]
             self.assertEqual(default_category_positions, sorted(default_category_positions))
 
