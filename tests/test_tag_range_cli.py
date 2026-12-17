@@ -14,6 +14,40 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class TagRangeCliTest(unittest.TestCase):
+    def test_unreadable_repository_has_a_chinese_error(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            temporary_path = Path(temporary_directory)
+            non_repository = temporary_path / "not-a-repository"
+            non_repository.mkdir()
+            missing_repository = temporary_path / "missing-repository"
+
+            environment = os.environ.copy()
+            environment["PYTHONPATH"] = os.pathsep.join(
+                (str(ROOT), environment.get("PYTHONPATH", ""))
+            ).rstrip(os.pathsep)
+            for repo in (non_repository, missing_repository):
+                with self.subTest(repo=repo):
+                    result = subprocess.run(
+                        [
+                            sys.executable,
+                            "-m",
+                            "release_notes_studio",
+                            "draft-range",
+                            "v1.0",
+                            "v2.0",
+                            "--repo",
+                            str(repo),
+                        ],
+                        cwd=ROOT,
+                        env=environment,
+                        capture_output=True,
+                        text=True,
+                    )
+
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn("错误：无法读取 Git 仓库", result.stderr)
+                    self.assertNotIn("无法在仓库中解析版本", result.stderr)
+
     def test_tag_range_alias_generates_draft_with_traceable_commit_hash(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             temporary_path = Path(temporary_directory)

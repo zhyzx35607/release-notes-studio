@@ -224,6 +224,26 @@ def smoke_test() -> dict[str, str]:
                 raise AssertionError(f"{context}：不应输出草稿或导出提示")
             if scenario_output.exists():
                 raise AssertionError(f"{context}：不应生成草稿文件")
+
+        unreadable_repo = temporary_directory / "not-a-git-repository"
+        unreadable_repo.mkdir()
+        unreadable_result = run_command(
+            [
+                sys.executable,
+                "-m",
+                "release_notes_studio",
+                "draft-range",
+                "v1.0.0",
+                "v1.1.0",
+                "--repo",
+                str(unreadable_repo),
+            ],
+            cwd=ROOT,
+            environment=environment,
+            expected_returncode=2,
+        )
+        if "错误：无法读取 Git 仓库" not in unreadable_result.stderr:
+            raise AssertionError("无效仓库：缺少简体中文仓库错误提示")
         return hashes
 
 
@@ -237,7 +257,7 @@ def main() -> int:
     print(
         "Git 标签范围版本说明冒烟验证通过："
         "起点排除、目标包含、范围外排除、三类内容分类及 4 个完整提交哈希追溯均正确；"
-        "无效起始/结束标签报错、相同标签空范围不生成草稿均正确；"
+        "无效起始/结束标签、无效仓库报错及相同标签空范围不生成草稿均正确；"
         f"临时仓库已清理（{len(hashes)} 个样例提交）。"
     )
     return 0

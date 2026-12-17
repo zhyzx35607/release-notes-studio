@@ -32,7 +32,7 @@ jobs:
       - name: 实跑已安装的发布说明工具
         run: release-notes-studio smoke --repo .
       - name: 实跑 Git 标签范围说明生成
-        run: python scripts/smoke_tag_range_release_notes.py
+        run: python scripts/smoke_release_tag_draft.py
       - name: 实跑分类提交范围草稿预览与导出
         run: python scripts/smoke_release_note_categories.py
       - name: 实跑提交范围贡献者预览与导出
