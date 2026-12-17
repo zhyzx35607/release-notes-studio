@@ -39,10 +39,14 @@ class ReleaseReadinessTest(unittest.TestCase):
             "markdowns": {
                 "user": (
                     "# Release\n\n**版本标签：** v2.0\n\n"
-                    "[可用页面]({}/ok)\n\n[失效页面]({}/missing)\n"
+                    "[可用页面]({}/ok)\n\n[失效页面]({}/missing)\n\n"
+                    "## 变更内容\n\n### 新增功能\n- 有来源的变更 (`aaaaaaa`)\n"
                 ).format(self.base_url, self.base_url)
             },
-            "release_data": {"version": "v2.0", "release_items": []},
+            "release_data": {
+                "version": "v2.0",
+                "release_items": [{"hash": "a" * 40}],
+            },
         }
 
         issues = check_release_readiness(document)
@@ -61,6 +65,114 @@ class ReleaseReadinessTest(unittest.TestCase):
 
         version_issue = next(issue for issue in issues if issue["kind"] == "版本信息")
         self.assertEqual(version_issue["location"], "release_data.version / Markdown 版本标签")
+
+    def test_placeholder_target_version_is_reported(self) -> None:
+        document = {
+            "markdowns": {"user": "# Release\n\n**版本标签：** 待填写\n"},
+            "release_data": {"version": "TBD", "release_items": []},
+        }
+
+        issues = check_release_readiness(document)
+
+        version_issue = next(issue for issue in issues if issue["kind"] == "版本信息")
+        self.assertEqual(version_issue["location"], "release_data.version / Markdown 版本标签")
+
+    def test_missing_categorized_changes_points_to_markdown_insertion_line(self) -> None:
+        markdown = "# Release\n\n**版本标签：** v2.0\n"
+        document = {
+            "markdowns": {"user": markdown},
+            "release_data": {"version": "v2.0", "release_items": []},
+        }
+
+        issues = check_release_readiness(document)
+
+        changes_issue = next(issue for issue in issues if issue["kind"] == "变更内容")
+        self.assertEqual(changes_issue["location"], "Markdown 第 4 行")
+        self.assertIn("分类", changes_issue["message"])
+
+    def test_empty_categorized_section_points_to_its_markdown_line(self) -> None:
+        document = {
+            "markdowns": {
+                "user": (
+                    "# Release\n\n**版本标签：** v2.0\n\n"
+                    "## 新增功能\n（本版本暂无相关变更。）\n"
+                )
+            },
+            "release_data": {"version": "v2.0", "release_items": []},
+        }
+
+        issues = check_release_readiness(document)
+
+        changes_issue = next(issue for issue in issues if issue["kind"] == "变更内容")
+        self.assertEqual(changes_issue["location"], "Markdown 第 5 行")
+        self.assertIn("新增功能", changes_issue["message"])
+
+    def test_unresolved_placeholders_report_exact_markdown_lines(self) -> None:
+        document = {
+            "markdowns": {
+                "user": (
+                    "# Release\n\n**版本标签：** v2.0\n\n## 变更内容\n\n"
+                    "### 新增功能\n- TODO: 补充功能说明\n\n"
+                    "### 修复\n- 修复导出异常，待填写复现版本\n"
+                )
+            },
+            "release_data": {
+                "version": "v2.0",
+                "release_items": [{"hash": "a" * 40}, {"hash": "b" * 40}],
+            },
+        }
+
+        issues = check_release_readiness(document)
+
+        placeholder_issues = [issue for issue in issues if issue["kind"] == "未处理占位符"]
+        self.assertEqual(
+            [issue["location"] for issue in placeholder_issues],
+            ["Markdown 第 8 行", "Markdown 第 11 行"],
+        )
+
+    def test_complete_categorized_draft_passes(self) -> None:
+        document = {
+            "markdowns": {
+                "user": (
+                    "# Release\n\n**版本标签：** v2.0\n\n## 变更内容\n\n"
+                    "### 新增功能\n- 新增批量导出\n\n"
+                    "### 修复\n- 修复导出乱码\n"
+                )
+            },
+            "release_data": {
+                "version": "v2.0",
+                "release_items": [{"hash": "a" * 40}, {"hash": "b" * 40}],
+            },
+        }
+
+        self.assertEqual(check_release_readiness(document), [])
+
+    def test_complete_custom_category_without_change_section_passes(self) -> None:
+        document = {
+            "markdowns": {
+                "user": (
+                    "# Release\n\n**版本标签：** v2.0\n\n"
+                    "## 文档\n\n- 更新安装指南\n"
+                )
+            },
+            "release_data": {"version": "v2.0", "release_items": []},
+        }
+
+        self.assertEqual(check_release_readiness(document), [])
+
+    def test_empty_custom_category_without_change_section_is_reported(self) -> None:
+        document = {
+            "markdowns": {
+                "user": "# Release\n\n**版本标签：** v2.0\n\n## 兼容性\n"
+            },
+            "release_data": {"version": "v2.0", "release_items": []},
+        }
+
+        issues = check_release_readiness(document)
+
+        changes_issue = next(issue for issue in issues if issue["kind"] == "变更内容")
+        self.assertEqual(changes_issue["location"], "Markdown 第 5 行")
+        self.assertIn("兼容性", changes_issue["message"])
 
     def test_missing_source_metadata_points_to_body_line(self) -> None:
         document = {

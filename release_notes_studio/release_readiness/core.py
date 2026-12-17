@@ -18,8 +18,22 @@ _MARKDOWN_LINK = re.compile(r"!?\[[^\]\n]*\]\(\s*(?:<([^>\n]*)>|([^\s)]+))")
 _AUTOLINK = re.compile(r"<(https?://[^>\s]+)>", re.IGNORECASE)
 _BARE_URL = re.compile(r"https?://[^\s<>`]+", re.IGNORECASE)
 _INLINE_CODE = re.compile(r"`+[^`]*`+")
+_ATX_HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$")
 _HASH = re.compile(r"^[0-9a-f]{7,64}$", re.IGNORECASE)
 _BACKTICK_CONTENT = re.compile(r"`+([^`]+)`+")
+_PLACEHOLDER_TEXT = re.compile(
+    r"待填写|待补充|待确认|待定|未填写|未补充|尚未填写|尚未补充|"
+    r"(?<![\w])(?:TODO|TBD|FIXME|PLACEHOLDER|REPLACE[_ -]?ME|CHANGE[_ -]?ME|XXX)(?![\w])",
+    re.IGNORECASE,
+)
+_NO_CHANGE_TEXT = re.compile(
+    r"(?:本版本)?(?:暂无|没有|无)(?:任何|相关)?(?:变更|更新|功能|修复|内容)"
+)
+_VERSION_TEMPLATE = re.compile(
+    r"^(?:v)?x(?:\.y)?(?:\.z)?$|^(?:\d+\.){1,2}x$|"
+    r"^(?:<|\[|\{\{?)?(?:version|版本(?:号)?)(?:>|\]|\}\}?)?$",
+    re.IGNORECASE,
+)
 _PLACEHOLDER_VERSIONS = {
     "待填写",
     "待定",
@@ -29,6 +43,13 @@ _PLACEHOLDER_VERSIONS = {
     "unknown",
     "...",
     "（待填写）",
+}
+_NON_CHANGE_HEADINGS = {
+    "安装与升级提示",
+    "下载与文档",
+    "升级提示",
+    "致谢",
+    "贡献者",
 }
 
 
@@ -51,6 +72,8 @@ def check_release_readiness(
         markdown = ""
 
     issues.extend(_check_version(release_data.get("version"), markdown))
+    issues.extend(_check_change_content(markdown))
+    issues.extend(_check_placeholders(markdown))
     issues.extend(_check_links(markdown, timeout))
     issues.extend(_check_sources(markdown, release_data.get("release_items")))
     return issues
@@ -60,7 +83,7 @@ def _check_version(metadata_version: Any, markdown: str) -> list[dict[str, str]]
     metadata_value = _usable_version(metadata_version)
     markdown_version = None
     markdown_line = None
-    for line_number, line in enumerate(markdown.splitlines(), start=1):
+    for line_number, line in _markdown_lines(markdown):
         match = _VERSION_LINE.match(line)
         if match:
             markdown_version = _usable_version(match.group(1))
@@ -86,9 +109,159 @@ def _usable_version(value: Any) -> str | None:
     if not isinstance(value, str):
         return None
     version = value.strip()
-    if not version or version.casefold() in _PLACEHOLDER_VERSIONS:
+    if (
+        not version
+        or version.casefold() in _PLACEHOLDER_VERSIONS
+        or _PLACEHOLDER_TEXT.search(version)
+        or _VERSION_TEMPLATE.fullmatch(version)
+    ):
         return None
     return version
+
+
+def _check_change_content(markdown: str) -> list[dict[str, str]]:
+    lines = list(_markdown_lines(markdown))
+    section_start = next(
+        (
+            index
+            for index, (_, line) in enumerate(lines)
+            if _CHANGE_HEADING.match(line)
+        ),
+        None,
+    )
+    if section_start is None:
+        categories = []
+        heading_boundaries = []
+        for index, (line_number, line) in enumerate(lines):
+            heading = _ATX_HEADING.match(line)
+            if heading and len(heading.group(1)) == 2:
+                heading_boundaries.append(index)
+            if (
+                heading
+                and len(heading.group(1)) == 2
+                and heading.group(2).strip().casefold() not in _NON_CHANGE_HEADINGS
+            ):
+                categories.append((index, heading.group(2).strip(), line_number))
+        if categories:
+            return _check_category_bodies(
+                lines,
+                categories,
+                len(lines),
+                heading_boundaries=heading_boundaries,
+            )
+        insertion_line = len(markdown.splitlines()) + 1
+        return [_issue(
+            "变更内容",
+            f"Markdown 第 {insertion_line} 行",
+            "缺少按类别整理的变更内容，请添加 **## 变更内容** 及分类标题和条目。",
+        )]
+
+    section_line = lines[section_start][0]
+    section_end = len(lines)
+    for index in range(section_start + 1, len(lines)):
+        heading = _ATX_HEADING.match(lines[index][1])
+        if heading and len(heading.group(1)) <= 2:
+            section_end = index
+            break
+
+    categories: list[tuple[int, str, int]] = []
+    for index in range(section_start + 1, section_end):
+        line_number, line = lines[index]
+        heading = _ATX_HEADING.match(line)
+        if heading and len(heading.group(1)) == 3:
+            categories.append((index, heading.group(2).strip(), line_number))
+
+    if not categories:
+        return [_issue(
+            "变更内容",
+            f"Markdown 第 {section_line} 行",
+            "**## 变更内容** 下缺少分类标题和有效变更内容，请补充分类（如 ### 新增功能）及条目。",
+        )]
+
+    return _check_category_bodies(lines, categories, section_end)
+
+
+def _check_category_bodies(
+    lines: list[tuple[int, str]],
+    categories: list[tuple[int, str, int]],
+    section_end: int,
+    heading_boundaries: list[int] | None = None,
+) -> list[dict[str, str]]:
+    issues = []
+    boundaries = sorted({category[0] for category in categories} | set(heading_boundaries or ()))
+    for category_index, (line_index, category, line_number) in enumerate(categories):
+        end_index = (
+            next((boundary for boundary in boundaries if boundary > line_index), None)
+            if category_index + 1 < len(categories) or heading_boundaries
+            else None
+        )
+        if end_index is None:
+            end_index = (
+                categories[category_index + 1][0]
+                if category_index + 1 < len(categories)
+                else section_end
+            )
+        if not any(
+            _is_substantive_change_line(line)
+            for _, line in lines[line_index + 1 : end_index]
+        ):
+            issues.append(_issue(
+                "变更内容",
+                f"Markdown 第 {line_number} 行",
+                f"变更分类“{category}”没有有效内容，请补充条目或移除空分类。",
+            ))
+    return issues
+
+
+def _is_substantive_change_line(line: str) -> bool:
+    visible_line = _INLINE_CODE.sub("", line).strip()
+    if not visible_line or _ATX_HEADING.match(visible_line):
+        return False
+    if re.fullmatch(r"(?:[-*_]\s*){3,}", visible_line):
+        return False
+    if visible_line.startswith("<!--") and visible_line.endswith("-->"):
+        return False
+    return (
+        _PLACEHOLDER_TEXT.search(visible_line) is None
+        and _NO_CHANGE_TEXT.search(visible_line) is None
+    )
+
+
+def _check_placeholders(markdown: str) -> list[dict[str, str]]:
+    issues = []
+    for line_number, line in _markdown_lines(markdown):
+        visible_line = _INLINE_CODE.sub("", line)
+        visible_line = _AUTOLINK.sub("", visible_line)
+        visible_line = _BARE_URL.sub("", visible_line)
+        matches = list(_PLACEHOLDER_TEXT.finditer(visible_line))
+        if matches:
+            placeholders = ", ".join(dict.fromkeys(match.group(0) for match in matches))
+            issues.append(_issue(
+                "未处理占位符",
+                f"Markdown 第 {line_number} 行",
+                f"发现未处理的占位内容（{placeholders}），请替换为可发布的实际内容。",
+            ))
+    return issues
+
+
+def _markdown_lines(markdown: str) -> list[tuple[int, str]]:
+    lines = []
+    fence_character = None
+    fence_length = 0
+    for line_number, line in enumerate(markdown.splitlines(), start=1):
+        fence_match = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        if fence_match:
+            marker = fence_match.group(1)
+            if fence_character is None:
+                fence_character = marker[0]
+                fence_length = len(marker)
+            elif marker[0] == fence_character and len(marker) >= fence_length and not line[len(marker) :].strip():
+                fence_character = None
+                fence_length = 0
+            continue
+        if fence_character is None:
+            lines.append((line_number, line))
+    return lines
 
 
 def _check_links(markdown: str, timeout: float) -> list[dict[str, str]]:
@@ -216,7 +389,7 @@ def _check_sources(markdown: str, raw_release_items: Any) -> list[dict[str, str]
 def _change_list_items(markdown: str) -> list[tuple[int, str]]:
     items = []
     in_changes = False
-    for line_number, line in enumerate(markdown.splitlines(), start=1):
+    for line_number, line in _markdown_lines(markdown):
         if not in_changes:
             if _CHANGE_HEADING.match(line):
                 in_changes = True
