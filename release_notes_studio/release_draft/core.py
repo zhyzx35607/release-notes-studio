@@ -375,6 +375,35 @@ def generate_release_draft(
     }
 
 
+def render_github_release_markdown(
+    version_title: str,
+    changes: str | None = None,
+    upgrade_hint: str | None = None,
+) -> str:
+    """Render the concise Markdown body for a GitHub Release page."""
+    if not isinstance(version_title, str) or not version_title.strip():
+        raise ValueError("Release 版本标题不能为空。")
+    if changes is not None and not isinstance(changes, str):
+        raise ValueError("Release 变更内容必须是 Markdown 文本。")
+    if upgrade_hint is not None and not isinstance(upgrade_hint, str):
+        raise ValueError("Release 升级提示必须是 Markdown 文本。")
+
+    change_text = changes.strip() if changes else ""
+    upgrade_text = upgrade_hint.strip() if upgrade_hint else ""
+    lines = [
+        f"# {version_title.strip()}",
+        "",
+        "## 变更内容",
+        "",
+        change_text or "- 此版本范围内没有变更。",
+        "",
+        "## 升级提示",
+        "",
+        upgrade_text or "- 暂无特别升级提示。",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def _breaking_change_summaries(draft: dict[str, Any]) -> list[str]:
     sections = draft.get("sections")
     if not isinstance(sections, dict):

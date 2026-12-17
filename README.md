@@ -648,20 +648,25 @@ release-notes overview drafts/client.md drafts/server.md \
 
 ## 导出 GitHub Release 正文
 
-`release-body` 按版本读取已保存的 Release JSON 或 Markdown 草稿，导出完整 Markdown，适合粘贴到 GitHub Release 页面或交给后续发布命令。它直接使用人工审阅后的正文，不重新读取 Git、不重新生成说明，也不会调用 GitHub API。
+需要直接生成适合粘贴到 GitHub Release 页面的精简正文时，可用 `github-release-draft`。它与 `release` 共用选项，但只输出标题、变更内容和升级提示；原有 `release` 命令仍生成包含发布日期、下载和文档等字段的完整草稿。两种命令都只读取本地 Git 历史并写入本地文件，不调用 GitHub API，不需要 GitHub 凭据或网络。
+
+两个版本参数表示 Git 的 `起始标签..目标标签` 范围：不包含起始标签对应的提交，包含目标标签对应的提交。范围内没有变更时，工具会提示无变更并停止，不会生成空的 Release 草稿；请检查标签或选择正确的范围。
+
+`release-body` 按版本读取已保存的 Release JSON 或 Markdown 草稿，原样导出其中已审阅的 Markdown。它不重新读取 Git、不重新生成说明，也不会调用 GitHub API。
 
 ```text
 release-notes-studio release-body 版本 --draft-source 草稿文件或目录 \
   [--audience user|developer] [-o 正文文件]
 ```
 
-例如，先沿用 `release` 命令保存完整草稿，再提取指定版本的正文：
+如果使用 `github-release-draft` 保存了 JSON 草稿，之后也可以按版本重新导出其中已保存的正文：
 
 ```bash
-release-notes-studio release v1.2.0 v1.3.0 --repo . \
+release-notes-studio github-release-draft v1.2.0 v1.3.0 --repo . \
   --project "示例项目" \
+  --installation "升级前请备份数据库。" \
   --draft-output drafts/release-v1.3.0.json \
-  --output drafts/release-v1.3.0.md
+  --output RELEASE-v1.3.0.md
 release-notes-studio release-body v1.3.0 \
   --draft-source drafts/release-v1.3.0.json \
   --audience user --output RELEASE-v1.3.0.md

@@ -35,6 +35,7 @@ from .release_draft import (
     generate_release_draft,
     load_draft,
     load_release_body,
+    render_github_release_markdown,
     render_markdown as render_release_markdown,
     save_draft,
 )
@@ -196,8 +197,13 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
 
     release = commands.add_parser(
         "release",
-        help="生成包含安装、变更和下载信息的完整 Release 草稿",
-        description="从版本变更或已整理的 Markdown 正文生成可直接发布的 Release 草稿。",
+        aliases=["github-release-draft"],
+        help="生成完整 Release 草稿；github-release-draft 别名输出发布页格式",
+        description=(
+            "从 Git 版本范围生成 Release 草稿。release 输出包含安装、下载等信息的完整草稿；"
+            "github-release-draft 别名输出适合粘贴到 GitHub 发布页的标题、变更内容和升级提示。"
+            "两者均只预览或导出 Markdown，不会上传到 GitHub。"
+        ),
     )
     release.add_argument("from_ref", metavar="起始版本", help="较早的 Git 标签、分支或提交")
     release.add_argument("to_ref", metavar="目标版本", help="要发布的 Git 标签、分支或提交")
@@ -221,7 +227,10 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
         "--body-file", "--notes-file", dest="body_file", type=Path,
         help="使用已整理的 Markdown 文件作为变更正文",
     )
-    release.add_argument("--installation", help="自定义安装或升级提示（留空时使用固定的预发布验证提醒）")
+    release.add_argument(
+        "--installation",
+        help="自定义安装或升级提示（默认提示因完整 Release 或 GitHub 页面格式而异）",
+    )
     release.add_argument("--download-url", help="版本下载地址（未填写时保留占位）")
     release.add_argument("--docs-url", help="文档地址（未填写时保留占位）")
     release.add_argument("--acknowledgements", "--thanks", dest="acknowledgements", help="致谢信息")
@@ -597,6 +606,8 @@ def _run_compare(args: argparse.Namespace) -> int:
         draft_markdown = None
         draft = None
         if args.draft:
+            if not comparison["commits"]:
+                raise ValueError("当前 Git 版本范围内没有变更提交，无法生成版本说明草稿。")
             body = args.body_file.read_text(encoding="utf-8") if args.body_file else None
             draft = generate_release_draft(
                 args.repo,
@@ -1042,6 +1053,8 @@ def _run_release(args: argparse.Namespace) -> int:
                 selected_commits = _prompt_commit_selection(candidates)
             else:
                 selected_commits = select_commits(candidates, args.commit_hashes)
+            if not selected_commits:
+                raise ValueError("当前 Git 版本范围未选择任何变更提交，无法生成 GitHub Release 草稿。")
 
         body = args.body_file.read_text(encoding="utf-8") if args.body_file else None
         acknowledgements = (args.acknowledgements or "").strip()
@@ -1072,7 +1085,14 @@ def _run_release(args: argparse.Namespace) -> int:
             acknowledgements=acknowledgements,
             selected_commits=selected_commits,
         )
-        markdown = render_release_markdown(draft).rstrip() + "\n"
+        if args.command == "github-release-draft":
+            markdown = render_github_release_markdown(
+                draft["title"],
+                draft["body"],
+                draft["installation"],
+            )
+        else:
+            markdown = render_release_markdown(draft).rstrip() + "\n"
         if args.draft_output:
             save_draft(args.draft_output, {
                 "schema_version": 1,
