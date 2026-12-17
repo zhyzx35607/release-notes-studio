@@ -1,0 +1,78 @@
+"""端到端验证通过两个 Git 标签生成发布说明草稿。"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class TagRangeCliTest(unittest.TestCase):
+    def test_tag_range_alias_generates_draft_with_traceable_commit_hash(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            temporary_path = Path(temporary_directory)
+            repo = temporary_path / "repo"
+            repo.mkdir()
+
+            def git(*arguments: str) -> str:
+                result = subprocess.run(
+                    ["git", *arguments], cwd=repo, check=True, capture_output=True, text=True
+                )
+                return result.stdout.strip()
+
+            def commit(message: str) -> str:
+                (repo / "README.md").write_text(message + "\n", encoding="utf-8")
+                git("add", "README.md")
+                git("commit", "-qm", message)
+                return git("rev-parse", "HEAD")
+
+            git("init", "-q")
+            git("config", "user.name", "标签范围测试")
+            git("config", "user.email", "tag-range@example.invalid")
+            commit("初始化项目")
+            git("tag", "v1.0")
+            in_range_hash = commit("feat: 新增标签范围草稿")
+            git("tag", "v2.0")
+
+            environment = os.environ.copy()
+            environment["PYTHONPATH"] = os.pathsep.join(
+                (str(ROOT), environment.get("PYTHONPATH", ""))
+            ).rstrip(os.pathsep)
+            output_path = temporary_path / "RELEASE.md"
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "release_notes_studio",
+                    "tag-range",
+                    "v1.0",
+                    "v2.0",
+                    "--repo",
+                    str(repo),
+                    "--output",
+                    str(output_path),
+                ],
+                cwd=ROOT,
+                env=environment,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("发布说明草稿已导出", result.stdout)
+            markdown = output_path.read_text(encoding="utf-8")
+            self.assertIn("# v2.0 发布说明", markdown)
+            self.assertIn("新增标签范围草稿", markdown)
+            self.assertIn(f"`{in_range_hash}`", markdown)
+            self.assertEqual(len(in_range_hash), 40)
+            self.assertNotIn("初始化项目", markdown)
+
+
+if __name__ == "__main__":
+    unittest.main()

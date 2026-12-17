@@ -188,6 +188,7 @@ class CommitRangeRefreshWebTest(unittest.TestCase):
                 self.assertIn("首次发布内容", restored["markdown"])
                 self.assertIn("Revert", restored["markdown"])
                 self.assertIn("feat", restored["markdown"])
+                self.assertIn(f"`{target_hash}`", restored["markdown"])
 
                 unchanged = post(
                     "/api/commit-range-draft/refresh",

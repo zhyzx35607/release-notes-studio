@@ -7,7 +7,12 @@ import subprocess
 import tempfile
 import unittest
 
-from release_notes_studio.commit_range_draft import apply_edits, read_new_commits, resolve_commit_hash
+from release_notes_studio.commit_range_draft import (
+    apply_edits,
+    read_draft,
+    read_new_commits,
+    resolve_commit_hash,
+)
 
 
 class CommitRangeDraftCoreTest(unittest.TestCase):
@@ -60,6 +65,29 @@ class CommitRangeDraftCoreTest(unittest.TestCase):
         self.assertFalse(result["entries"][1]["breaking_change"])
         self.assertEqual(result["entries"][1]["migration_steps"], "")
         self.assertEqual(resolve_commit_hash(self.repo, "HEAD"), second_hash)
+
+    def test_reads_commits_between_two_git_tag_boundaries_with_traceable_hashes(self):
+        from_hash = self.commit("初始化 v1.0")
+        self.git("tag", "v1.0")
+        middle_hash = self.commit("feat: 增加中间版本功能")
+        to_hash = self.commit("fix: 修复 v2.0 问题")
+        self.git("tag", "-a", "v2.0", "-m", "v2.0")
+        outside_hash = self.commit("chore: 发布后维护")
+
+        draft = read_draft(self.repo, "v1.0", "v2.0")
+
+        self.assertEqual(draft["from_ref"], "v1.0")
+        self.assertEqual(draft["to_ref"], "v2.0")
+        self.assertEqual(draft["title"], "v2.0 发布说明")
+        self.assertEqual(
+            [entry["hash"] for entry in draft["entries"]],
+            [middle_hash, to_hash],
+        )
+        self.assertNotIn(from_hash, [entry["hash"] for entry in draft["entries"]])
+        self.assertNotIn(outside_hash, [entry["hash"] for entry in draft["entries"]])
+        self.assertEqual(resolve_commit_hash(self.repo, "v1.0"), from_hash)
+        self.assertEqual(resolve_commit_hash(self.repo, "v2.0"), to_hash)
+        self.assertTrue(all(len(entry["hash"]) in (40, 64) for entry in draft["entries"]))
 
     def test_apply_edits_preserves_breaking_change_fields_and_original_order(self):
         anchor_hash = self.commit("初始化项目")

@@ -158,7 +158,10 @@ def read_draft(
     title: str | None = None,
     rules: Sequence[Mapping[str, str]] | Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """读取起点之后、终点及之前的真实提交并构造草稿条目。"""
+    """读取两个 Git 标签（或兼容 Git 引用）之间的真实提交并构造草稿条目。
+
+    范围不包含起点提交、包含终点提交；每个条目保留完整提交哈希以便追溯。
+    """
     if title is not None and (not isinstance(title, str) or not title.strip()):
         raise ValueError("发布说明标题不能为空。")
 

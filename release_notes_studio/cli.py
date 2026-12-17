@@ -111,8 +111,9 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
 
     draft_range = commands.add_parser(
         "draft-range",
-        help="按提交范围生成并编辑发布说明草稿",
-        description="按 Git 提交范围生成草稿，可按提交哈希修改标题、分类或隐藏条目。",
+        aliases=["tag-range"],
+        help="按两个 Git 标签或其他提交范围生成并编辑发布说明草稿",
+        description="按两个 Git 标签或其他 Git 提交范围生成草稿，可按提交哈希修改标题、分类或隐藏条目。",
     )
     draft_range.add_argument("from_ref", metavar="起始版本", help="起始 Git 标签、分支或提交（不包含）")
     draft_range.add_argument("to_ref", metavar="目标版本", help="目标 Git 标签、分支或提交（包含）")
