@@ -364,6 +364,8 @@
         <ul id="release-draft-diff-added" class="release-draft-diff-list"></ul>
         <h3 id="release-draft-diff-removed-heading">删除</h3>
         <ul id="release-draft-diff-removed" class="release-draft-diff-list"></ul>
+        <h3 id="release-draft-diff-modified-heading">修改</h3>
+        <ul id="release-draft-diff-modified" class="release-draft-diff-list"></ul>
         <h3 id="release-draft-diff-unchanged-heading">保持不变</h3>
         <ul id="release-draft-diff-unchanged" class="release-draft-diff-list"></ul>
       </div>
@@ -1013,13 +1015,19 @@
       const beforeLabel = rangeLabel(data.before);
       const afterLabel = rangeLabel(data.after);
       const comparison = data.comparison;
-      for (const [key, label] of [["added", "新增"], ["removed", "删除"], ["unchanged", "保持不变"]]) {
+      const sections = [
+        ["added", "新增", (entry) => entry],
+        ["removed", "删除", (entry) => entry],
+        ["modified", "修改", (entry) => `旧：${entry.before} → 新：${entry.after}`],
+        ["unchanged", "保持不变", (entry) => entry]
+      ];
+      for (const [key, label, formatEntry] of sections) {
         const entries = comparison[key] || [];
         $(`#release-draft-diff-${key}-heading`).textContent = `${label}（${entries.length}）`;
         const list = $(`#release-draft-diff-${key}`);
         list.replaceChildren(...(entries.length ? entries.map((entry) => {
           const item = document.createElement("li");
-          item.textContent = entry;
+          item.textContent = formatEntry(entry);
           return item;
         }) : [Object.assign(document.createElement("li"), { textContent: "无" })]));
       }
@@ -1084,7 +1092,12 @@
       const data = await requestJson(`/api/release-draft/diff?${query}`);
       renderReleaseDraftDiff(data);
       $("#release-draft-diff-status").className = "release-draft-diff-status success";
-      $("#release-draft-diff-status").textContent = "对比完成；原始 Release 草稿保持不变。";
+      const hasChanges = ["added", "removed", "modified"].some(
+        (key) => (data.comparison[key] || []).length > 0
+      );
+      $("#release-draft-diff-status").textContent = hasChanges
+        ? "对比完成；原始 Release 草稿保持不变。"
+        : "两份草稿正文没有内容差异。";
     }
 
     function downloadReleaseDraftDiff() {

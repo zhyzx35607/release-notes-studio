@@ -332,10 +332,24 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     release_diff = commands.add_parser(
         "release-diff",
         help="比较两个已保存的 Release 草稿",
-        description="比较两个已保存草稿所选受众的 Markdown 正文，并输出可阅读的差异。",
+        description="比较两个已保存草稿所选受众的 Markdown 正文，并输出可阅读的差异。可传入两个草稿文件路径，或通过草稿来源目录和两个版本号查找。",
     )
-    release_diff.add_argument("old_draft_path", metavar="旧草稿", type=Path, help="较早的 Release 草稿 JSON 文件")
-    release_diff.add_argument("new_draft_path", metavar="新草稿", type=Path, help="较新的 Release 草稿 JSON 文件")
+    release_diff.add_argument(
+        "old_draft_path",
+        metavar="旧草稿或版本",
+        type=Path,
+        help="较早的 Release 草稿 JSON 文件；指定 --draft-source 时填写版本号",
+    )
+    release_diff.add_argument(
+        "new_draft_path",
+        metavar="新草稿或版本",
+        type=Path,
+        help="较新的 Release 草稿 JSON 文件；指定 --draft-source 时填写版本号",
+    )
+    release_diff.add_argument(
+        "--draft-source", type=Path,
+        help="草稿来源文件或目录；与两个版本号位置参数一起使用以按版本查找草稿",
+    )
     release_diff.add_argument("--audience", choices=("user", "developer"), help="比较用户版或开发者版（默认分别使用草稿中保存的选择）")
     release_diff.add_argument("-o", "--output", type=Path, help="将 Markdown 差异写入文件（默认输出到终端）")
     release_diff.set_defaults(handler=_run_release_diff)
@@ -1335,7 +1349,7 @@ def _run_release_diff(args: argparse.Namespace) -> int:
 
     try:
         output_path = args.output.expanduser() if args.output else None
-        if output_path is not None:
+        if output_path is not None and args.draft_source is None:
             resolved_output = output_path.resolve(strict=False)
             for draft_path, label in (
                 (args.old_draft_path, "旧草稿"),
@@ -1344,25 +1358,50 @@ def _run_release_diff(args: argparse.Namespace) -> int:
                 if resolved_output == draft_path.expanduser().resolve(strict=False):
                     raise ValueError(f"差异输出文件不能覆盖{label}文件：{draft_path}")
 
-        old_document = read_document(args.old_draft_path, "旧草稿")
-        new_document = read_document(args.new_draft_path, "新草稿")
-        old_audience = args.audience or old_document["audience"]
-        new_audience = args.audience or new_document["audience"]
         audience_names = {"user": "用户版", "developer": "开发者版"}
-        old_markdown = old_document["markdowns"].get(old_audience)
-        new_markdown = new_document["markdowns"].get(new_audience)
+        if args.draft_source is not None:
+            source_path = args.draft_source.expanduser()
+            try:
+                old_release = load_release_body(
+                    source_path, str(args.old_draft_path), audience=args.audience
+                )
+                new_release = load_release_body(
+                    source_path, str(args.new_draft_path), audience=args.audience
+                )
+            except FileNotFoundError as exc:
+                raise ValueError(f"找不到 Release 草稿来源：{source_path}") from exc
+            old_markdown = old_release["body"]
+            new_markdown = new_release["body"]
+            old_audience = args.audience
+            new_audience = args.audience
+            old_label = str(old_release.get("tag") or args.old_draft_path)
+            new_label = str(new_release.get("tag") or args.new_draft_path)
+            source_paths = (old_release["source"], new_release["source"])
+            if output_path is not None:
+                resolved_output = output_path.resolve(strict=False)
+                for draft_path, label in zip(source_paths, ("旧草稿", "新草稿")):
+                    if resolved_output == Path(draft_path).resolve(strict=False):
+                        raise ValueError(f"差异输出文件不能覆盖{label}文件：{draft_path}")
+        else:
+            old_document = read_document(args.old_draft_path, "旧草稿")
+            new_document = read_document(args.new_draft_path, "新草稿")
+            old_audience = args.audience or old_document["audience"]
+            new_audience = args.audience or new_document["audience"]
+            old_markdown = old_document["markdowns"].get(old_audience)
+            new_markdown = new_document["markdowns"].get(new_audience)
+            old_label = str(old_document.get("to_ref") or "").strip() or args.old_draft_path.name
+            new_label = str(new_document.get("to_ref") or "").strip() or args.new_draft_path.name
+
         if not isinstance(old_markdown, str) or not old_markdown.strip():
             raise ValueError(
-                f"旧草稿没有可比较的{audience_names[old_audience]} Markdown 正文：{args.old_draft_path}"
+                f"旧草稿没有可比较的{audience_names.get(old_audience, 'Release')} Markdown 正文：{args.old_draft_path}"
             )
         if not isinstance(new_markdown, str) or not new_markdown.strip():
             raise ValueError(
-                f"新草稿没有可比较的{audience_names[new_audience]} Markdown 正文：{args.new_draft_path}"
+                f"新草稿没有可比较的{audience_names.get(new_audience, 'Release')} Markdown 正文：{args.new_draft_path}"
             )
 
         comparison = compare_markdown(old_markdown, new_markdown)
-        old_label = str(old_document.get("to_ref") or "").strip() or args.old_draft_path.name
-        new_label = str(new_document.get("to_ref") or "").strip() or args.new_draft_path.name
         markdown_diff = render_markdown_diff(
             old_label, new_label, comparison
         )

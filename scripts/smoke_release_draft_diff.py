@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""通过真实 CLI 验证已保存 Release 草稿之间的差异。"""
+"""通过真实 CLI 验证按版本查找已保存 Release 草稿并比较正文。"""
 
 from __future__ import annotations
 
@@ -12,19 +12,22 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ADDED = "批量导入功能"
-REMOVED = "单项导入功能"
-UNCHANGED = "稳定 CSV 导出"
+ADDED = "- 批量导入功能"
+REMOVED = "- 单项导入功能"
+MODIFIED_BEFORE = "- 导入后旧行为"
+MODIFIED_AFTER = "- 导入后新行为"
+UNCHANGED = "- 稳定 CSV 导出"
 
 
-def run_cli(cwd: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
-    environment = os.environ.copy()
-    environment["PYTHONPATH"] = os.pathsep.join(
-        part for part in (str(ROOT), environment.get("PYTHONPATH", "")) if part
-    )
-    environment["PYTHONIOENCODING"] = "utf-8"
-    return subprocess.run(
-        [sys.executable, "-m", "release_notes_studio", "release-diff", *arguments],
+def run_command(
+    command: list[str],
+    *,
+    cwd: Path,
+    environment: dict[str, str],
+    expected_returncode: int = 0,
+) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(
+        command,
         cwd=cwd,
         env=environment,
         check=False,
@@ -33,65 +36,133 @@ def run_cli(cwd: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
         encoding="utf-8",
         errors="replace",
     )
+    if result.returncode != expected_returncode:
+        details = [
+            f"命令退出码为 {result.returncode}，预期为 {expected_returncode}：{command!r}"
+        ]
+        if result.stdout:
+            details.append(f"标准输出：\n{result.stdout.rstrip()}")
+        if result.stderr:
+            details.append(f"标准错误：\n{result.stderr.rstrip()}")
+        raise AssertionError("\n".join(details))
+    return result
 
 
-def write_draft(path: Path, version: str, markdown: str) -> bytes:
+def run_cli(*arguments: str, expected_returncode: int = 0) -> subprocess.CompletedProcess[str]:
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = os.pathsep.join(
+        part for part in (str(ROOT), environment.get("PYTHONPATH", "")) if part
+    )
+    environment["PYTHONIOENCODING"] = "utf-8"
+    return run_command(
+        [sys.executable, "-m", "release_notes_studio", *arguments],
+        cwd=ROOT,
+        environment=environment,
+        expected_returncode=expected_returncode,
+    )
+
+
+def release_body(*lines: str) -> str:
+    return "# 发布说明\n" + "\n".join(lines) + "\n"
+
+
+def write_draft(path: Path, version: str, markdown: str) -> None:
     document = {
         "schema_version": 1,
-        "from_ref": "v0.9",
+        "from_ref": "0.9",
         "to_ref": version,
         "audience": "user",
         "markdowns": {"user": markdown, "developer": markdown},
-        "generated_markdowns": {"user": markdown, "developer": markdown},
     }
-    payload = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    path.write_bytes(payload)
-    return payload
+    path.write_text(
+        json.dumps(document, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
 
-def require_content(text: str, context: str) -> None:
-    for content in (ADDED, REMOVED, UNCHANGED):
-        if content not in text:
-            raise AssertionError(f"{context}缺少预期内容 {content!r}：\n{text}")
-    for category in ("新增", "删除", "保持不变"):
-        if category not in text:
-            raise AssertionError(f"{context}缺少“{category}”差异分类：\n{text}")
+def require_contains(text: str, expected: str, context: str) -> None:
+    if expected not in text:
+        raise AssertionError(f"{context}缺少预期内容 {expected!r}：\n{text}")
+
+
+def require_difference(text: str) -> None:
+    for expected in (
+        "1.0 → 1.1",
+        f"新增（1）\n\n- {ADDED}",
+        f"删除（1）\n\n- {REMOVED}",
+        "修改（1）",
+        f"- 旧：{MODIFIED_BEFORE} → 新：{MODIFIED_AFTER}",
+        "保持不变（5）",
+        UNCHANGED,
+    ):
+        require_contains(text, expected, "差异预览")
 
 
 def smoke_test() -> None:
-    old_markdown = f"# v1.0\n\n- {REMOVED}\n- {UNCHANGED}\n"
-    new_markdown = f"# v1.1\n\n- {ADDED}\n- {UNCHANGED}\n"
+    old_markdown = release_body(
+        UNCHANGED,
+        MODIFIED_BEFORE,
+        "- 导入兼容说明",
+        REMOVED,
+        "- 迁移注意事项",
+        "- 稳定 API",
+    )
+    new_markdown = release_body(
+        UNCHANGED,
+        MODIFIED_AFTER,
+        "- 导入兼容说明",
+        "- 迁移注意事项",
+        "- 稳定 API",
+        ADDED,
+    )
 
     with tempfile.TemporaryDirectory(prefix="release-draft-diff-smoke-") as temporary:
-        workspace = Path(temporary)
-        old_draft = workspace / "旧版草稿.json"
-        new_draft = workspace / "新版草稿.json"
+        draft_source = Path(temporary) / "草稿"
+        draft_source.mkdir()
+        write_draft(draft_source / "release-1.0.json", "1.0", old_markdown)
+        write_draft(draft_source / "release-1.1.json", "1.1", new_markdown)
+        write_draft(draft_source / "release-1.2.json", "1.2", old_markdown)
         originals = {
-            old_draft: write_draft(old_draft, "v1.0", old_markdown),
-            new_draft: write_draft(new_draft, "v1.1", new_markdown),
+            path: path.read_bytes()
+            for path in sorted(draft_source.glob("*.json"))
         }
 
-        arguments = (str(old_draft), str(new_draft), "--audience", "user")
-        preview = run_cli(workspace, *arguments)
-        if preview.returncode != 0 or preview.stderr:
-            raise AssertionError(f"差异预览命令未按预期完成：{preview!r}")
-        require_content(preview.stdout, "差异预览")
+        preview = run_cli(
+            "release-diff",
+            "1.0",
+            "1.1",
+            "--draft-source",
+            str(draft_source),
+            "--audience",
+            "user",
+        )
+        require_difference(preview.stdout)
 
-        output = workspace / "草稿差异.md"
-        exported = run_cli(workspace, *arguments, "--output", str(output))
-        if exported.returncode != 0 or exported.stderr:
-            raise AssertionError(f"差异导出命令未按预期完成：{exported!r}")
-        if not output.is_file():
-            raise AssertionError("差异导出命令没有创建 Markdown 文件")
-        require_content(output.read_text(encoding="utf-8"), "导出的 Markdown")
+        unchanged = run_cli(
+            "release-diff",
+            "1.0",
+            "1.2",
+            "--draft-source",
+            str(draft_source),
+            "--audience",
+            "user",
+        )
+        require_contains(unchanged.stdout, "两份草稿正文没有内容差异。", "无差异预览")
+        require_contains(unchanged.stdout, "新增（0）", "无差异预览")
+        require_contains(unchanged.stdout, "删除（0）", "无差异预览")
 
-        missing_draft = workspace / "缺失草稿.json"
-        missing = run_cli(workspace, str(missing_draft), str(new_draft))
-        diagnostic = missing.stderr
-        if missing.returncode == 0:
-            raise AssertionError("缺失草稿命令应以非零状态退出")
-        if "草稿" not in diagnostic or missing_draft.name not in diagnostic:
-            raise AssertionError(f"缺失草稿没有清楚指出中文错误：{diagnostic!r}")
+        missing = run_cli(
+            "release-diff",
+            "1.0",
+            "9.9",
+            "--draft-source",
+            str(draft_source),
+            "--audience",
+            "user",
+            expected_returncode=2,
+        )
+        require_contains(missing.stderr, "未找到版本", "缺失版本错误")
+        require_contains(missing.stderr, "9.9", "缺失版本错误")
 
         for path, original in originals.items():
             if path.read_bytes() != original:
@@ -101,7 +172,7 @@ def smoke_test() -> None:
 def main() -> int:
     try:
         smoke_test()
-    except (AssertionError, OSError, ValueError) as error:
+    except (AssertionError, OSError, subprocess.SubprocessError) as error:
         print(f"Release 草稿差异冒烟验证失败：{error}", file=sys.stderr)
         return 1
 

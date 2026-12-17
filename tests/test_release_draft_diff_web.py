@@ -151,14 +151,24 @@ class ReleaseDraftDiffWebTest(unittest.TestCase):
                 ("user", "新增的用户项目", "删除的用户项目", "不变的用户项目", "开发者项目"),
                 ("developer", "新增的开发者项目", "删除的开发者项目", "不变的开发者项目", "用户项目"),
             ):
-                markdown = get_diff(audience=audience)["markdown"]
+                result = get_diff(audience=audience)
+                markdown = result["markdown"]
                 self.assertIn("新增", markdown)
                 self.assertIn("删除", markdown)
+                self.assertIn("修改", markdown)
                 self.assertIn("保持不变", markdown)
                 self.assertIn(added, markdown)
                 self.assertIn(removed, markdown)
                 self.assertIn(unchanged, markdown)
                 self.assertNotIn(excluded, markdown)
+                self.assertEqual(
+                    result["comparison"]["modified"],
+                    [{"before": f"- {removed}", "after": f"- {added}"}],
+                )
+
+            identical_result = get_diff(after_to_tag="v2.0")
+            self.assertIn("两份草稿正文没有内容差异。", identical_result["markdown"])
+            self.assertEqual(identical_result["comparison"]["modified"], [])
 
             default_markdown = get_diff()["markdown"]
             self.assertIn("删除的用户项目", default_markdown)
