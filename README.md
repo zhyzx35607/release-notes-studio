@@ -95,15 +95,15 @@ release-notes-studio web --repo .
 安装后可用一条命令验证标签范围解析、提交分类和 Markdown 导出：
 
 ```bash
-python scripts/smoke_git_range_release_notes.py
+python scripts/smoke_tag_range_release_notes.py
 ```
 
-脚本会在系统临时目录创建真实 Git 仓库和标签，调用 `draft-range` 生成 Markdown 文件，并检查起始标签不包含、目标标签包含、三类提交分类及范围外提交排除。验证结束会自动清理临时仓库，不会修改目标仓库。成功时退出码为 `0`，失败时为非零值。安装后的通用 CLI 冒烟检查仍可单独运行：`release-notes-studio smoke --repo .`。
+脚本会在系统临时目录创建真实 Git 仓库和标签，调用 `draft-range` 生成 Markdown 文件，并检查起始标签不包含、目标标签包含、三类提交分类、完整提交哈希追溯及范围外提交排除；也会验证无效标签报错、空范围不生成草稿。验证结束会自动清理临时仓库，不会修改目标仓库。成功时退出码为 `0`，失败时为非零值。安装后的通用 CLI 冒烟检查仍可单独运行：`release-notes-studio smoke --repo .`。
 
 如果刚从源码克隆仓库，可以把安装和验证合并为一条命令：
 
 ```bash
-python3 -m pip install . && python3 scripts/smoke_git_range_release_notes.py
+python3 -m pip install . && python3 scripts/smoke_tag_range_release_notes.py
 ```
 
 这条命令只创建并清理临时测试仓库。想验证完整 Release 草稿的保存、人工编辑和脱离 Git 导出，可运行：
@@ -298,18 +298,18 @@ release-notes-studio release-diff 旧草稿.json 新草稿.json [--audience user
 
 ## 比较任意两个标签并送入版本草稿
 
-准备发布前，可以先用 `compare` 命令快速核对任意两个 Git 标签、分支或提交引用之间的真实差异。命令会列出范围内的提交、作者和变更文件，并显示提交总数、文件总数及作者汇总；范围使用 Git 的 `起始引用..目标引用` 语义（不包含起始引用，包含目标引用）。
+准备发布前，可以先用 `compare` 命令快速核对任意两个 Git 标签、分支或提交引用之间的真实差异。命令会列出范围内的提交、作者和变更文件，并显示提交总数、文件总数及作者汇总；范围使用 Git 的 `起始引用..目标引用` 语义（不包含起始引用，包含目标引用），提交按从旧到新排列。范围为空时，预览会明确显示「此范围内没有提交」和「此范围内没有变更文件」，便于检查是否选错标签。
 
 ```bash
 release-notes-studio compare v1.2.0 v1.3.0 --repo ./my-project
 ```
 
-确认范围后，加入 `--draft` 可以立即把同一批提交生成版本说明草稿；`--create-draft` 和 `--update-draft` 是它的别名。`--output` 将草稿写入文件，`--title` 可指定标题。这样可以在保存草稿前先检查发布边界，避免误把其他版本的提交带入发布说明。
+确认范围后，加入 `--draft` 可以立即把同一批提交生成版本说明草稿；`--create-draft` 和 `--update-draft` 是它的别名。使用 `--draft-output` 将草稿写入文件（`--output` 是同义别名），省略输出文件时则直接打印到终端，`--title` 可指定标题。若范围为空，预览仍可用于核对，但使用 `--draft` 会提示范围内没有变更提交并停止，不会生成空草稿。这样可以在保存草稿前先检查发布边界，避免误把其他版本的提交带入发布说明。
 
 ```bash
 release-notes-studio compare v1.2.0 v1.3.0 --repo ./my-project \
-  --create-draft --title "示例项目 v1.3.0 发布说明" \
-  --output RELEASE-v1.3.0.md
+  --draft --draft-output RELEASE-v1.3.0.md \
+  --title "示例项目 v1.3.0 发布说明"
 ```
 
 需要脚本继续处理结果时，加入 `--json` 输出机器可读的提交、作者和文件列表；仍可使用任意 Git 引用，不要求引用名称以 `v` 开头。比较命令和网页审阅都读取当前仓库的真实历史，不会修改标签或提交。
