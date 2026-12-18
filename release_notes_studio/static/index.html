@@ -182,6 +182,15 @@
     .release-draft-audience-button span:first-child { font-size: 13px; }
     .release-draft-audience-button span:last-child { font-size: 11px; font-weight: 500; opacity: .78; }
     .release-draft-audience-hint { margin: 7px 0 0 !important; }
+    .release-draft-entry-selection { margin-top: 13px; padding: 11px 12px; border: 1px solid #dce9df; border-radius: 7px; background: white; }
+    .release-draft-entry-selection-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .release-draft-entry-selection-head strong { margin-right: auto; font-size: 12px; }
+    .release-draft-entry-selection-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .release-draft-entry-selection-actions .button { padding: 5px 8px; font-size: 11px; }
+    .release-draft-entry-count, .release-draft-entry-empty { margin: 7px 0 0 !important; color: var(--muted); font-size: 12px; }
+    .release-draft-entry-list { display: grid; gap: 6px; max-height: 190px; margin-top: 9px; overflow: auto; }
+    .release-draft-entry-option { display: flex; align-items: flex-start; gap: 7px; color: #283a31; font-size: 12px; line-height: 1.5; }
+    .release-draft-entry-option input { flex: 0 0 auto; margin: 2px 0 0; }
     .release-draft-status { min-height: 18px; margin: 9px 0 0 !important; }
     .release-draft-status.error { color: var(--red); }
     .release-draft-status.success { color: var(--green); }
@@ -525,6 +534,18 @@
             <button id="release-draft-audience-developer" class="button audience-button release-draft-audience-button" type="button" data-release-draft-audience="developer" aria-pressed="false"><span>维护者</span><span>完整版</span></button>
           </div>
           <p class="release-draft-export-hint release-draft-audience-hint">普通读者查看精简版，维护者查看完整版。两版分别编辑和保存，预览会随当前选择更新。</p>
+          <section class="release-draft-entry-selection" aria-label="Release 草稿条目选择">
+            <div class="release-draft-entry-selection-head">
+              <strong>本次 Release 条目</strong>
+              <div class="release-draft-entry-selection-actions">
+                <button id="release-draft-select-all" class="button" type="button">全选</button>
+                <button id="release-draft-clear-selection" class="button" type="button">清空</button>
+              </div>
+            </div>
+            <p id="release-draft-entry-count" class="release-draft-entry-count" aria-live="polite">已选择 0/0 条</p>
+            <div id="release-draft-entry-list" class="release-draft-entry-list"></div>
+            <p id="release-draft-entry-empty" class="release-draft-entry-empty" hidden>尚未选择发布条目，至少勾选一项后可复制或下载。</p>
+          </section>
           <p id="release-draft-status" class="release-draft-status" role="status">确认本次发布采用的提交后，即可生成 Release Markdown。</p>
           <p id="release-draft-save-status" class="release-draft-status" role="status">尚未保存完整 Release 草稿。</p>
           <label for="release-draft-markdown">最终 Release Markdown（可编辑）<textarea id="release-draft-markdown" class="release-draft-markdown" spellcheck="false" placeholder="生成后会显示包含标题、发布日期、升级提示、变更正文和下载链接的完整草稿。"></textarea></label>
@@ -671,6 +692,8 @@
       releaseDraftAudience: "user",
       releaseDraftMarkdowns: { user: "", developer: "" },
       releaseDraftGeneratedMarkdowns: { user: "", developer: "" },
+      releaseDraftEntryCommits: [],
+      releaseDraftSelectedHashes: new Set(),
       releaseDraftRange: null,
       releaseDraftTitle: "",
       releaseDraftFresh: false,
@@ -1535,6 +1558,80 @@
       syncReleaseDraftControls();
     }
 
+    function renderReleaseDraftEntrySelection() {
+      const list = $("#release-draft-entry-list");
+      list.replaceChildren();
+      for (const [index, commit] of state.releaseDraftEntryCommits.entries()) {
+        const label = document.createElement("label");
+        label.className = "release-draft-entry-option";
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = state.releaseDraftSelectedHashes.has(commit.hash);
+        checkbox.disabled = state.releaseDraftBusy;
+        checkbox.setAttribute("aria-label", commit.subject);
+        checkbox.addEventListener("change", () => updateReleaseDraftEntrySelection(commit.hash, checkbox.checked));
+        const text = document.createElement("span");
+        text.textContent = commit.subject || `变更条目 ${index + 1}`;
+        label.append(checkbox, text);
+        list.append(label);
+      }
+      syncReleaseDraftEntrySelection();
+    }
+
+    function syncReleaseDraftEntrySelection() {
+      const selectedCount = state.releaseDraftSelectedHashes.size;
+      const totalCount = state.releaseDraftEntryCommits.length;
+      const selectionReady = state.releaseDraftFresh
+        && sameMarkdownRange(state.releaseDraftRange, currentMarkdownRange());
+      $("#release-draft-entry-count").textContent = `已选择 ${selectedCount}/${totalCount} 条`;
+      $("#release-draft-entry-empty").hidden = !state.releaseDraftRange || selectedCount > 0;
+      $("#release-draft-select-all").disabled = !selectionReady || state.releaseDraftBusy || totalCount === 0 || selectedCount === totalCount;
+      $("#release-draft-clear-selection").disabled = !selectionReady || state.releaseDraftBusy || selectedCount === 0;
+      $("#release-draft-entry-list").querySelectorAll("input[type=checkbox]").forEach((checkbox) => {
+        checkbox.disabled = !selectionReady || state.releaseDraftBusy;
+      });
+    }
+
+    async function updateReleaseDraftEntrySelection(hash, checked) {
+      if (state.releaseDraftBusy || !state.releaseDraftEntryCommits.some((commit) => commit.hash === hash)) return;
+      const wasSelected = state.releaseDraftSelectedHashes.has(hash);
+      if (checked === wasSelected) return;
+      if (checked) state.releaseDraftSelectedHashes.add(hash);
+      else state.releaseDraftSelectedHashes.delete(hash);
+      state.releaseDraftRevision += 1;
+      state.releaseDraftFresh = false;
+      state.releaseDraftMarkdowns = { user: "", developer: "" };
+      state.releaseDraftGeneratedMarkdowns = { user: "", developer: "" };
+      renderReleaseDraftEntrySelection();
+      renderReleaseDraftAudience();
+      try {
+        await generateReleaseDraft({ selectionRefresh: true });
+      } catch (error) {
+        $("#release-draft-status").classList.add("error");
+        $("#release-draft-status").textContent = error.message;
+      }
+    }
+
+    async function setAllReleaseDraftEntries(checked) {
+      if (state.releaseDraftBusy || !state.releaseDraftEntryCommits.length) return;
+      const hashes = new Set(state.releaseDraftEntryCommits.map((commit) => commit.hash));
+      const currentHashes = state.releaseDraftSelectedHashes;
+      if (hashes.size === currentHashes.size && [...hashes].every((hash) => currentHashes.has(hash))) return;
+      state.releaseDraftSelectedHashes = checked ? hashes : new Set();
+      state.releaseDraftRevision += 1;
+      state.releaseDraftFresh = false;
+      state.releaseDraftMarkdowns = { user: "", developer: "" };
+      state.releaseDraftGeneratedMarkdowns = { user: "", developer: "" };
+      renderReleaseDraftEntrySelection();
+      renderReleaseDraftAudience();
+      try {
+        await generateReleaseDraft({ selectionRefresh: true });
+      } catch (error) {
+        $("#release-draft-status").classList.add("error");
+        $("#release-draft-status").textContent = error.message;
+      }
+    }
+
     function selectReleaseDraftAudience(audience) {
       if (state.releaseDraftAudience === audience) return;
       state.releaseDraftMarkdowns[state.releaseDraftAudience] = $("#release-draft-markdown").value;
@@ -1548,13 +1645,15 @@
       const selectedRange = sameMarkdownRange(state.selectionRange, range);
       const currentRange = sameMarkdownRange(state.releaseDraftRange, range);
       const markdown = currentReleaseDraftMarkdown();
+      const hasSelectedEntries = state.releaseDraftSelectedHashes.size > 0;
       $("#release-draft-generate").disabled = !selectedRange || state.releaseDraftBusy;
       $("#release-draft-open").disabled = !range.from_tag || !range.to_tag || state.releaseDraftBusy;
       $("#release-draft-save").disabled = !currentRange || state.releaseDraftBusy;
-      $("#release-draft-copy").disabled = !state.releaseDraftFresh || !currentRange || !markdown.trim() || state.releaseDraftBusy;
-      $("#release-draft-download").disabled = !state.releaseDraftFresh || !currentRange || !markdown.trim() || state.releaseDraftBusy;
+      $("#release-draft-copy").disabled = !state.releaseDraftFresh || !currentRange || !hasSelectedEntries || !markdown.trim() || state.releaseDraftBusy;
+      $("#release-draft-download").disabled = !state.releaseDraftFresh || !currentRange || !hasSelectedEntries || !markdown.trim() || state.releaseDraftBusy;
       $("#release-draft-audience-user").disabled = state.releaseDraftBusy;
       $("#release-draft-audience-developer").disabled = state.releaseDraftBusy;
+      syncReleaseDraftEntrySelection();
       $("#release-draft-save-status").textContent = state.releaseDraftRange && !currentRange
         ? "当前 Markdown 属于其他版本范围；请切回原范围保存，或打开当前范围的草稿。"
         : state.releaseDraftSavedRevision === state.releaseDraftRevision
@@ -1615,6 +1714,25 @@
       });
     }
 
+    function parseSavedReleaseDraftSelectedHashes(value, eligibleCommits) {
+      if (value === undefined) return new Set(eligibleCommits.map((commit) => commit.hash));
+      if (typeof value !== "string") {
+        throw new Error("保存的草稿条目选择格式不正确，现有编辑未改变。");
+      }
+      let hashes;
+      try {
+        hashes = JSON.parse(value);
+      } catch {
+        throw new Error("保存的草稿条目选择格式不正确，现有编辑未改变。");
+      }
+      const eligibleHashes = new Set(eligibleCommits.map((commit) => commit.hash));
+      if (!Array.isArray(hashes) || hashes.some((hash) => typeof hash !== "string" || !hash.trim())
+        || new Set(hashes).size !== hashes.length || hashes.some((hash) => !eligibleHashes.has(hash))) {
+        throw new Error("保存的草稿条目选择格式不正确，现有编辑未改变。");
+      }
+      return new Set(hashes);
+    }
+
     function commitRequiresUserInclusion(commit) {
       return commit.breaking_change === true || Boolean(String(commit.migration_steps || "").trim());
     }
@@ -1640,6 +1758,7 @@
       fields.manual_summary = String(state.manualDraftFields.summary);
       fields.manual_installation = String(state.manualDraftFields.installation);
       fields.release_items = JSON.stringify(state.commits);
+      fields.release_draft_selected_hashes = JSON.stringify([...state.releaseDraftSelectedHashes]);
       const savedDraft = {
         schema_version: 1,
         from_ref: range.from_tag,
@@ -1720,6 +1839,16 @@
         const releaseItems = fields.release_items === undefined
           ? undefined
           : parseSavedReleaseItems(fields.release_items);
+        const includeOther = typeof fields.include_other === "string"
+          ? fields.include_other === "true"
+          : $("#include-other").checked;
+        const releaseDraftEntryCommits = (releaseItems || []).filter((commit) =>
+          commit.included !== false && (includeOther || commit.category !== "其他变更")
+        );
+        const releaseDraftSelectedHashes = parseSavedReleaseDraftSelectedHashes(
+          fields.release_draft_selected_hashes,
+          releaseDraftEntryCommits
+        );
         invalidateChecklistOutput({ previewChanged: true });
         Object.entries(releaseDraftFields).forEach(([field, selector]) => {
           if (typeof fields[field] === "string") $(selector).value = fields[field];
@@ -1733,6 +1862,8 @@
         state.releaseDraftAudience = savedDraft.audience;
         state.releaseDraftMarkdowns = { ...savedDraft.markdowns };
         state.releaseDraftGeneratedMarkdowns = { ...savedDraft.generated_markdowns };
+        state.releaseDraftEntryCommits = releaseDraftEntryCommits;
+        state.releaseDraftSelectedHashes = releaseDraftSelectedHashes;
         state.releaseDraftRange = range;
         state.releaseDraftTitle = fields.release_draft_title || fields.title || savedDraft.to_ref || "release-notes";
         state.releaseDraftFresh = Object.values(state.releaseDraftMarkdowns).some((markdown) => markdown.trim());
@@ -1758,6 +1889,7 @@
           renderReviewView();
           renderSelectionSummary();
         }
+        renderReleaseDraftEntrySelection();
         if (upgradeGuide) {
           clearTimeout(upgradeGuideSaveTimer);
           upgradeGuideLoadRequest += 1;
@@ -1785,7 +1917,7 @@
       }
     }
 
-    async function generateReleaseDraft() {
+    async function generateReleaseDraft({ selectionRefresh = false } = {}) {
       if (state.releaseDraftBusy) return;
       await illustratedDraftReady;
       const fromTag = $("#from-tag").value.trim();
@@ -1798,9 +1930,12 @@
 
       const revision = state.releaseDraftRevision;
       const range = currentMarkdownRange();
-      const selectedCommits = state.commits.filter((commit) =>
+      const eligibleCommits = state.commits.filter((commit) =>
         commit.included !== false && ($("#include-other").checked || commit.category !== "其他变更")
       );
+      const selectedCommits = selectionRefresh
+        ? state.releaseDraftEntryCommits.filter((commit) => state.releaseDraftSelectedHashes.has(commit.hash))
+        : eligibleCommits;
       const sameRange = sameMarkdownRange(state.releaseDraftRange, currentMarkdownRange());
       const payload = {
         repo: $("#repo").value.trim() || ".",
@@ -1822,8 +1957,10 @@
         release_draft: true,
         include_other: $("#include-other").checked,
         audience: state.releaseDraftAudience,
-        markdowns: sameRange ? { ...state.releaseDraftMarkdowns } : { user: "", developer: "" },
-        generated_markdowns: sameRange ? { ...state.releaseDraftGeneratedMarkdowns } : { user: "", developer: "" },
+        ...(!selectionRefresh ? {
+          markdowns: sameRange ? { ...state.releaseDraftMarkdowns } : { user: "", developer: "" },
+          generated_markdowns: sameRange ? { ...state.releaseDraftGeneratedMarkdowns } : { user: "", developer: "" }
+        } : {}),
         commits: selectedCommits.map((commit) => ({
           ...commit,
           user_included: ensureUserInclusion(commit)
@@ -1857,12 +1994,20 @@
           : { ...state.releaseDraftMarkdowns };
         state.releaseDraftRange = currentMarkdownRange();
         state.releaseDraftTitle = data.draft?.title || payload.title || "release-notes";
+        if (!selectionRefresh) {
+          state.releaseDraftEntryCommits = selectedCommits.map((commit) => ({
+            ...commit,
+            user_included: ensureUserInclusion(commit)
+          }));
+          state.releaseDraftSelectedHashes = new Set(state.releaseDraftEntryCommits.map((commit) => commit.hash));
+        }
         if (data.draft?.title && (!payload.title || payload.title === state.generatedTitle)) {
           $("#title").value = data.draft.title;
           state.generatedTitle = data.draft.title;
         }
         state.releaseDraftFresh = Object.values(state.releaseDraftMarkdowns).some((markdown) => markdown.trim());
         state.releaseDraftRevision += 1;
+        renderReleaseDraftEntrySelection();
         renderReleaseDraftAudience();
         $("#release-draft-status").classList.remove("error", "success");
         $("#release-draft-status").textContent = state.releaseDraftFresh
@@ -3313,6 +3458,8 @@
         $("#release-draft-status").classList.add("error");
       }
     });
+    $("#release-draft-select-all").addEventListener("click", () => setAllReleaseDraftEntries(true));
+    $("#release-draft-clear-selection").addEventListener("click", () => setAllReleaseDraftEntries(false));
     $("#release-draft-save").addEventListener("click", async () => {
       try {
         await saveReleaseDraft();
