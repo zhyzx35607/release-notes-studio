@@ -109,7 +109,10 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
 
     generate = commands.add_parser(
         "generate", help="按 Git 版本范围生成分类发布说明草稿",
-        description="读取起始版本之后、目标版本及之前的提交，分类生成 Markdown。",
+        description=(
+            "读取起始版本之后、目标版本及之前的提交，分类生成 Markdown。"
+            "可按一个或多个仓库目录筛选，默认覆盖整个仓库。"
+        ),
     )
     generate.add_argument("from_ref", metavar="起始版本", help="起始 Git 标签、分支或提交（不包含）")
     generate.add_argument("to_ref", metavar="目标版本", help="目标 Git 标签、分支或提交（包含）")
@@ -121,7 +124,7 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
         action="append",
         dest="paths",
         metavar="目录",
-        help="仅包含触及指定目录的提交；可重复指定",
+        help="仅包含仓库内触及指定目录的提交；可重复指定（默认整个仓库）",
     )
     generate.add_argument(
         "--type",
@@ -623,6 +626,8 @@ def _run_generate(args: argparse.Namespace) -> int:
         title = args.title or f"{args.to_ref} 发布说明"
         if not path_scoped_commits:
             empty_scope_message = "指定目录范围内没有提交。" if args.paths else "此版本范围内没有提交。"
+            if args.paths:
+                empty_scope_message += "请调整目录或版本范围后重试。"
             markdown = f"# {title}\n\n{empty_scope_message}\n"
         elif selected_types and not commits:
             markdown = f"# {title}\n\n所选类型没有匹配的提交。\n"

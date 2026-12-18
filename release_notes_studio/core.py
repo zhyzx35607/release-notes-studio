@@ -268,18 +268,54 @@ def filter_commits_by_type(
     ]
 
 
+def _normalize_commit_paths(paths: Iterable[str] | str | None) -> tuple[str, ...]:
+    if paths is None:
+        return ()
+    if isinstance(paths, str):
+        path_values = (paths,)
+    elif isinstance(paths, Iterable):
+        path_values = paths
+    else:
+        raise ValueError("路径筛选必须是文本或文本列表。")
+
+    normalized: list[str] = []
+    root_scope = False
+    for path in path_values:
+        if not isinstance(path, str):
+            raise ValueError("路径筛选中的每项都必须是文本。")
+        path = path.strip()
+        if not path:
+            raise ValueError("目录筛选路径不能为空。")
+        if (
+            "\x00" in path
+            or "\\" in path
+            or path.startswith("/")
+            or re.match(r"^[a-z]:", path, re.IGNORECASE)
+        ):
+            raise ValueError("路径筛选必须是安全的仓库相对路径。")
+
+        segments = [segment for segment in path.split("/") if segment not in {"", "."}]
+        if ".." in segments:
+            raise ValueError("路径筛选不能包含“..”路径段。")
+        if not segments:
+            root_scope = True
+            continue
+        normalized_path = "/".join(segments)
+        if normalized_path not in normalized:
+            normalized.append(normalized_path)
+
+    if root_scope:
+        return ()
+    return tuple(normalized)
+
+
 def filter_commits_by_paths(
     commits: Sequence[Mapping[str, Any]],
-    paths: Iterable[str],
+    paths: Iterable[str] | str | None,
 ) -> list[Mapping[str, Any]]:
     """按仓库相对目录筛选提交；匹配任一路径时仅保留该提交一次。"""
-    path_values = tuple(path for path in paths if isinstance(path, str))
-    selected_paths = {path.rstrip("/") for path in path_values}
-    if "" in selected_paths:
-        raise ValueError("目录筛选路径不能为空。")
+    selected_paths = _normalize_commit_paths(paths)
     if not selected_paths:
-        return list(commits)
-    if "." in selected_paths:
         return list(commits)
 
     filtered: list[Mapping[str, Any]] = []
@@ -290,8 +326,9 @@ def filter_commits_by_paths(
         if any(
             isinstance(file_path, str)
             and any(
-                file_path == path or file_path.startswith(f"{path}/")
-                for path in selected_paths
+                file_path == selected_path
+                or file_path.startswith(f"{selected_path}/")
+                for selected_path in selected_paths
             )
             for file_path in files
         ):

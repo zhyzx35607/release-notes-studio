@@ -73,16 +73,58 @@ release-notes-studio generate v1.2.0 v1.3.0 --repo . \
 
 该筛选仅影响导出的发布说明内容，不改变读取的 Git 版本范围。所选类型没有匹配的提交时，命令会显示简体中文提示「所选类型没有匹配的提交。」。
 
-可重复指定 `--path`，按仓库相对目录筛选提交；以下示例同时选择 API 和 Web 两个组件目录，并叠加新增功能、修复类型筛选：
+可重复指定 `--path`，按仓库相对目录筛选提交。下面的命令会创建带有 `v1.2.0` 和 `v1.3.0` 标签的临时 Git 仓库，演示 API 和 Web 组件筛选、无匹配目录提示，以及省略 `--path` 时的默认范围。运行前需要完成上文的 CLI 安装。
 
 ```bash
-release-notes-studio generate v1.2.0 v1.3.0 --repo . \
-  --path src/api --path src/web \
-  --type feat --type fix \
-  --output RELEASE-v1.3.0-api-web.md
+(
+  set -eu
+  demo_repo=$(mktemp -d)
+  trap 'rm -rf "$demo_repo"' EXIT
+
+  git -C "$demo_repo" init -q
+  git -C "$demo_repo" config user.name "发布说明示例"
+  git -C "$demo_repo" config user.email "release-notes-example@example.invalid"
+  mkdir -p "$demo_repo/src/api" "$demo_repo/src/web" "$demo_repo/docs"
+
+  printf '# 组件示例\n' > "$demo_repo/README.md"
+  git -C "$demo_repo" add README.md
+  git -C "$demo_repo" commit -qm "chore: 初始化组件示例"
+  git -C "$demo_repo" tag v1.2.0
+
+  printf 'def get_status():\n    return "ok"\n' > "$demo_repo/src/api/client.py"
+  git -C "$demo_repo" add src/api/client.py
+  git -C "$demo_repo" commit -qm "feat: 添加 API 客户端"
+
+  printf 'export function start() {}\n' > "$demo_repo/src/web/app.js"
+  git -C "$demo_repo" add src/web/app.js
+  git -C "$demo_repo" commit -qm "fix: 修复 Web 页面"
+
+  printf '# 使用指南\n' > "$demo_repo/docs/guide.md"
+  git -C "$demo_repo" add docs/guide.md
+  git -C "$demo_repo" commit -qm "chore: 更新使用指南"
+  git -C "$demo_repo" tag v1.3.0
+
+  # 只读取 API 或 Web 目录中有变更的 feat 和 fix 提交。
+  release-notes-studio generate v1.2.0 v1.3.0 --repo "$demo_repo" \
+    --path src/api --path src/web \
+    --type feat --type fix \
+    --output "$demo_repo/RELEASE-v1.3.0-api-web.md"
+  cat "$demo_repo/RELEASE-v1.3.0-api-web.md"
+
+  # src/mobile 没有提交，会显示「指定目录范围内没有提交。」。
+  release-notes-studio generate v1.2.0 v1.3.0 --repo "$demo_repo" \
+    --path src/mobile \
+    --output "$demo_repo/RELEASE-v1.3.0-no-match.md"
+  cat "$demo_repo/RELEASE-v1.3.0-no-match.md"
+
+  # 省略 --path 会读取整个仓库，包括 docs/guide.md 的提交。
+  release-notes-studio generate v1.2.0 v1.3.0 --repo "$demo_repo" \
+    --output "$demo_repo/RELEASE-v1.3.0-all.md"
+  cat "$demo_repo/RELEASE-v1.3.0-all.md"
+)
 ```
 
-输出会分别标明「Git 提交范围」和「目录范围」：前者仍是起始版本不含、目标版本包含的 Git 范围，后者显示所选目录。重复的 `--path` 是提交级筛选，提交只要触及任一目标目录就会纳入；跨目录提交会完整保留且只列一次，不会按目录裁切或拆分。`--type` 可与目录筛选叠加，进一步限定导出的提交类型。目录范围内没有提交时会提示「指定目录范围内没有提交。」；目录范围有提交、但所选类型没有匹配时会提示「所选类型没有匹配的提交。」。
+输出会分别标明「Git 提交范围」和「目录范围」。Git 范围从起始标签之后到目标标签为止，目录范围显示所选路径。多个 `--path` 按目录并集进行提交级筛选，目录按完整路径段匹配，并包含子目录。提交只要触及任一目标目录就会纳入，跨目录提交会完整保留且只列一次。`--type` 可与目录筛选叠加，进一步限定导出的提交类型。目录范围有提交、但所选类型没有匹配时会提示「所选类型没有匹配的提交。」。遇到空结果时，可核对仓库相对路径、移除 `--type`，或省略 `--path` 查看整个范围。临时仓库会在命令结束后自动删除。
 
 需要逐条修改标题、分类或隐藏提交时，使用 `draft-range`（`tag-range` 为同一命令的别名）：
 
@@ -432,14 +474,16 @@ python scripts/smoke_changelog_file.py
 release-notes-studio web --repo .
 ```
 
-网页提交范围编辑器支持「目录或文件路径筛选」，按仓库相对路径筛选相关提交；Markdown 草稿还会按仓库路径、提交范围和筛选路径分别保存在当前浏览器的 `localStorage` 中，不会上传到服务端。
+网页提交范围编辑器支持「目录或文件路径筛选」，每行填写一个仓库相对路径，可同时选择多个组件。目录按完整路径段匹配，并包含子目录，`components/client` 与 `components/client-old` 分别匹配各自目录。提交只要触及任一路径，就会按完整提交纳入草稿，重复路径和跨目录匹配的提交会去重。留空时包含整个提交范围。Markdown 草稿按仓库路径、提交范围和筛选路径集合分别保存在当前浏览器的 `localStorage` 中。
+
+筛选结果为空时，可核对路径相对于仓库根目录的位置，改用上级目录，或清空路径筛选查看整个范围。Git 提交范围与路径范围会分别显示，便于核对起止引用和组件选择。
 
 例如，从 `v1.2.0` 到 `v1.3.0` 起草后，在同一编辑器中完成审阅：
 
-1. 填写起始引用 `v1.2.0`、目标引用 `v1.3.0` 和总标题，点击「读取提交范围」。起始引用不包含在范围内，目标引用包含在范围内。
+1. 填写起始引用 `v1.2.0`、目标引用 `v1.3.0` 和总标题。需要按组件筛选时，在「目录或文件路径筛选」中分行填写 `components/client` 和 `services/api`，也可填写具体文件路径，再点击「读取提交范围」。读取范围从起始引用之后到目标引用为止。
 2. 在编辑器中改总标题和单条目的标题，用分类下拉框调整分类，勾选不应发布的条目的「隐藏」，并按需勾选「合并同分类重复标题」。隐藏条目不会出现在生成的 Markdown 中；合并只影响生成结果，不会改 Git 历史。
 3. 点击「生成 Markdown」生成可编辑的 Markdown 原稿。可在原稿文本框中直接修改内容，右侧即时预览会同步更新，修改会自动保存到当前浏览器的 `localStorage`。修改条目标题、分类、隐藏状态或合并选项后，需要再次点击「生成 Markdown」才能把这些条目改动写入原稿；重新生成会替换文本框中的现有内容。
-4. 本地原稿按仓库路径、起始引用、目标引用和目录/文件筛选分别归属。切换提交范围或筛选目录时，页面会显示当前原稿归属并继续保存到原归属，不会悄悄混用或覆盖其他范围的草稿。重新读取相同范围后，点击「恢复此范围的本地原稿」可恢复此前保存的内容；若当前文本框已有不同内容，页面会先询问是否替换。「恢复生成时的原稿」可显式撤销对最近一次生成版本的 Markdown 编辑。清理浏览器站点数据可能会删除本地原稿。
+4. 本地原稿按仓库路径、起始引用、目标引用和目录/文件筛选路径集合分别归属。相同路径集合使用同一份本地原稿，重复填写路径或调整路径顺序后仍可恢复。切换提交范围或筛选目录时，页面会显示当前原稿归属并继续保存到原归属。重新读取相同范围后，点击「恢复此范围的本地原稿」可恢复此前保存的内容。若当前文本框已有不同内容，页面会先询问是否替换。「恢复生成时的原稿」可显式撤销对最近一次生成版本的 Markdown 编辑。清理浏览器站点数据可能会删除本地原稿。
 5. 之后若目标版本之后又有提交到达当前 `HEAD`，点击「检查新增提交」读取新增候选；首次检查从最初目标引用解析出的提交之后开始，后续检查从上次检查时的 `HEAD` 开始。只勾选本次要补入说明的候选，再点击「加入所选条目」；检查本身不会把候选自动加入草稿。新增条目后，如需反映到 Markdown，重新生成原稿（这会替换当前文本）。
 6. 点击「下载当前 Markdown」会直接导出文本框中的现有内容，包括手工编辑内容；下载不会重新生成或提交 Git，也不会调用发布接口。
 
@@ -749,8 +793,8 @@ release-notes overview examples/component-overview/client.md \
   examples/component-overview/server.md examples/component-overview/cli.md \
   --component 客户端 --component 服务端 --component 命令行工具 \
   --order 1,0,2 --title "产品 2.4.0 版本总览" --date 2026-12-12 \
-  --summary "三个组件同步更新。" --output /tmp/产品-2.4.0-总览.md
-cat /tmp/产品-2.4.0-总览.md
+  --summary "三个组件同步更新。" --output 产品-2.4.0-总览.md
+cat 产品-2.4.0-总览.md
 ```
 
 这条命令会把服务端、客户端、命令行工具按 `1,0,2` 顺序输出；检查结果应包含三个二级组件标题、各自的版本和条目数量，并保留每份草稿中的下载和文档两个链接（总计六个）。
@@ -912,18 +956,6 @@ python scripts/smoke_tag_range_release_notes.py
 ```
 
 脚本会创建真实临时 Git 仓库和附注标签，验证起始提交排除、目标提交包含、范围外提交排除、三类内容分类和完整提交哈希；还会检查起始标签无效、目标标签无效及空范围时的提示，确认这些情况不会生成草稿，运行后自动清理临时仓库。
-
-当前 HEAD 增量恢复的真实 Git 与本地网页服务验证可单独运行：
-
-```bash
-mkdir -p .tmp
-TMPDIR="$PWD/.tmp" python -m unittest discover -s tests -p test_tag_range_cli.py -v
-TMPDIR="$PWD/.tmp" python scripts/smoke_current_head_ci_recovery.py
-```
-
-以上命令从源码根目录运行。官方信息仅确认失败步骤，尚未取得完整官方日志。针对失败 SHA `529e1d5` 的本地复现发现：当 `TMPDIR` 位于仓库内时，未初始化 Git 的临时目录会向上识别到父级 checkout，导致非 Git 目录负例误报为无法解析 `v1.0`。当前基线已包含通过 `GIT_CEILING_DIRECTORIES` 限定 Git 查找边界的修复；本轮保留该修复并补齐恢复回归。
-
-恢复冒烟脚本会在临时目录创建带 `v1.0` 和 `v1.1` 标签的真实 Git 仓库，启动本地网页服务后通过 HTTP `load` 读取初始范围；随后新增两个提交，通过 `refresh` 检查锚点保持不变、提交顺序正确且范围追踪到当前 `HEAD`，再以上次返回的 `head_hash` 为新锚点刷新，应返回空列表。脚本还检查非 Git 目录的 HTTP/CLI 负例不会误认父级仓库，并使用实际返回的 `head_hash` 生成 Markdown 预览。脚本会停止服务并清理临时仓库，不会修改当前项目的提交或标签，也不会推送，无需 Playwright 或 GitHub 凭据。
 
 多条功能记录合并、来源提交追溯，以及合并结果保存、重新打开并用于两种受众版本的流程可单独验证：
 

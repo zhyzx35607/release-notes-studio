@@ -18,8 +18,9 @@
     .panel { margin-top: 16px; padding: 19px; border: 1px solid #dbe3de; border-radius: 11px; background: white; box-shadow: 0 6px 22px #23362d08; }
     .fields { display: grid; grid-template-columns: minmax(220px, 1.3fr) 1fr 1fr 1fr; gap: 13px; }
     label { display: block; color: #34443b; font-size: 13px; font-weight: 700; }
-    input, select { width: 100%; margin-top: 6px; padding: 9px 10px; border: 1px solid #cbd6cf; border-radius: 7px; background: white; color: inherit; font: inherit; }
-    input:focus, select:focus { outline: 2px solid #4b927055; border-color: #4b9270; }
+    input, select, #path-filter { width: 100%; margin-top: 6px; padding: 9px 10px; border: 1px solid #cbd6cf; border-radius: 7px; background: white; color: inherit; font: inherit; }
+    input:focus, select:focus, #path-filter:focus { outline: 2px solid #4b927055; border-color: #4b9270; }
+    #path-filter { display: block; min-height: 82px; resize: vertical; }
     .title-field { margin-top: 13px; }
     .hint { margin: 12px 0 0; color: #6d7a72; font-size: 12px; }
     .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 15px; }
@@ -110,11 +111,12 @@
           <input id="to-ref" list="refs" autocomplete="off" placeholder="标签、分支或提交哈希">
         </label>
         <label for="path-filter">目录或文件路径筛选
-          <input id="path-filter" autocomplete="off" placeholder="例如：src/component">
+          <textarea id="path-filter" rows="2" autocomplete="off" spellcheck="false" placeholder="例如：components/alpha&#10;components/beta" aria-describedby="path-hint path-scope"></textarea>
         </label>
       </div>
       <datalist id="refs"></datalist>
-      <p class="hint">可选的 Git 相对路径筛选；留空时包含整个提交范围。筛选目录时可填写目录路径。</p>
+      <p id="path-hint" class="hint">可填写多个 Git 相对目录或文件路径，用换行或英文逗号分隔。包含触及任一路径的提交，跨目录提交只列一次。留空时包含整个提交范围。</p>
+      <p id="path-scope" class="hint" aria-live="polite"></p>
       <label class="title-field" for="title">发布说明标题
         <input id="title" required maxlength="240" placeholder="例如：v1.3.0 发布说明">
       </label>
@@ -176,6 +178,7 @@
     const fromInput = document.querySelector('#from-ref');
     const toInput = document.querySelector('#to-ref');
     const pathInput = document.querySelector('#path-filter');
+    const pathScope = document.querySelector('#path-scope');
     const titleInput = document.querySelector('#title');
     const refsList = document.querySelector('#refs');
     const loadButton = document.querySelector('#load');
@@ -210,6 +213,7 @@
     let loadedContext = null;
     let markdownOwnerContext = null;
     let markdownBaseline = '';
+    const editorialDraftStoragePrefix = 'release-notes-studio:commit-range-draft:markdown:v1:';
 
     async function requestJson(url, options = {}) {
       const response = await fetch(url, options);
@@ -650,6 +654,31 @@
       });
     }
 
+    function normalizePathScope(value) {
+      const values = typeof value === 'string' ? value.split(/[,\r\n]/) : value;
+      if (!Array.isArray(values)) throw new Error('路径筛选必须是文本或文本列表。');
+      const paths = new Set();
+      let rootScope = false;
+      for (const value of values) {
+        if (typeof value !== 'string') throw new Error('路径筛选中的每项都必须是文本。');
+        const path = value.trim();
+        if (!path) continue;
+        if (path.includes('\0') || path.includes('\\') || path.startsWith('/') || /^[a-z]:/i.test(path)) {
+          throw new Error('路径筛选必须是安全的仓库相对路径。');
+        }
+        const segments = path.split('/').filter(segment => segment && segment !== '.');
+        if (segments.includes('..')) throw new Error('路径筛选不能包含“..”路径段。');
+        if (!segments.length) {
+          rootScope = true;
+          continue;
+        }
+        paths.add(segments.join('/'));
+      }
+      if (rootScope) return '';
+      const normalized = [...paths].sort();
+      return normalized.length < 2 ? normalized[0] || '' : normalized;
+    }
+
     function collectPayload() {
       const title = titleInput.value.trim();
       if (!title) throw new Error('请填写发布说明标题。');
@@ -657,7 +686,7 @@
         repo: repoInput.value.trim() || '.',
         from_ref: fromInput.value.trim(),
         to_ref: toInput.value.trim(),
-        path: pathInput.value.trim(),
+        path: normalizePathScope(pathInput.value),
         title,
         entries: collectEditedEntries(),
         merge_duplicates: document.querySelector('#merge-duplicates').checked
@@ -669,7 +698,7 @@
         repo: repoInput.value.trim() || '.',
         from_ref: fromInput.value.trim(),
         to_ref: toInput.value.trim(),
-        path: pathInput.value.trim()
+        path: normalizePathScope(pathInput.value)
       };
     }
 
@@ -678,7 +707,7 @@
         && left.repo === right.repo
         && left.from_ref === right.from_ref
         && left.to_ref === right.to_ref
-        && left.path === right.path;
+        && JSON.stringify(normalizePathScope(left.path ?? '')) === JSON.stringify(normalizePathScope(right.path ?? ''));
     }
 
     function assertLoadedContext() {
@@ -688,16 +717,48 @@
     }
 
     function editorialDraftKey(context = editorialContext()) {
-      return `release-notes-studio:commit-range-draft:markdown:v1:${encodeURIComponent(JSON.stringify(context))}`;
+      const canonicalContext = {
+        repo: context.repo,
+        from_ref: context.from_ref,
+        to_ref: context.to_ref,
+        path: normalizePathScope(context.path ?? '')
+      };
+      return `${editorialDraftStoragePrefix}${encodeURIComponent(JSON.stringify(canonicalContext))}`;
+    }
+
+    function readEditorialDraft(context) {
+      const stored = localStorage.getItem(editorialDraftKey(context));
+      if (stored !== null) return stored;
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index);
+        if (!key || !key.startsWith(editorialDraftStoragePrefix)) continue;
+        try {
+          const storedContext = JSON.parse(decodeURIComponent(key.slice(editorialDraftStoragePrefix.length)));
+          if (contextsMatch(storedContext, context)) return localStorage.getItem(key);
+        } catch {
+          continue;
+        }
+      }
+      return null;
     }
 
     function describeEditorialContext(context = editorialContext()) {
       const range = `${context.from_ref || '（未设置）'} → ${context.to_ref || '（未设置）'}`;
-      return `仓库：${context.repo}；范围：${range}；路径：${context.path || '（全部）'}`;
+      const paths = normalizePathScope(context.path ?? '');
+      const scope = Array.isArray(paths) ? paths.join('、') : paths || '整个仓库';
+      return `仓库为 ${context.repo}，Git 提交范围为 ${range}，路径范围为 ${scope}`;
     }
 
     function updateLocalDraftStatus(message = '') {
-      const currentContext = editorialContext();
+      let currentContext;
+      try {
+        currentContext = editorialContext();
+      } catch (error) {
+        pathScope.textContent = `当前路径范围无效。${error.message}`;
+        localDraftStatus.textContent = [message, error.message].filter(Boolean).join(' ');
+        return;
+      }
+      pathScope.textContent = `当前${describeEditorialContext(currentContext)}。`;
       const loadedContextMessage = draftLoaded && !contextsMatch(loadedContext, currentContext)
         ? '当前输入与已读取的提交范围不同；请重新读取后再生成或检查新增提交。'
         : '';
@@ -736,7 +797,7 @@
     function restoreEditorialDraft() {
       try {
         const context = editorialContext();
-        const stored = localStorage.getItem(editorialDraftKey(context));
+        const stored = readEditorialDraft(context);
         if (stored === null) {
           updateLocalDraftStatus('此范围没有找到本地原稿。');
           return;
@@ -872,7 +933,7 @@
           repo: repoInput.value.trim() || '.',
           from_ref: fromInput.value.trim(),
           to_ref: toInput.value.trim(),
-          path: pathInput.value.trim(),
+          path: normalizePathScope(pathInput.value),
           title: titleInput.value.trim() || null
         };
         const data = await postJson('/api/commit-range-draft/load', payload);
@@ -898,7 +959,10 @@
         outputPanel.hidden = false;
         downloadButton.disabled = !markdownOutput.value.trim();
         updateLocalDraftStatus('读取提交范围不会覆盖当前原稿；可显式恢复本范围本地原稿或重新生成。');
-        setStatus(`已读取 ${draftEntries.length} 条提交，可编辑条目后显式生成 Markdown。`);
+        const guidance = draftEntries.length
+          ? '可编辑条目后显式生成 Markdown。'
+          : '当前版本范围内没有匹配这些路径的提交，请调整目录或版本范围后重新读取。';
+        setStatus(`已读取 ${draftEntries.length} 条提交。${guidance}`);
       } catch (error) {
         draftLoaded = false;
         draftFromRef = '';
@@ -994,6 +1058,7 @@
         repoInput.value = '.';
         setStatus(`读取仓库配置失败：${error.message}`, true);
       }
+      updateLocalDraftStatus();
     }
 
     initialize();
