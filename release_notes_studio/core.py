@@ -268,6 +268,37 @@ def filter_commits_by_type(
     ]
 
 
+def filter_commits_by_paths(
+    commits: Sequence[Mapping[str, Any]],
+    paths: Iterable[str],
+) -> list[Mapping[str, Any]]:
+    """按仓库相对目录筛选提交；匹配任一路径时仅保留该提交一次。"""
+    path_values = tuple(path for path in paths if isinstance(path, str))
+    selected_paths = {path.rstrip("/") for path in path_values}
+    if "" in selected_paths:
+        raise ValueError("目录筛选路径不能为空。")
+    if not selected_paths:
+        return list(commits)
+    if "." in selected_paths:
+        return list(commits)
+
+    filtered: list[Mapping[str, Any]] = []
+    for commit in commits:
+        files = commit.get("files", ())
+        if not isinstance(files, Sequence) or isinstance(files, (str, bytes)):
+            continue
+        if any(
+            isinstance(file_path, str)
+            and any(
+                file_path == path or file_path.startswith(f"{path}/")
+                for path in selected_paths
+            )
+            for file_path in files
+        ):
+            filtered.append(commit)
+    return filtered
+
+
 def render_commit_summary(commits: Sequence[Mapping[str, Any]]) -> str:
     """按固定分类顺序渲染简洁的提交摘要，不修改原始提交字段。"""
     categories = ("新增功能", "修复", "性能优化", "维护变更", "其他变更")

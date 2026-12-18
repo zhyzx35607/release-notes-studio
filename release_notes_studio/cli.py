@@ -34,6 +34,7 @@ from .core import (
     COMMIT_TYPE_CATEGORIES,
     classify_commits,
     collect_commits,
+    filter_commits_by_paths,
     filter_commits_by_type,
     render_commit_summary,
     render_markdown as render_changes_markdown,
@@ -115,6 +116,13 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     generate.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
     generate.add_argument("--title", help="发布说明标题（默认使用目标版本）")
     generate.add_argument("--rules", type=Path, help="自定义分类规则 JSON 文件，包含 pattern 和 category")
+    generate.add_argument(
+        "--path",
+        action="append",
+        dest="paths",
+        metavar="目录",
+        help="仅包含触及指定目录的提交；可重复指定",
+    )
     generate.add_argument(
         "--type",
         action="append",
@@ -601,13 +609,22 @@ def _run_generate(args: argparse.Namespace) -> int:
         rules = json.loads(args.rules.read_text(encoding="utf-8")) if args.rules else None
         if rules is not None and not isinstance(rules, (list, dict)):
             raise ValueError("分类规则 JSON 必须是包含 pattern 和 category 的对象数组或分类映射")
-        commits = classify_commits(collect_commits(args.repo, args.from_ref, args.to_ref), rules=rules)
-        breaking_commits = [commit for commit in commits if commit.get("breaking_change") is True]
+        all_commits = classify_commits(
+            collect_commits(args.repo, args.from_ref, args.to_ref), rules=rules
+        )
+        path_scoped_commits = filter_commits_by_paths(all_commits, args.paths or ())
+        breaking_commits = [
+            commit for commit in path_scoped_commits if commit.get("breaking_change") is True
+        ]
         selected_types = list(dict.fromkeys(args.types or ()))
+        commits = path_scoped_commits
         if selected_types:
             commits = filter_commits_by_type(commits, selected_types)
         title = args.title or f"{args.to_ref} 发布说明"
-        if selected_types and not commits:
+        if not path_scoped_commits:
+            empty_scope_message = "指定目录范围内没有提交。" if args.paths else "此版本范围内没有提交。"
+            markdown = f"# {title}\n\n{empty_scope_message}\n"
+        elif selected_types and not commits:
             markdown = f"# {title}\n\n所选类型没有匹配的提交。\n"
         else:
             markdown = render_changes_markdown(
@@ -615,6 +632,16 @@ def _run_generate(args: argparse.Namespace) -> int:
             )
 
         preamble: list[str] = []
+        preamble.append(
+            f"原始 Git 提交范围：{args.from_ref}..{args.to_ref}（不含起点，含终点）"
+        )
+        if args.paths:
+            preamble.append(
+                f"目录范围：{'、'.join(args.paths)}（提交级筛选，触及任一目录即纳入）"
+            )
+        else:
+            preamble.append("目录范围：整个仓库")
+        preamble.append("")
         if selected_types:
             selected_categories = "、".join(
                 COMMIT_TYPE_CATEGORIES[commit_type] for commit_type in selected_types
@@ -645,7 +672,17 @@ def _run_generate(args: argparse.Namespace) -> int:
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(markdown, encoding="utf-8")
-            print(f"发布说明已导出：{args.output}（读取 {len(commits)} 条提交）")
+            count_summary = (
+                f"读取 {len(all_commits)} 条提交（原始 Git 提交范围）；"
+                f"目录筛选后 {len(path_scoped_commits)} 条"
+            )
+            if selected_types:
+                count_summary += f"；类型筛选后 {len(commits)} 条用于变更内容"
+            if not path_scoped_commits:
+                count_summary += f"；{empty_scope_message}"
+            elif selected_types and not commits:
+                count_summary += "；所选类型没有匹配的提交。"
+            print(f"发布说明已导出：{args.output}（{count_summary}）")
         else:
             sys.stdout.write(markdown)
         return 0
