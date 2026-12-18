@@ -859,6 +859,10 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
         def do_GET(self) -> None:
             parsed = urlsplit(self.path)
             path = parsed.path
+            if path == "/favicon.ico":
+                self.send_response(204)
+                self.end_headers()
+                return
             if path == "/":
                 body = (Path(__file__).parent / "static" / "index.html").read_bytes()
                 self.send_response(200)
