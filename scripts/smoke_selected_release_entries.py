@@ -177,6 +177,21 @@ def assert_entry_presence(markdown: str, entries: tuple[str, ...], expected: set
         )
 
 
+def assert_preview_entries(page, entries: tuple[str, ...], expected: set[str], expect) -> None:
+    preview = page.locator("#release-draft-preview-body")
+    for entry in entries:
+        if entry in expected:
+            expect(preview).to_contain_text(entry)
+        else:
+            expect(preview).not_to_contain_text(entry)
+
+
+def expected_audience_entries(audience: str, selected: set[str]) -> set[str]:
+    if audience == "user":
+        return selected - {DEVELOPER_ENTRY}
+    return selected
+
+
 def assert_download(page, workspace: Path, expected_markdown: str, label: str) -> None:
     with page.expect_download() as download_event:
         page.locator("#release-draft-download").click()
@@ -248,6 +263,8 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
             response = preview_event.value
             if not response.ok:
                 raise AssertionError(f"Release 预览 API 返回 HTTP {response.status}。")
+            expect(page.locator("#release-draft-status")).to_contain_text("已生成")
+            expect_release_draft_ready(page, expect)
             preview = response.json()
             if set(preview.get("markdowns", {})) != {"user", "developer"}:
                 raise AssertionError("Release 预览没有同时生成用户版和开发者版 Markdown。")
@@ -256,6 +273,13 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 raise AssertionError("Release 预览 API 没有返回两种受众版本的 Markdown 正文。")
 
             entries = (FEATURE_ENTRY, FIX_ENTRY, DEVELOPER_ENTRY)
+            all_selected_entries = set(entries)
+            for audience in ("user", "developer"):
+                assert_entry_presence(
+                    api_markdowns[audience],
+                    entries,
+                    expected_audience_entries(audience, all_selected_entries),
+                )
             section = page.locator(".release-draft-export")
             checkboxes = section.get_by_role("checkbox")
             expect(checkboxes).to_have_count(len(entries))
@@ -267,44 +291,92 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
             clear_button = section.get_by_role("button", name="清空", exact=True)
             expect(all_button).to_be_visible()
             expect(clear_button).to_be_visible()
-            all_button.click()
+            expect(all_button).to_be_disabled()
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/preview")
+                and response.request.post_data_json.get("release_draft") is True
+                and not response.request.post_data_json.get("commits")
+            ) as clear_preview_event:
+                clear_button.click()
+            if not clear_preview_event.value.ok:
+                raise AssertionError("清空发布条目后的 Release 预览 API 请求失败。")
+            clear_markdowns = clear_preview_event.value.json().get("markdowns", {})
+            for audience in ("user", "developer"):
+                assert_entry_presence(clear_markdowns.get(audience, ""), entries, set())
+            expect_selection_count(section, 0, len(entries), expect)
+            for entry in entries:
+                expect(entry_checkbox(section, entry)).not_to_be_checked()
+            expect(all_button).to_be_enabled()
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/preview")
+                and response.request.post_data_json.get("release_draft") is True
+                and len(response.request.post_data_json.get("commits", [])) == len(entries)
+            ) as all_preview_event:
+                all_button.click()
+            if not all_preview_event.value.ok:
+                raise AssertionError("全选发布条目后的 Release 预览 API 请求失败。")
+            all_markdowns = all_preview_event.value.json().get("markdowns", {})
+            for audience in ("user", "developer"):
+                assert_entry_presence(
+                    all_markdowns.get(audience, ""),
+                    entries,
+                    expected_audience_entries(audience, all_selected_entries),
+                )
+            expect_selection_count(section, len(entries), len(entries), expect)
             for entry in entries:
                 expect(entry_checkbox(section, entry)).to_be_checked()
+            expect_release_draft_ready(page, expect)
 
             markdowns: dict[str, str] = {}
             for audience in ("user", "developer"):
                 button = page.locator(f"#release-draft-audience-{audience}")
                 button.click()
                 expect(button).to_have_attribute("aria-pressed", "true")
+                expect_release_draft_ready(page, expect)
                 markdown = page.locator("#release-draft-markdown").input_value()
                 markdowns[audience] = markdown
-                assert_entry_presence(markdown, entries, set(entries))
-                if markdown != api_markdowns[audience]:
-                    raise AssertionError(f"默认全选时，{audience} 版正文与真实预览 API 不一致。")
-                expect(page.locator("#release-draft-preview-body")).to_contain_text(FEATURE_ENTRY)
-                expect(page.locator("#release-draft-preview-body")).to_contain_text(FIX_ENTRY)
-                expect(page.locator("#release-draft-preview-body")).to_contain_text(DEVELOPER_ENTRY)
+                expected = expected_audience_entries(audience, all_selected_entries)
+                assert_entry_presence(markdown, entries, expected)
+                if markdown != all_markdowns[audience]:
+                    raise AssertionError(f"全选后，{audience} 版正文与真实预览 API 不一致。")
+                assert_preview_entries(page, entries, expected, expect)
                 assert_download(page, download_dir, markdown, f"all-{audience}")
 
-            entry_checkbox(section, DEVELOPER_ENTRY).uncheck()
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/preview")
+                and response.request.post_data_json.get("release_draft") is True
+                and len(response.request.post_data_json.get("commits", [])) == 2
+            ) as two_entry_preview_event:
+                entry_checkbox(section, DEVELOPER_ENTRY).uncheck()
+            if not two_entry_preview_event.value.ok:
+                raise AssertionError("取消单个发布条目后的 Release 预览 API 请求失败。")
+            two_entry_markdowns = two_entry_preview_event.value.json().get("markdowns", {})
             expect_selection_count(section, 2, len(entries), expect)
             for audience in ("user", "developer"):
                 button = page.locator(f"#release-draft-audience-{audience}")
                 button.click()
                 expect(button).to_have_attribute("aria-pressed", "true")
                 markdown = page.locator("#release-draft-markdown").input_value()
-                assert_entry_presence(markdown, entries, {FEATURE_ENTRY, FIX_ENTRY})
-                visual_preview = page.locator("#release-draft-preview-body")
-                expect(visual_preview).to_contain_text(FEATURE_ENTRY)
-                expect(visual_preview).to_contain_text(FIX_ENTRY)
-                expect(visual_preview).not_to_contain_text(DEVELOPER_ENTRY)
+                expected = {FEATURE_ENTRY, FIX_ENTRY}
+                assert_entry_presence(markdown, entries, expected)
+                if markdown != two_entry_markdowns[audience]:
+                    raise AssertionError(f"取消单个条目后，{audience} 版正文与真实预览 API 不一致。")
+                assert_preview_entries(page, entries, expected, expect)
                 expect(entry_checkbox(section, FEATURE_ENTRY)).to_be_checked()
                 expect(entry_checkbox(section, FIX_ENTRY)).to_be_checked()
                 expect(entry_checkbox(section, DEVELOPER_ENTRY)).not_to_be_checked()
                 assert_download(page, download_dir, markdown, f"two-{audience}")
                 markdowns[audience] = markdown
 
-            entry_checkbox(section, DEVELOPER_ENTRY).check()
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/preview")
+                and response.request.post_data_json.get("release_draft") is True
+                and len(response.request.post_data_json.get("commits", [])) == len(entries)
+            ) as restored_preview_event:
+                entry_checkbox(section, DEVELOPER_ENTRY).check()
+            if not restored_preview_event.value.ok:
+                raise AssertionError("恢复发布条目后的 Release 预览 API 请求失败。")
+            restored_markdowns = restored_preview_event.value.json().get("markdowns", {})
             expect_selection_count(section, len(entries), len(entries), expect)
             for entry in entries:
                 expect(entry_checkbox(section, entry)).to_be_checked()
@@ -313,11 +385,24 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 button.click()
                 expect(button).to_have_attribute("aria-pressed", "true")
                 markdown = page.locator("#release-draft-markdown").input_value()
-                assert_entry_presence(markdown, entries, set(entries))
-                expect(page.locator("#release-draft-preview-body")).to_contain_text(DEVELOPER_ENTRY)
+                expected = expected_audience_entries(audience, all_selected_entries)
+                assert_entry_presence(markdown, entries, expected)
+                if markdown != restored_markdowns[audience]:
+                    raise AssertionError(f"恢复条目后，{audience} 版正文与真实预览 API 不一致。")
+                assert_preview_entries(page, entries, expected, expect)
                 assert_download(page, download_dir, markdown, f"restored-{audience}")
 
-            clear_button.click()
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/preview")
+                and response.request.post_data_json.get("release_draft") is True
+                and not response.request.post_data_json.get("commits")
+            ) as final_clear_preview_event:
+                clear_button.click()
+            if not final_clear_preview_event.value.ok:
+                raise AssertionError("再次清空发布条目后的 Release 预览 API 请求失败。")
+            final_clear_markdowns = final_clear_preview_event.value.json().get("markdowns", {})
+            for audience in ("user", "developer"):
+                assert_entry_presence(final_clear_markdowns.get(audience, ""), entries, set())
             expect_selection_count(section, 0, len(entries), expect)
             for entry in entries:
                 expect(entry_checkbox(section, entry)).not_to_be_checked()
@@ -345,9 +430,7 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 expect(button).to_have_attribute("aria-pressed", "true")
                 markdown = page.locator("#release-draft-markdown").input_value()
                 assert_entry_presence(markdown, entries, {FEATURE_ENTRY})
-                expect(page.locator("#release-draft-preview-body")).to_contain_text(FEATURE_ENTRY)
-                expect(page.locator("#release-draft-preview-body")).not_to_contain_text(FIX_ENTRY)
-                expect(page.locator("#release-draft-preview-body")).not_to_contain_text(DEVELOPER_ENTRY)
+                assert_preview_entries(page, entries, {FEATURE_ENTRY}, expect)
                 expect(entry_checkbox(section, FEATURE_ENTRY)).to_be_checked()
                 expect(entry_checkbox(section, FIX_ENTRY)).not_to_be_checked()
                 expect(entry_checkbox(section, DEVELOPER_ENTRY)).not_to_be_checked()

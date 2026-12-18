@@ -1616,7 +1616,9 @@
       if (state.releaseDraftBusy || !state.releaseDraftEntryCommits.length) return;
       const hashes = new Set(state.releaseDraftEntryCommits.map((commit) => commit.hash));
       const currentHashes = state.releaseDraftSelectedHashes;
-      if (hashes.size === currentHashes.size && [...hashes].every((hash) => currentHashes.has(hash))) return;
+      const alreadySelected = hashes.size === currentHashes.size
+        && [...hashes].every((hash) => currentHashes.has(hash));
+      if ((checked && alreadySelected) || (!checked && currentHashes.size === 0)) return;
       state.releaseDraftSelectedHashes = checked ? hashes : new Set();
       state.releaseDraftRevision += 1;
       state.releaseDraftFresh = false;
@@ -1949,7 +1951,7 @@
         prerelease_number: Number($("#prerelease-number").value || 1),
         summary: $("#summary").value.trim(),
         installation: $("#installation").value.trim(),
-        body: $("#body").value.trim(),
+        body: selectionRefresh ? "" : $("#body").value.trim(),
         download_url: $("#download-url").value.trim(),
         docs_url: $("#docs-url").value.trim(),
         acknowledgements: $("#acknowledgements").value.trim(),
