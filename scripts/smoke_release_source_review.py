@@ -1,4 +1,4 @@
-"""使用真实 Git 仓库和 Chromium 验证提交来源筛选与原稿保留。"""
+"""使用真实 Git 仓库和 Chromium 验证提交来源筛选、编辑与原稿保留。"""
 
 from __future__ import annotations
 
@@ -76,6 +76,7 @@ def create_repository(repo: Path) -> dict[str, str]:
         "core.hooksPath": "/dev/null",
     }.items():
         git(repo, "config", key, value)
+    git(repo, "remote", "add", "origin", "https://github.com/source-review/smoke.git")
 
     commit_files(repo, (("README.md", "来源审阅烟测项目。\n"),), "chore: 初始化烟测项目")
     git(repo, "tag", FROM_TAG)
@@ -340,6 +341,74 @@ def run_browser(
             if downloaded_bytes != expected_bytes:
                 raise AssertionError("下载文件字节与编辑器当前 Markdown 内容不一致。")
             logging.info("验证完成：下载文件与当前 Markdown 按 UTF-8 字节完全一致。")
+
+            page.goto(f"{base_url}/", wait_until="networkidle")
+            expect(page.locator("#repo")).to_have_value(str(repo))
+            page.locator("#from-tag").fill(FROM_TAG)
+            page.locator("#to-tag").fill(SOURCE_TAG)
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/commits")
+                and response.request.method == "POST"
+            ) as candidates_event:
+                page.locator("#generate").click()
+            candidates_response = candidates_event.value
+            if not candidates_response.ok:
+                raise AssertionError(f"编辑页读取候选提交失败：HTTP {candidates_response.status}。")
+            expect(page.locator("#commit-selection")).to_be_visible()
+            expect(page.locator("#candidate-list")).to_contain_text(SOURCE_SUBJECT)
+            expect(page.locator("#candidate-list")).to_contain_text(DOCS_SUBJECT)
+
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/changed-files")
+                and response.request.method == "POST"
+            ) as changed_files_event:
+                page.locator("#confirm-selection").click()
+            changed_files_response = changed_files_event.value
+            if not changed_files_response.ok:
+                raise AssertionError(f"编辑页读取变更文件失败：HTTP {changed_files_response.status}。")
+            expect(page.locator("#workspace")).to_be_visible()
+            page.locator("#view-files").click()
+            expect(page.locator("#changed-files")).to_contain_text("docs/source-review.md")
+            expect(page.locator("#changed-files")).to_contain_text("src/export.py")
+
+            source_commit = page.locator("#changed-files .file-commit").filter(
+                has_text=SOURCE_SUBJECT
+            )
+            source_details = source_commit.locator("details")
+            expect(source_details.locator("summary")).to_have_text("查看提交原文")
+            source_details.locator("summary").click()
+            expect(source_commit.locator(".file-commit-body")).to_have_text(SOURCE_BODY)
+            logging.info("验证完成：编辑页按文件列出来源，并可展开完整多行提交原文。")
+
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/preview")
+                and response.request.method == "POST"
+                and response.request.post_data_json.get("release_draft") is True
+            ) as release_preview_event:
+                page.locator("#release-draft-generate").click()
+            release_preview_response = release_preview_event.value
+            if not release_preview_response.ok:
+                raise AssertionError(
+                    f"编辑页生成 Release 草稿失败：HTTP {release_preview_response.status}。"
+                )
+            release_editor = page.locator("#release-draft-markdown")
+            expect(release_editor).not_to_have_value("")
+            generated_release_markdown = release_editor.input_value()
+            edited_release_markdown = generated_release_markdown + MANUAL_NOTE
+            release_editor.fill(edited_release_markdown)
+            page.locator("#view-commits").click()
+            page.locator("#view-files").click()
+            expect(release_editor).to_have_value(edited_release_markdown)
+            expect(source_commit.locator(".file-commit-body")).to_have_text(SOURCE_BODY)
+            logging.info("验证完成：切换来源视图及展开正文后，Release 人工编辑仍保留。")
+
+            with page.expect_download() as release_download_event:
+                page.locator("#release-draft-download").click()
+            release_download_event.value.save_as(downloaded_file)
+            if downloaded_file.read_bytes() != edited_release_markdown.encode("utf-8"):
+                raise AssertionError("Release 下载文件字节与编辑器当前 Markdown 内容不一致。")
+            logging.info("验证完成：Release 下载内容与编辑器当前内容按 UTF-8 字节完全一致。")
+            page.screenshot(path=artifacts / "release-editor-source-review.png", full_page=True)
 
             if page_errors or console_errors or failed_requests or http_errors:
                 raise AssertionError(
