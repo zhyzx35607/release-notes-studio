@@ -49,8 +49,10 @@ jobs:
         run: python scripts/smoke_changelog_file.py
       - name: 实跑不兼容变更升级提醒
         run: python scripts/smoke_changelog_breaking_changes.py
-      - name: 实跑分类提交范围草稿预览与导出
+      - name: 实跑既有分类提交范围草稿预览与导出
         run: python scripts/smoke_release_note_categories.py
+      - name: 实跑变更分类提交范围草稿预览与导出
+        run: python scripts/smoke_change_categories.py
       - name: 实跑提交范围贡献者预览与导出
         run: python scripts/smoke_release_contributors.py
       - name: 实跑草稿编辑与脱离 Git 导出

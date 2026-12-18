@@ -147,7 +147,7 @@ release-notes-studio draft-range v1.2.0 v1.3.0 --repo . \
 
 ### 查看提交分类摘要
 
-`commit-summary` 只读汇总 Git 版本范围内的提交分类，并显示短提交哈希；范围不包含起始版本，包含目标版本。`feat`、`fix`、`perf`、`chore` 分别归入「新增功能」「修复」「性能优化」「维护变更」，无匹配前缀的提交归入「其他变更」：
+`commit-summary` 只读汇总 Git 版本范围内的提交分类，并显示短提交哈希；范围不包含起始版本，包含目标版本。`feat`/`feature`、`fix`/`bugfix`/`hotfix`、`perf` 分别归入「新增功能」「修复」「性能优化」；`doc`/`docs`、`chore`、`refactor`、`style`、`test`、`build`、`ci` 归入「维护变更」。没有已识别类型前缀时，会按主题中的「修复」「纠正」「解决」「修正」「新增」「增加」「添加」「支持」「实现」等词识别为「修复」或「新增功能」，其余归入「其他变更」：
 
 ```bash
 release-notes-studio commit-summary <起始版本> <目标版本> --repo <仓库路径>
@@ -464,7 +464,7 @@ release-notes-studio draft-range v1.2.0 v1.3.0 --repo . \
 python scripts/smoke_changelog_file.py
 ```
 
-默认分类与 `generate` 使用相同规则：`feat`/`feature` 前缀归为「新增功能」，`fix`/`bugfix`/`hotfix` 归为「修复」，`perf` 归为「性能优化」，`docs`、`chore`、`refactor`、`style`、`test`、`build` 和 `ci` 等维护前缀归为「维护」。无标准前缀时，主题含「修复」「纠正」「解决」「修正」归为修复；含「新增」「增加」「添加」「支持」「实现」归为新增功能；其余归为其他变更。需要更正单条结果时，用 `--category HASH=分类` 覆盖自动分类。
+默认分类与 `generate` 使用相同规则：`feat`/`feature` 前缀归为「新增功能」，`fix`/`bugfix`/`hotfix` 归为「修复」，`perf` 归为「性能优化」，`docs`、`chore`、`refactor`、`style`、`test`、`build` 和 `ci` 等维护前缀归为「维护」。无标准前缀时，主题含「修复」「纠正」「解决」「修正」归为修复；含「新增」「增加」「添加」「支持」「实现」归为新增功能；其余归为「其他变更」，并保留在草稿中供人工审阅，不会因无法分类而丢弃。自动分类不会推断变更是否破坏兼容性：请在提交主题中使用 `feat!:`、`fix(api)!:` 等标记，或在正文写 `BREAKING CHANGE:` / `BREAKING-CHANGE:`；网页编辑器也可为确认的不兼容条目勾选「破坏性变更」。需要更正单条分类时，用 `--category HASH=分类` 覆盖自动分类。
 
 为避免内部记录意外出现在公开草稿中，`docs`、`refactor`、`test`、`build`、`ci`、`style` 前缀的提交默认标记为隐藏；`chore` 归入「维护」且默认可见。网页可在编辑列表中调整隐藏状态，CLI 可用 `--hide HASH` 隐藏条目。隐藏条目不会写入 Markdown。
 
@@ -699,7 +699,7 @@ release-notes-studio web --repo ./my-project
 
 ## 自定义提交分类
 
-默认按 Conventional Commits 类型分类：`feat` / `feature` 对应「新增功能」，`fix` / `bugfix` / `hotfix` 对应「修复」，`perf` 对应「性能优化」，`chore`、`refactor`、`docs`、`test`、`build`、`ci` 和 `style` 对应「维护」。无法识别的类型默认归入「其他变更」；没有类型前缀的中文提交仍会尝试按「修复」「新增」「支持」等关键词识别，未识别时归入「其他变更」。如需覆盖默认分类或添加自定义分类，可使用 JSON 规则：
+默认按 Conventional Commits 类型分类：`feat` / `feature` 对应「新增功能」，`fix` / `bugfix` / `hotfix` 对应「修复」，`perf` 对应「性能优化」，`chore`、`refactor`、`docs`、`test`、`build`、`ci` 和 `style` 对应「维护」。无法识别的类型默认归入「其他变更」；没有类型前缀的中文提交仍会尝试按「修复」「新增」「支持」等关键词识别，未识别时归入「其他变更」，并保留在草稿中供人工审阅。自动分类不代表兼容性判断；破坏性变更需要在提交主题中用 `feat!:`、`fix(api)!:` 等显式标记，或在正文写 `BREAKING CHANGE:` / `BREAKING-CHANGE:`，网页编辑器也可勾选「破坏性变更」。如需覆盖默认分类或添加自定义分类，可使用 JSON 规则：
 
 创建一个 UTF-8 JSON 规则文件，例如 `release-rules.json`：
 
@@ -729,7 +729,7 @@ release-notes-studio draft-range v1.2.0 v1.3.0 --repo ./my-project \
   --rules release-rules.json --output RELEASE-v1.3.0.md
 ```
 
-自定义分类会作为单独的 Markdown 小节导出。仓库附带可直接复制的 [规则示例](examples/rules.json)。可以运行 `python scripts/smoke_release_note_categories.py`，用临时 Git 仓库检查分类映射、未匹配时的默认分类以及草稿预览和导出。
+自定义分类会作为单独的 Markdown 小节导出。仓库附带可直接复制的 [规则示例](examples/rules.json)。可以运行 `python scripts/smoke_change_categories.py`，用真实临时 Git 仓库检查自动分类、未识别条目保留在草稿中，以及草稿预览和导出；脚本结束后会清理临时仓库，不修改当前仓库。
 
 网页中展开「自定义提交分类规则」，把同样的 JSON 内容粘贴到「规则 JSON」后再读取提交。需要只调整一条提交时，直接修改该条目的分类即可。
 
