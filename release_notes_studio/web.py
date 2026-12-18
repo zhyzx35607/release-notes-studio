@@ -1211,6 +1211,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                             anchor_hash,
                             rules=rules,
                             known_entries=known_entries,
+                            paths=payload.get("path"),
                         ),
                     )
                     return
@@ -1237,6 +1238,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         to_ref,
                         title=title,
                         rules=rules,
+                        paths=payload.get("path"),
                     )
                     if path == "/api/commit-range-draft/load":
                         draft["anchor_hash"] = resolve_commit_hash(repository, to_ref)
