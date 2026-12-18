@@ -94,13 +94,16 @@ class AudienceViewsCoreTest(unittest.TestCase):
                 "subject": "feat: 内部预览功能",
                 "hash": "d" * 40,
                 "user_included": False,
+                "references": [{"title": "内部实现说明", "url": "https://example.com/internal"}],
             }
         ]
 
         views = render_audience_views("v2.0 发布说明", commits)
 
         self.assertNotIn("内部预览功能", views["user"])
+        self.assertNotIn("https://example.com/internal", views["user"])
         self.assertIn("内部预览功能", views["developer"])
+        self.assertIn("[内部实现说明](<https://example.com/internal>)", views["developer"])
 
     def test_performance_and_maintenance_categories_map_to_audience_sections(self) -> None:
         commits = [
