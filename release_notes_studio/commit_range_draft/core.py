@@ -8,7 +8,12 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from ..core import _has_breaking_change, classify_commits, collect_commits
+from ..core import (
+    _has_breaking_change,
+    classify_commits,
+    collect_commits,
+    filter_commits_by_paths,
+)
 
 
 _CATEGORIES = ("新增功能", "修复", "性能优化", "维护", "其他变更")
@@ -46,6 +51,48 @@ def resolve_commit_hash(repo: str | Path, ref: str) -> str:
     if result.returncode:
         raise ValueError(f"无法在仓库中解析版本“{ref}”，请检查标签或提交是否存在")
     return result.stdout.decode("ascii").strip()
+
+
+def _normalize_paths(paths: Sequence[str] | str | None) -> tuple[str, ...]:
+    if paths is None:
+        return ()
+    if isinstance(paths, str):
+        path_values = (paths,)
+    elif isinstance(paths, Sequence) and not isinstance(paths, (bytes, bytearray)):
+        path_values = paths
+    else:
+        raise ValueError("路径筛选必须是文本或文本列表。")
+
+    normalized: list[str] = []
+    for path in path_values:
+        if not isinstance(path, str):
+            raise ValueError("路径筛选中的每项都必须是文本。")
+        path = path.strip()
+        if not path:
+            continue
+        if "\x00" in path or "\\" in path or path.startswith("/") or re.match(r"^[a-z]:", path, re.IGNORECASE):
+            raise ValueError("路径筛选必须是安全的仓库相对路径。")
+        segments = [segment for segment in path.split("/") if segment not in {"", "."}]
+        if ".." in segments:
+            raise ValueError("路径筛选不能包含“..”路径段。")
+        if not segments:
+            return ()
+        normalized.append("/".join(segments))
+    return tuple(normalized)
+
+
+def _select_entries_by_paths(
+    commits: Sequence[Mapping[str, Any]],
+    entries: Sequence[Mapping[str, Any]],
+    paths: Sequence[str],
+) -> list[dict[str, Any]]:
+    if not paths:
+        return [dict(entry) for entry in entries]
+    selected_hashes = {
+        str(commit.get("hash", ""))
+        for commit in filter_commits_by_paths(commits, paths)
+    }
+    return [dict(entry) for entry in entries if str(entry.get("hash", "")) in selected_hashes]
 
 
 def _normalize_entries(
@@ -176,6 +223,7 @@ def read_draft(
     to_ref: str,
     title: str | None = None,
     rules: Sequence[Mapping[str, str]] | Mapping[str, str] | None = None,
+    paths: Sequence[str] | str | None = None,
 ) -> dict[str, Any]:
     """读取两个 Git 标签（或兼容 Git 引用）之间的真实提交并构造草稿条目。
 
@@ -184,8 +232,10 @@ def read_draft(
     if title is not None and (not isinstance(title, str) or not title.strip()):
         raise ValueError("发布说明标题不能为空。")
 
+    selected_paths = _normalize_paths(paths)
     commits = classify_commits(collect_commits(repo, from_ref, to_ref), rules)
-    entries = _normalize_entries(commits)
+    all_entries = _normalize_entries(commits)
+    entries = _select_entries_by_paths(commits, all_entries, selected_paths)
 
     return {
         "from_ref": from_ref,
@@ -201,8 +251,10 @@ def read_new_commits(
     anchor_hash: str,
     rules: Sequence[Mapping[str, str]] | Mapping[str, str] | None = None,
     known_entries: Sequence[Mapping[str, Any]] | None = None,
+    paths: Sequence[str] | str | None = None,
 ) -> dict[str, Any]:
     """读取固定提交锚点之后、当前 HEAD 及之前新增的草稿条目。"""
+    selected_paths = _normalize_paths(paths)
     repo_path = Path(repo).expanduser().resolve()
     if not isinstance(anchor_hash, str) or not _FULL_COMMIT_HASH.fullmatch(anchor_hash):
         raise ValueError(_RESELECT_RANGE_ERROR)
@@ -226,10 +278,11 @@ def read_new_commits(
         raise ValueError(_RESELECT_RANGE_ERROR)
 
     commits = classify_commits(collect_commits(repo_path, resolved_anchor, head_hash), rules)
+    all_entries = _normalize_entries(commits, known_entries=known_entries)
     return {
         "anchor_hash": resolved_anchor,
         "head_hash": head_hash,
-        "entries": _normalize_entries(commits, known_entries=known_entries),
+        "entries": _select_entries_by_paths(commits, all_entries, selected_paths),
     }
 
 
