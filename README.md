@@ -2,7 +2,7 @@
 
 从本地 Git 历史生成可审阅、可编辑的中文发布说明。给定起止标签，工具会读取真实提交，按「新增功能」「修复」「性能优化」「维护」「其他变更」整理草稿；你可以在命令行导出 Markdown，也可以在本地网页中筛选提交、调整分类、修改文字并预览最终内容。
 
-生成和审阅只使用 Python 标准库，在本地完成，无需账号、令牌或外部生成服务。可选的 GitHub Release 发布功能会调用 GitHub API，并使用你已有的 GitHub 凭据。
+项目本体没有第三方 Python 运行时依赖，生成和审阅在本地完成，无需账号、令牌或外部生成服务。读取 Git 历史需要安装 Git。可选的 GitHub Release 发布功能会调用 GitHub API，并使用你已有的 GitHub 凭据。
 
 ## 功能亮点
 
@@ -173,11 +173,20 @@ release-notes-studio web --repo .
 
 完整 Release 草稿生成后，发布条目默认全部选中；可用「全选」或「清空」批量调整，列表会显示选中数量。调整勾选后，当前版本的 Markdown 和可视预览会同步更新；在普通读者版与维护者版之间切换时，条目勾选状态会保留。清空选择后不会导出空条目内容。
 
-可运行以下命令验证发布条目选择、预览同步和空选择导出行为：
+该浏览器冒烟脚本除项目所需的 Python 3.10 或更高版本和 Git 外，还需要 Playwright Python 包及其 Chromium 浏览器。它们不会随项目安装。先在上文项目虚拟环境中安装 Playwright；如果 `/root/.cache/ms-playwright` 中已有浏览器，就通过 `PLAYWRIGHT_BROWSERS_PATH` 复用，否则安装 Chromium，再运行脚本：
 
 ```bash
-python scripts/smoke_selected_release_entries.py
+python -m pip install playwright
+if [ -d /root/.cache/ms-playwright ]; then
+  PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright \
+    python scripts/smoke_selected_release_entries.py
+else
+  python -m playwright install chromium
+  python scripts/smoke_selected_release_entries.py
+fi
 ```
+
+首次安装浏览器需要网络连接。脚本使用 Playwright 的无头 Chromium，在临时 Git 仓库中验证发布条目选择、预览同步和下载行为；成功时会在系统临时目录保留截图和下载证据。
 
 继续其他工作或离开页面前，点击「保存草稿」。之后填写相同的起止标签并点击「打开草稿」，即可恢复已保存内容并继续编辑。需要更换端口时加入 `--port 8080`。网页无需单独部署服务或配置外部 API。
 

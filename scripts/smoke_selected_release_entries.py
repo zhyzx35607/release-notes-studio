@@ -177,6 +177,30 @@ def assert_entry_presence(markdown: str, entries: tuple[str, ...], expected: set
         )
 
 
+def assert_request_selection(response, expected_subjects: set[str]) -> None:
+    request = response.request.post_data_json
+    commits = request.get("commits")
+    if not isinstance(commits, list) or any(not isinstance(commit, dict) for commit in commits):
+        raise AssertionError("Release 预览请求没有提交有效的发布条目列表。")
+    actual_subjects = {commit.get("subject") for commit in commits}
+    if actual_subjects != expected_subjects:
+        raise AssertionError(
+            f"Release 预览请求提交的条目不符合选择：预期 {sorted(expected_subjects)}，"
+            f"实际 {sorted(actual_subjects)}。"
+        )
+
+
+def response_markdowns(response, label: str) -> dict[str, str]:
+    markdowns = response.json().get("markdowns")
+    if (
+        not isinstance(markdowns, dict)
+        or set(markdowns) != {"user", "developer"}
+        or not all(isinstance(markdowns[audience], str) for audience in ("user", "developer"))
+    ):
+        raise AssertionError(f"{label} Release 预览 API 未返回两种受众版本的 Markdown 正文。")
+    return markdowns
+
+
 def assert_preview_entries(page, entries: tuple[str, ...], expected: set[str], expect) -> None:
     preview = page.locator("#release-draft-preview-body")
     for entry in entries:
@@ -214,6 +238,11 @@ def assert_download(page, workspace: Path, expected_markdown: str, label: str) -
         raise AssertionError(f"{label} 下载内容与当前 Release Markdown 不一致。")
 
 
+def save_evidence_screenshot(page, path: Path) -> None:
+    page.add_style_tag(content="#repo { color: transparent !important; }")
+    page.screenshot(path=str(path), full_page=True)
+
+
 def expect_release_draft_ready(page, expect) -> None:
     button = page.locator("#release-draft-generate")
     try:
@@ -247,7 +276,8 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
         )
         try:
             page.goto(base_url, wait_until="networkidle")
-            expect(page.locator("#repo")).to_have_value(str(repo))
+            if page.locator("#repo").input_value() != str(repo):
+                raise AssertionError("网页服务未使用烟测创建的临时 Git 仓库。")
             page.locator("#from-tag").fill(FROM_TAG)
             page.locator("#to-tag").fill(TO_TAG)
             page.locator("#generate").click()
@@ -274,14 +304,13 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
             response = preview_event.value
             if not response.ok:
                 raise AssertionError(f"Release 预览 API 返回 HTTP {response.status}。")
+            assert_request_selection(
+                response,
+                {FEATURE_SUBJECT, FIX_SUBJECT, DEVELOPER_SUBJECT},
+            )
             expect(page.locator("#release-draft-status")).to_contain_text("已生成")
             expect_release_draft_ready(page, expect)
-            preview = response.json()
-            if set(preview.get("markdowns", {})) != {"user", "developer"}:
-                raise AssertionError("Release 预览没有同时生成用户版和开发者版 Markdown。")
-            api_markdowns = preview["markdowns"]
-            if not all(isinstance(api_markdowns[audience], str) for audience in ("user", "developer")):
-                raise AssertionError("Release 预览 API 没有返回两种受众版本的 Markdown 正文。")
+            api_markdowns = response_markdowns(response, "初始")
 
             entries = (FEATURE_ENTRY, FIX_ENTRY, DEVELOPER_ENTRY)
             all_selected_entries = set(entries)
@@ -312,9 +341,10 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 clear_button.click()
             if not clear_preview_event.value.ok:
                 raise AssertionError("清空发布条目后的 Release 预览 API 请求失败。")
+            assert_request_selection(clear_preview_event.value, set())
             if clear_preview_event.value.request.post_data_json.get("summary") != "":
                 raise AssertionError("自动生成的摘要不应作为手工摘要提交给空选择预览。")
-            clear_markdowns = clear_preview_event.value.json().get("markdowns", {})
+            clear_markdowns = response_markdowns(clear_preview_event.value, "清空选择后")
             assert_draft_summary(clear_preview_event.value, page, entries, set(), expect)
             for audience in ("user", "developer"):
                 assert_entry_presence(clear_markdowns.get(audience, ""), entries, set())
@@ -330,7 +360,11 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 all_button.click()
             if not all_preview_event.value.ok:
                 raise AssertionError("全选发布条目后的 Release 预览 API 请求失败。")
-            all_markdowns = all_preview_event.value.json().get("markdowns", {})
+            assert_request_selection(
+                all_preview_event.value,
+                {FEATURE_SUBJECT, FIX_SUBJECT, DEVELOPER_SUBJECT},
+            )
+            all_markdowns = response_markdowns(all_preview_event.value, "全选后")
             for audience in ("user", "developer"):
                 assert_entry_presence(
                     all_markdowns.get(audience, ""),
@@ -355,7 +389,7 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 if markdown != all_markdowns[audience]:
                     raise AssertionError(f"全选后，{audience} 版正文与真实预览 API 不一致。")
                 assert_preview_entries(page, entries, expected, expect)
-                assert_download(page, download_dir, markdown, f"all-{audience}")
+                assert_download(page, download_dir, all_markdowns[audience], f"all-{audience}")
 
             with page.expect_response(
                 lambda response: response.url.endswith("/api/preview")
@@ -365,10 +399,11 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 entry_checkbox(section, DEVELOPER_ENTRY).uncheck()
             if not two_entry_preview_event.value.ok:
                 raise AssertionError("取消单个发布条目后的 Release 预览 API 请求失败。")
+            assert_request_selection(two_entry_preview_event.value, {FEATURE_SUBJECT, FIX_SUBJECT})
             if two_entry_preview_event.value.request.post_data_json.get("summary") != "":
                 raise AssertionError("自动生成的摘要不应作为手工摘要提交给条目选择预览。")
             assert_draft_summary(two_entry_preview_event.value, page, entries, {FEATURE_ENTRY, FIX_ENTRY}, expect)
-            two_entry_markdowns = two_entry_preview_event.value.json().get("markdowns", {})
+            two_entry_markdowns = response_markdowns(two_entry_preview_event.value, "部分选择后")
             expect_selection_count(section, 2, len(entries), expect)
             for audience in ("user", "developer"):
                 button = page.locator(f"#release-draft-audience-{audience}")
@@ -383,7 +418,7 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 expect(entry_checkbox(section, FEATURE_ENTRY)).to_be_checked()
                 expect(entry_checkbox(section, FIX_ENTRY)).to_be_checked()
                 expect(entry_checkbox(section, DEVELOPER_ENTRY)).not_to_be_checked()
-                assert_download(page, download_dir, markdown, f"two-{audience}")
+                assert_download(page, download_dir, two_entry_markdowns[audience], f"two-{audience}")
                 markdowns[audience] = markdown
 
             with page.expect_response(
@@ -394,8 +429,12 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 entry_checkbox(section, DEVELOPER_ENTRY).check()
             if not restored_preview_event.value.ok:
                 raise AssertionError("恢复发布条目后的 Release 预览 API 请求失败。")
+            assert_request_selection(
+                restored_preview_event.value,
+                {FEATURE_SUBJECT, FIX_SUBJECT, DEVELOPER_SUBJECT},
+            )
             assert_draft_summary(restored_preview_event.value, page, entries, all_selected_entries, expect)
-            restored_markdowns = restored_preview_event.value.json().get("markdowns", {})
+            restored_markdowns = response_markdowns(restored_preview_event.value, "恢复选择后")
             expect_selection_count(section, len(entries), len(entries), expect)
             for entry in entries:
                 expect(entry_checkbox(section, entry)).to_be_checked()
@@ -409,7 +448,7 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 if markdown != restored_markdowns[audience]:
                     raise AssertionError(f"恢复条目后，{audience} 版正文与真实预览 API 不一致。")
                 assert_preview_entries(page, entries, expected, expect)
-                assert_download(page, download_dir, markdown, f"restored-{audience}")
+                assert_download(page, download_dir, restored_markdowns[audience], f"restored-{audience}")
 
             with page.expect_response(
                 lambda response: response.url.endswith("/api/preview")
@@ -419,8 +458,9 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 clear_button.click()
             if not final_clear_preview_event.value.ok:
                 raise AssertionError("再次清空发布条目后的 Release 预览 API 请求失败。")
+            assert_request_selection(final_clear_preview_event.value, set())
             assert_draft_summary(final_clear_preview_event.value, page, entries, set(), expect)
-            final_clear_markdowns = final_clear_preview_event.value.json().get("markdowns", {})
+            final_clear_markdowns = response_markdowns(final_clear_preview_event.value, "再次清空选择后")
             for audience in ("user", "developer"):
                 assert_entry_presence(final_clear_markdowns.get(audience, ""), entries, set())
             expect_selection_count(section, 0, len(entries), expect)
@@ -434,13 +474,15 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 button = page.locator(f"#release-draft-audience-{audience}")
                 button.click()
                 expect(button).to_have_attribute("aria-pressed", "true")
+                if page.locator("#release-draft-markdown").input_value() != final_clear_markdowns[audience]:
+                    raise AssertionError(f"空选择时，{audience} 版正文与真实预览 API 不一致。")
                 expect(section).to_contain_text(empty_selection_hint)
                 expect(page.locator("#release-draft-copy")).to_be_disabled()
                 expect(page.locator("#release-draft-download")).to_be_disabled()
                 visual_preview = page.locator("#release-draft-preview-body")
                 for entry in entries:
                     expect(visual_preview).not_to_contain_text(entry)
-            page.screenshot(path=str(evidence_dir / "empty-selection.png"), full_page=True)
+            save_evidence_screenshot(page, evidence_dir / "empty-selection.png")
 
             with page.expect_response(
                 lambda response: response.url.endswith("/api/preview")
@@ -450,7 +492,9 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 entry_checkbox(section, FEATURE_ENTRY).check()
             if not single_entry_preview_event.value.ok:
                 raise AssertionError("选择单个发布条目后的 Release 预览 API 请求失败。")
+            assert_request_selection(single_entry_preview_event.value, {FEATURE_SUBJECT})
             assert_draft_summary(single_entry_preview_event.value, page, entries, {FEATURE_ENTRY}, expect)
+            single_entry_markdowns = response_markdowns(single_entry_preview_event.value, "单条选择后")
             expect_selection_count(section, 1, len(entries), expect)
             for audience in ("user", "developer"):
                 button = page.locator(f"#release-draft-audience-{audience}")
@@ -458,11 +502,13 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 expect(button).to_have_attribute("aria-pressed", "true")
                 markdown = page.locator("#release-draft-markdown").input_value()
                 assert_entry_presence(markdown, entries, {FEATURE_ENTRY})
+                if markdown != single_entry_markdowns[audience]:
+                    raise AssertionError(f"单条选择后，{audience} 版正文与真实预览 API 不一致。")
                 assert_preview_entries(page, entries, {FEATURE_ENTRY}, expect)
                 expect(entry_checkbox(section, FEATURE_ENTRY)).to_be_checked()
                 expect(entry_checkbox(section, FIX_ENTRY)).not_to_be_checked()
                 expect(entry_checkbox(section, DEVELOPER_ENTRY)).not_to_be_checked()
-                assert_download(page, download_dir, markdown, f"one-{audience}")
+                assert_download(page, download_dir, single_entry_markdowns[audience], f"one-{audience}")
 
             manual_summary = "本次发布的手工摘要应在条目切换后保留。"
             page.locator("#summary").fill(manual_summary)
@@ -488,13 +534,17 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 entry_checkbox(section, DEVELOPER_ENTRY).uncheck()
             if not manual_summary_selection_event.value.ok:
                 raise AssertionError("保留手工摘要的 Release 条目切换 API 请求失败。")
+            assert_request_selection(
+                manual_summary_selection_event.value,
+                {FEATURE_SUBJECT, FIX_SUBJECT},
+            )
             if manual_summary_selection_event.value.request.post_data_json.get("summary") != manual_summary:
                 raise AssertionError("条目切换时没有保留手工编辑的发布摘要。")
             expect(page.locator("#summary")).to_have_value(manual_summary)
             if manual_summary_selection_event.value.json().get("draft", {}).get("summary") != manual_summary:
                 raise AssertionError("条目切换后的 Release 预览 API 未保留手工编辑的发布摘要。")
 
-            page.screenshot(path=str(evidence_dir / "single-entry-selection.png"), full_page=True)
+            save_evidence_screenshot(page, evidence_dir / "single-entry-selection.png")
             if console_errors or page_errors or http_errors:
                 raise AssertionError(
                     "浏览器运行异常："
@@ -531,7 +581,22 @@ def smoke_test() -> Path:
             if browser_error is not None:
                 raise RuntimeError(f"临时 Git 历史保持不变；{browser_error}") from browser_error
     except Exception as error:
-        raise RuntimeError(f"{error}\n截图与下载证据保留在：{evidence}") from error
+        error_message = str(error)
+        for temporary_path in sorted({str(temp_root), str(temp_root.resolve())}, key=len, reverse=True):
+            error_message = error_message.replace(temporary_path, "<系统临时目录>")
+        existing_screenshots = [
+            Path(evidence.name) / name
+            for name in ("empty-selection.png", "single-entry-selection.png")
+            if (evidence / name).exists()
+        ]
+        if existing_screenshots:
+            evidence_message = (
+                "截图路径（相对系统临时目录）："
+                + ", ".join(str(path) for path in existing_screenshots)
+            )
+        else:
+            evidence_message = f"截图尚未生成；证据目录（相对系统临时目录）：{evidence.name}"
+        raise RuntimeError(f"{error_message}\n{evidence_message}") from error
     return evidence
 
 
@@ -539,10 +604,16 @@ def main() -> int:
     try:
         evidence = smoke_test()
     except (AssertionError, OSError, RuntimeError, subprocess.SubprocessError, ValueError, KeyError) as error:
-        print(f"Release 发布条目选择冒烟验证失败：{error}", file=sys.stderr)
+        print(f"Release 发布条目选择冒烟验证失败：{error}\n退出码：1", file=sys.stderr)
         return 1
 
-    print(f"Release 条目全选、清空、受众切换、预览同步和下载冒烟验证通过。证据：{evidence}")
+    screenshot_paths = ", ".join(
+        str(Path(evidence.name) / filename)
+        for filename in ("empty-selection.png", "single-entry-selection.png")
+    )
+    print("Release 条目全选、清空、受众切换、预览同步和下载冒烟验证通过。")
+    print(f"退出码：0")
+    print(f"截图路径（相对系统临时目录）：{screenshot_paths}")
     return 0
 
 
