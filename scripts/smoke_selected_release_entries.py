@@ -227,15 +227,27 @@ def expected_audience_entries(audience: str, selected: set[str]) -> set[str]:
     return selected
 
 
-def assert_download(page, workspace: Path, expected_markdown: str, label: str) -> None:
+def assert_download(
+    page,
+    workspace: Path,
+    expected_markdown: str,
+    label: str,
+    selection_label: str,
+    audience: str,
+) -> None:
+    preview_markdown = page.locator("#release-draft-markdown").input_value()
+    if preview_markdown != expected_markdown:
+        raise AssertionError(f"{selection_label} 后，{audience} 版页面预览与 API 正文不一致。")
     with page.expect_download() as download_event:
         page.locator("#release-draft-download").click()
     download = download_event.value
     destination = workspace / f"{label}-{download.suggested_filename}"
     download.save_as(destination)
-    downloaded_markdown = destination.read_text(encoding="utf-8")
-    if downloaded_markdown != expected_markdown:
-        raise AssertionError(f"{label} 下载内容与当前 Release Markdown 不一致。")
+    downloaded_markdown = destination.read_bytes()
+    expected_bytes = expected_markdown.encode("utf-8")
+    if downloaded_markdown != expected_bytes:
+        raise AssertionError(f"{selection_label} / {audience} 下载内容与 API 正文不逐字节一致。")
+    print(f"PASS: {selection_label} / {audience} 下载与预览逐字节一致")
 
 
 def save_evidence_screenshot(page, path: Path) -> None:
@@ -389,7 +401,14 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 if markdown != all_markdowns[audience]:
                     raise AssertionError(f"全选后，{audience} 版正文与真实预览 API 不一致。")
                 assert_preview_entries(page, entries, expected, expect)
-                assert_download(page, download_dir, all_markdowns[audience], f"all-{audience}")
+                assert_download(
+                    page,
+                    download_dir,
+                    all_markdowns[audience],
+                    f"all-{audience}",
+                    "全选",
+                    audience,
+                )
 
             with page.expect_response(
                 lambda response: response.url.endswith("/api/preview")
@@ -418,7 +437,14 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 expect(entry_checkbox(section, FEATURE_ENTRY)).to_be_checked()
                 expect(entry_checkbox(section, FIX_ENTRY)).to_be_checked()
                 expect(entry_checkbox(section, DEVELOPER_ENTRY)).not_to_be_checked()
-                assert_download(page, download_dir, two_entry_markdowns[audience], f"two-{audience}")
+                assert_download(
+                    page,
+                    download_dir,
+                    two_entry_markdowns[audience],
+                    f"two-{audience}",
+                    "部分选择",
+                    audience,
+                )
                 markdowns[audience] = markdown
 
             with page.expect_response(
@@ -448,7 +474,14 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 if markdown != restored_markdowns[audience]:
                     raise AssertionError(f"恢复条目后，{audience} 版正文与真实预览 API 不一致。")
                 assert_preview_entries(page, entries, expected, expect)
-                assert_download(page, download_dir, restored_markdowns[audience], f"restored-{audience}")
+                assert_download(
+                    page,
+                    download_dir,
+                    restored_markdowns[audience],
+                    f"restored-{audience}",
+                    "恢复全选",
+                    audience,
+                )
 
             with page.expect_response(
                 lambda response: response.url.endswith("/api/preview")
@@ -482,6 +515,7 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 visual_preview = page.locator("#release-draft-preview-body")
                 for entry in entries:
                     expect(visual_preview).not_to_contain_text(entry)
+                print(f"PASS: 空选 / {audience} 预览一致，下载按钮禁用（无下载）")
             save_evidence_screenshot(page, evidence_dir / "empty-selection.png")
 
             with page.expect_response(
@@ -508,7 +542,14 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 expect(entry_checkbox(section, FEATURE_ENTRY)).to_be_checked()
                 expect(entry_checkbox(section, FIX_ENTRY)).not_to_be_checked()
                 expect(entry_checkbox(section, DEVELOPER_ENTRY)).not_to_be_checked()
-                assert_download(page, download_dir, single_entry_markdowns[audience], f"one-{audience}")
+                assert_download(
+                    page,
+                    download_dir,
+                    single_entry_markdowns[audience],
+                    f"one-{audience}",
+                    "单条选择",
+                    audience,
+                )
 
             manual_summary = "本次发布的手工摘要应在条目切换后保留。"
             page.locator("#summary").fill(manual_summary)
