@@ -2466,7 +2466,11 @@
         const data = await requestJson("/api/contributors", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...range, ...(selectedCommits ? { commits: selectedCommits } : {}) })
+          body: JSON.stringify({
+            repo: $("#repo").value.trim() || ".",
+            ...range,
+            ...(selectedCommits ? { commits: selectedCommits } : {})
+          })
         });
         if (requestId !== state.contributorRequestId || !sameContributorRange(range, currentMarkdownRange())) return;
         state.contributorsRange = range;
@@ -2500,6 +2504,7 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          repo: $("#repo").value.trim() || ".",
           ...range,
           ...(sameMarkdownRange(state.selectionRange, range)
             ? { commits: state.commits.filter((commit) => commit.included !== false) }
@@ -2520,6 +2525,7 @@
       await illustratedDraftReady;
       const rules = JSON.parse($("#rules").value || "[]");
       const payload = {
+        repo: $("#repo").value.trim() || ".",
         from_tag: $("#from-tag").value.trim(),
         to_tag: $("#to-tag").value.trim(),
         rules
@@ -2546,7 +2552,7 @@
           requestJson("/api/contributors", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(range)
+            body: JSON.stringify({ repo: $("#repo").value.trim() || ".", ...range })
           })
         ]);
       } catch (error) {
@@ -2615,6 +2621,7 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          repo: $("#repo").value.trim() || ".",
           ...range,
           commits: allCommits
         })
@@ -3102,6 +3109,7 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          repo: $("#repo").value.trim() || ".",
           from_tag: $("#from-tag").value.trim(),
           to_tag: $("#to-tag").value.trim(),
           title: $("#title").value.trim(),

@@ -140,7 +140,7 @@ class AudienceViewsSmokeTest(unittest.TestCase):
                 })
 
                 loaded = post("/api/commits", {
-                    "repo": "/不存在的外部仓库", "from_tag": "v1.0.0", "to_tag": "v2.0.0", "rules": [],
+                    "repo": str(repo), "from_tag": "v1.0.0", "to_tag": "v2.0.0", "rules": [],
                 })
                 commits = loaded["commits"]
                 self.assertEqual(len(commits), 3)

@@ -1429,7 +1429,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     self._send_json(200, compare_refs(repository, from_ref, to_ref, rules))
                     return
                 if path == "/api/timeline/detail":
-                    repository = self._repo_for()
+                    repository = self._repo_for(payload.get("repo"))
                     requested_version = payload.get("version")
                     if not isinstance(requested_version, str) or not requested_version.strip():
                         raise ValueError("请提供要查看的版本号。")
@@ -1572,7 +1572,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     })
                     return
                 if path == "/api/commits":
-                    repository = self._repo_for()
+                    repository = self._repo_for(payload.get("repo"))
                     commits = list_candidates(
                         repository,
                         str(payload.get("from_tag", "")),
@@ -1586,7 +1586,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     self._send_json(200, {"commits": public_commits, "candidate_count": len(commits)})
                     return
                 if path == "/api/contributors":
-                    repository = self._repo_for()
+                    repository = self._repo_for(payload.get("repo"))
                     from_tag = str(payload.get("from_tag", ""))
                     to_tag = str(payload.get("to_tag", ""))
                     if "commits" in payload:
@@ -1613,7 +1613,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     })
                     return
                 if path == "/api/changed-files":
-                    repository = self._repo_for()
+                    repository = self._repo_for(payload.get("repo"))
                     from_tag = str(payload.get("from_tag", ""))
                     to_tag = str(payload.get("to_tag", ""))
                     if "commits" in payload:
@@ -1740,7 +1740,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     })
                     return
                 if path == "/api/preview":
-                    repository = self._repo_for()
+                    repository = self._repo_for(payload.get("repo"))
                     commits = payload.get("commits") or []
                     if not isinstance(commits, list) or any(not isinstance(item, dict) for item in commits):
                         raise ValueError("提交列表格式无效。")
@@ -1872,7 +1872,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     })
                     return
                 if path == "/api/checklist/preview":
-                    repository = self._repo_for()
+                    repository = self._repo_for(payload.get("repo"))
                     items = payload.get("items") or []
                     if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
                         raise ValueError("发布条目列表格式无效。")
