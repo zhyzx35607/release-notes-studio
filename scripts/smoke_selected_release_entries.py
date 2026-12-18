@@ -186,6 +186,17 @@ def assert_preview_entries(page, entries: tuple[str, ...], expected: set[str], e
             expect(preview).not_to_contain_text(entry)
 
 
+def assert_draft_summary(response, page, entries: tuple[str, ...], expected: set[str], expect) -> str:
+    summary = response.json().get("draft", {}).get("summary")
+    if not isinstance(summary, str) or not summary.strip():
+        raise AssertionError("Release 预览 API 未返回有效的发布摘要。")
+    expect(page.locator("#summary")).to_have_value(summary)
+    stale_entries = {entry for entry in entries if entry in summary} - expected
+    if stale_entries:
+        raise AssertionError(f"发布摘要包含未选择的条目：{sorted(stale_entries)}。")
+    return summary
+
+
 def expected_audience_entries(audience: str, selected: set[str]) -> set[str]:
     if audience == "user":
         return selected - {DEVELOPER_ENTRY}
@@ -274,6 +285,7 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
 
             entries = (FEATURE_ENTRY, FIX_ENTRY, DEVELOPER_ENTRY)
             all_selected_entries = set(entries)
+            assert_draft_summary(response, page, entries, all_selected_entries, expect)
             for audience in ("user", "developer"):
                 assert_entry_presence(
                     api_markdowns[audience],
@@ -300,7 +312,10 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 clear_button.click()
             if not clear_preview_event.value.ok:
                 raise AssertionError("清空发布条目后的 Release 预览 API 请求失败。")
+            if clear_preview_event.value.request.post_data_json.get("summary") != "":
+                raise AssertionError("自动生成的摘要不应作为手工摘要提交给空选择预览。")
             clear_markdowns = clear_preview_event.value.json().get("markdowns", {})
+            assert_draft_summary(clear_preview_event.value, page, entries, set(), expect)
             for audience in ("user", "developer"):
                 assert_entry_presence(clear_markdowns.get(audience, ""), entries, set())
             expect_selection_count(section, 0, len(entries), expect)
@@ -350,6 +365,9 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 entry_checkbox(section, DEVELOPER_ENTRY).uncheck()
             if not two_entry_preview_event.value.ok:
                 raise AssertionError("取消单个发布条目后的 Release 预览 API 请求失败。")
+            if two_entry_preview_event.value.request.post_data_json.get("summary") != "":
+                raise AssertionError("自动生成的摘要不应作为手工摘要提交给条目选择预览。")
+            assert_draft_summary(two_entry_preview_event.value, page, entries, {FEATURE_ENTRY, FIX_ENTRY}, expect)
             two_entry_markdowns = two_entry_preview_event.value.json().get("markdowns", {})
             expect_selection_count(section, 2, len(entries), expect)
             for audience in ("user", "developer"):
@@ -376,6 +394,7 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 entry_checkbox(section, DEVELOPER_ENTRY).check()
             if not restored_preview_event.value.ok:
                 raise AssertionError("恢复发布条目后的 Release 预览 API 请求失败。")
+            assert_draft_summary(restored_preview_event.value, page, entries, all_selected_entries, expect)
             restored_markdowns = restored_preview_event.value.json().get("markdowns", {})
             expect_selection_count(section, len(entries), len(entries), expect)
             for entry in entries:
@@ -400,6 +419,7 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 clear_button.click()
             if not final_clear_preview_event.value.ok:
                 raise AssertionError("再次清空发布条目后的 Release 预览 API 请求失败。")
+            assert_draft_summary(final_clear_preview_event.value, page, entries, set(), expect)
             final_clear_markdowns = final_clear_preview_event.value.json().get("markdowns", {})
             for audience in ("user", "developer"):
                 assert_entry_presence(final_clear_markdowns.get(audience, ""), entries, set())
@@ -422,7 +442,15 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                     expect(visual_preview).not_to_contain_text(entry)
             page.screenshot(path=str(evidence_dir / "empty-selection.png"), full_page=True)
 
-            entry_checkbox(section, FEATURE_ENTRY).check()
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/preview")
+                and response.request.post_data_json.get("release_draft") is True
+                and len(response.request.post_data_json.get("commits", [])) == 1
+            ) as single_entry_preview_event:
+                entry_checkbox(section, FEATURE_ENTRY).check()
+            if not single_entry_preview_event.value.ok:
+                raise AssertionError("选择单个发布条目后的 Release 预览 API 请求失败。")
+            assert_draft_summary(single_entry_preview_event.value, page, entries, {FEATURE_ENTRY}, expect)
             expect_selection_count(section, 1, len(entries), expect)
             for audience in ("user", "developer"):
                 button = page.locator(f"#release-draft-audience-{audience}")
@@ -435,6 +463,36 @@ def run_browser(repo: Path, download_dir: Path, evidence_dir: Path, base_url: st
                 expect(entry_checkbox(section, FIX_ENTRY)).not_to_be_checked()
                 expect(entry_checkbox(section, DEVELOPER_ENTRY)).not_to_be_checked()
                 assert_download(page, download_dir, markdown, f"one-{audience}")
+
+            manual_summary = "本次发布的手工摘要应在条目切换后保留。"
+            page.locator("#summary").fill(manual_summary)
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/preview")
+                and response.request.post_data_json.get("release_draft") is True
+                and response.request.post_data_json.get("summary") == manual_summary
+            ) as manual_summary_preview_event:
+                page.locator("#release-draft-generate").click()
+            if not manual_summary_preview_event.value.ok:
+                raise AssertionError("生成手工摘要 Release 预览的 API 请求失败。")
+            if manual_summary_preview_event.value.request.post_data_json.get("summary") != manual_summary:
+                raise AssertionError("生成 Release 预览时没有保留手工编辑的发布摘要。")
+            expect(page.locator("#summary")).to_have_value(manual_summary)
+            if manual_summary_preview_event.value.json().get("draft", {}).get("summary") != manual_summary:
+                raise AssertionError("Release 预览 API 未保留手工编辑的发布摘要。")
+
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/preview")
+                and response.request.post_data_json.get("release_draft") is True
+                and len(response.request.post_data_json.get("commits", [])) == 2
+            ) as manual_summary_selection_event:
+                entry_checkbox(section, DEVELOPER_ENTRY).uncheck()
+            if not manual_summary_selection_event.value.ok:
+                raise AssertionError("保留手工摘要的 Release 条目切换 API 请求失败。")
+            if manual_summary_selection_event.value.request.post_data_json.get("summary") != manual_summary:
+                raise AssertionError("条目切换时没有保留手工编辑的发布摘要。")
+            expect(page.locator("#summary")).to_have_value(manual_summary)
+            if manual_summary_selection_event.value.json().get("draft", {}).get("summary") != manual_summary:
+                raise AssertionError("条目切换后的 Release 预览 API 未保留手工编辑的发布摘要。")
 
             page.screenshot(path=str(evidence_dir / "single-entry-selection.png"), full_page=True)
             if console_errors or page_errors or http_errors:

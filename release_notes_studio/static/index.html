@@ -1949,7 +1949,7 @@
         release_date: $("#release-date").value,
         prerelease_stage: $("#prerelease-stage").value,
         prerelease_number: Number($("#prerelease-number").value || 1),
-        summary: $("#summary").value.trim(),
+        summary: state.manualDraftFields.summary ? $("#summary").value.trim() : "",
         installation: $("#installation").value.trim(),
         body: selectionRefresh ? "" : $("#body").value.trim(),
         download_url: $("#download-url").value.trim(),
@@ -1996,6 +1996,9 @@
           : { ...state.releaseDraftMarkdowns };
         state.releaseDraftRange = currentMarkdownRange();
         state.releaseDraftTitle = data.draft?.title || payload.title || "release-notes";
+        if (!state.manualDraftFields.summary && typeof data.draft?.summary === "string") {
+          $("#summary").value = data.draft.summary;
+        }
         if (!selectionRefresh) {
           state.releaseDraftEntryCommits = selectedCommits.map((commit) => ({
             ...commit,
