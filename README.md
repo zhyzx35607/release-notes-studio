@@ -82,7 +82,7 @@ release-notes-studio generate v1.2.0 v1.3.0 --repo . \
   --output RELEASE-v1.3.0-api-web.md
 ```
 
-输出会分别标明「Git 提交范围」和「目录范围」：前者仍是起始版本不含、目标版本包含的 Git 范围，后者显示所选目录。重复的 `--path` 是提交级筛选，提交只要触及任一目标目录就会纳入；跨目录提交会完整保留且只列一次，不会按目录裁切或拆分。`--type` 可与目录筛选叠加，进一步限定导出的提交类型。目录范围内没有提交时会提示「指定目录范围内没有提交。」；目录范围有提交、但所选类型没有匹配时会提示「所选类型没有匹配的提交。」。
+输出会分别标明「Git 提交范围」和「目录范围」：前者仍是起始版本不含、目标版本包含的 Git 范围，后者显示所选目录。重复的 `--path` 按目录并集进行提交级筛选，提交只要触及任一目标目录就会纳入；跨目录提交会完整保留且只列一次，不会按目录裁切或拆分。`--type` 可与目录筛选叠加，进一步限定导出的提交类型。省略所有 `--path` 时默认包含整个仓库，输出目录范围为「整个仓库」。目录范围内没有提交时会提示「指定目录范围内没有提交。」；目录范围有提交、但所选类型没有匹配时会提示「所选类型没有匹配的提交。」。
 
 需要逐条修改标题、分类或隐藏提交时，使用 `draft-range`（`tag-range` 为同一命令的别名）：
 
@@ -749,8 +749,8 @@ release-notes overview examples/component-overview/client.md \
   examples/component-overview/server.md examples/component-overview/cli.md \
   --component 客户端 --component 服务端 --component 命令行工具 \
   --order 1,0,2 --title "产品 2.4.0 版本总览" --date 2026-12-12 \
-  --summary "三个组件同步更新。" --output /tmp/产品-2.4.0-总览.md
-cat /tmp/产品-2.4.0-总览.md
+  --summary "三个组件同步更新。" --output 产品-2.4.0-总览.md
+cat 产品-2.4.0-总览.md
 ```
 
 这条命令会把服务端、客户端、命令行工具按 `1,0,2` 顺序输出；检查结果应包含三个二级组件标题、各自的版本和条目数量，并保留每份草稿中的下载和文档两个链接（总计六个）。
@@ -912,18 +912,6 @@ python scripts/smoke_tag_range_release_notes.py
 ```
 
 脚本会创建真实临时 Git 仓库和附注标签，验证起始提交排除、目标提交包含、范围外提交排除、三类内容分类和完整提交哈希；还会检查起始标签无效、目标标签无效及空范围时的提示，确认这些情况不会生成草稿，运行后自动清理临时仓库。
-
-当前 HEAD 增量恢复的真实 Git 与本地网页服务验证可单独运行：
-
-```bash
-mkdir -p .tmp
-TMPDIR="$PWD/.tmp" python -m unittest discover -s tests -p test_tag_range_cli.py -v
-TMPDIR="$PWD/.tmp" python scripts/smoke_current_head_ci_recovery.py
-```
-
-以上命令从源码根目录运行。官方信息仅确认失败步骤，尚未取得完整官方日志。针对失败 SHA `529e1d5` 的本地复现发现：当 `TMPDIR` 位于仓库内时，未初始化 Git 的临时目录会向上识别到父级 checkout，导致非 Git 目录负例误报为无法解析 `v1.0`。当前基线已包含通过 `GIT_CEILING_DIRECTORIES` 限定 Git 查找边界的修复；本轮保留该修复并补齐恢复回归。
-
-恢复冒烟脚本会在临时目录创建带 `v1.0` 和 `v1.1` 标签的真实 Git 仓库，启动本地网页服务后通过 HTTP `load` 读取初始范围；随后新增两个提交，通过 `refresh` 检查锚点保持不变、提交顺序正确且范围追踪到当前 `HEAD`，再以上次返回的 `head_hash` 为新锚点刷新，应返回空列表。脚本还检查非 Git 目录的 HTTP/CLI 负例不会误认父级仓库，并使用实际返回的 `head_hash` 生成 Markdown 预览。脚本会停止服务并清理临时仓库，不会修改当前项目的提交或标签，也不会推送，无需 Playwright 或 GitHub 凭据。
 
 多条功能记录合并、来源提交追溯，以及合并结果保存、重新打开并用于两种受众版本的流程可单独验证：
 

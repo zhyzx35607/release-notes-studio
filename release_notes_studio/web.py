@@ -18,6 +18,7 @@ from .audience_variants import merge_variant_edits
 from .core import (
     classify_commits,
     collect_commits,
+    filter_commits_by_paths,
     group_changed_files,
     render_audience_views,
     render_markdown as render_changes_markdown,
@@ -436,9 +437,29 @@ def _release_guide_draft_path(repository: Path, from_ref: str, to_ref: str) -> P
     return repository / ".release-notes-studio" / "release-drafts" / filename
 
 
-def _saved_release_draft_path(repository: Path, from_ref: str, to_ref: str) -> Path:
+def _canonical_release_draft_paths(paths: object) -> tuple[str, ...]:
+    if not isinstance(paths, (list, tuple)) or any(not isinstance(path, str) for path in paths):
+        raise ValueError("目录筛选路径格式无效。")
+    canonical_paths = {path.rstrip("/") for path in paths}
+    if "" in canonical_paths:
+        raise ValueError("目录筛选路径不能为空。")
+    return tuple(sorted(canonical_paths))
+
+
+def _saved_release_draft_path(
+    repository: Path,
+    from_ref: str,
+    to_ref: str,
+    paths: list[str] | tuple[str, ...] = (),
+) -> Path:
     guide_path = _release_guide_draft_path(repository, from_ref, to_ref)
-    return guide_path.with_name(f"{guide_path.stem}-release.json")
+    canonical_paths = _canonical_release_draft_paths(paths)
+    if not canonical_paths:
+        return guide_path.with_name(f"{guide_path.stem}-release.json")
+    scope_key = hashlib.sha256(
+        json.dumps(canonical_paths, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()[:20]
+    return guide_path.with_name(f"{guide_path.stem}-{scope_key}-release.json")
 
 
 def _saved_release_draft_entries(repository: Path) -> list[dict[str, str]]:
@@ -915,13 +936,14 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 return
             if path == "/api/release-draft/saved":
                 try:
-                    query = parse_qs(parsed.query)
+                    query = parse_qs(parsed.query, keep_blank_values=True)
                     repository = self._repo_for(query.get("repo", [None])[0])
                     from_ref = query.get("from_tag", [""])[0].strip()
                     to_ref = query.get("to_tag", [""])[0].strip()
                     if not from_ref or not to_ref:
                         raise ValueError("请先选择起始版本和目标版本。")
-                    draft_path = _saved_release_draft_path(repository, from_ref, to_ref)
+                    paths = _canonical_release_draft_paths(query.get("paths", []))
+                    draft_path = _saved_release_draft_path(repository, from_ref, to_ref, paths)
                     saved_draft = load_saved_release_draft(draft_path) if draft_path.exists() else None
                     if saved_draft is not None and (
                         saved_draft["from_ref"] != from_ref or saved_draft["to_ref"] != to_ref
@@ -1365,12 +1387,13 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     from_ref, to_ref = from_ref.strip(), to_ref.strip()
                     if not from_ref or not to_ref:
                         raise ValueError("请先选择起始版本和目标版本。")
+                    paths = _canonical_release_draft_paths(payload.get("paths", []))
                     saved_draft = payload.get("saved_draft")
                     if not isinstance(saved_draft, dict):
                         raise ValueError("Release 草稿必须是 JSON 对象。")
                     if saved_draft.get("from_ref") != from_ref or saved_draft.get("to_ref") != to_ref:
                         raise ValueError("草稿与所选版本范围不一致。")
-                    draft_path = _saved_release_draft_path(repository, from_ref, to_ref)
+                    draft_path = _saved_release_draft_path(repository, from_ref, to_ref, paths)
                     draft_path.parent.mkdir(parents=True, exist_ok=True)
                     save_release_draft(draft_path, saved_draft)
                     self._send_json(200, {"found": True, "saved_draft": load_saved_release_draft(draft_path)})
@@ -1669,13 +1692,18 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                     if not isinstance(rules, (list, dict)):
                         raise ValueError("分类规则格式无效。")
                     candidates = list_candidates(repository, from_ref, to_ref, rules)
+                    paths = _canonical_release_draft_paths(payload.get("paths", []))
+                    if paths:
+                        candidates = filter_commits_by_paths(candidates, paths)
+                        if not candidates:
+                            raise ValueError("所选目录范围内没有提交。")
                     submitted = payload.get("commits", payload.get("selected_commits"))
                     if submitted is not None:
                         if not isinstance(submitted, list) or any(not isinstance(item, dict) for item in submitted):
                             raise ValueError("提交列表格式无效。")
                         selected_commits = _resolve_release_items(candidates, submitted)
-                    elif rules:
-                        # 使用自定义规则时保留分类后的候选提交，确保正文体现规则结果。
+                    elif rules or paths:
+                        # 使用自定义规则或目录筛选时保留处理后的候选提交。
                         selected_commits = candidates
                     else:
                         selected_commits = None

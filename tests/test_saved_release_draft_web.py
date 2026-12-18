@@ -94,8 +94,15 @@ class SavedReleaseDraftWebTest(unittest.TestCase):
                 except HTTPError as error:
                     return error.code, json.loads(error.read().decode("utf-8"))
 
-            def query(from_tag: str, to_tag: str) -> str:
-                return f"{API_PATH}?{urlencode({'repo': str(repository), 'from_tag': from_tag, 'to_tag': to_tag})}"
+            def query(from_tag: str, to_tag: str, paths: list[str] | None = None) -> str:
+                parameters = [
+                    ("repo", str(repository)),
+                    ("from_tag", from_tag),
+                    ("to_tag", to_tag),
+                ]
+                if paths:
+                    parameters.extend(("paths", path) for path in paths)
+                return f"{API_PATH}?{urlencode(parameters)}"
 
             release_items = [{
                 "hash": "0123456789abcdef0123456789abcdef01234567",
@@ -145,6 +152,67 @@ class SavedReleaseDraftWebTest(unittest.TestCase):
                     "saved_draft": document,
                 })
                 self.assertEqual(saved, {"found": True, "saved_draft": document})
+                self.assertEqual(get(base_url, query("v1.0", "v2.0")), saved)
+                self.assertEqual(get(base_url, query("v1.0", "v2.0", [])), saved)
+                empty_paths_saved = post(base_url, {
+                    "repo": str(repository),
+                    "from_tag": "v1.0",
+                    "to_tag": "v2.0",
+                    "paths": [],
+                    "saved_draft": document,
+                })
+                self.assertEqual(empty_paths_saved, saved)
+
+                client_paths = ["components/client"]
+                api_paths = ["services/api"]
+                client_document = {
+                    **document,
+                    "fields": {**document["fields"], "title": "客户端专属草稿"},
+                }
+                api_document = {
+                    **document,
+                    "fields": {**document["fields"], "title": "接口专属草稿"},
+                }
+                client_saved = post(base_url, {
+                    "repo": str(repository),
+                    "from_tag": "v1.0",
+                    "to_tag": "v2.0",
+                    "paths": client_paths,
+                    "saved_draft": client_document,
+                })
+                api_saved = post(base_url, {
+                    "repo": str(repository),
+                    "from_tag": "v1.0",
+                    "to_tag": "v2.0",
+                    "paths": api_paths,
+                    "saved_draft": api_document,
+                })
+                self.assertEqual(
+                    get(base_url, query("v1.0", "v2.0", client_paths)), client_saved,
+                )
+                self.assertEqual(
+                    get(base_url, query("v1.0", "v2.0", api_paths)), api_saved,
+                )
+                combined_paths = ["services/api", "components/client"]
+                combined_document = {
+                    **document,
+                    "fields": {**document["fields"], "title": "双目录草稿"},
+                }
+                combined_saved = post(base_url, {
+                    "repo": str(repository),
+                    "from_tag": "v1.0",
+                    "to_tag": "v2.0",
+                    "paths": combined_paths,
+                    "saved_draft": combined_document,
+                })
+                self.assertEqual(
+                    get(base_url, query("v1.0", "v2.0", ["services/api", "components/client"])),
+                    combined_saved,
+                )
+                self.assertEqual(
+                    get(base_url, query("v1.0", "v2.0", ["components/client", "services/api"])),
+                    combined_saved,
+                )
                 self.assertEqual(get(base_url, query("v1.0", "v2.0")), saved)
 
                 other_range = {**document, "from_ref": "v1.0", "to_ref": "v3.0"}
