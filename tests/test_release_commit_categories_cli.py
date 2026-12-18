@@ -53,6 +53,40 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
         git("tag", "v2.0")
         return repo, hashes
 
+    def _create_component_repo(self, directory: Path) -> tuple[Path, dict[str, str]]:
+        repo = directory / "component-repo"
+        repo.mkdir()
+
+        def git(*arguments: str) -> str:
+            result = subprocess.run(
+                ["git", *arguments],
+                cwd=repo,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            return result.stdout.strip()
+
+        def commit(path: str, message: str) -> str:
+            file_path = repo / path
+            file_path.parent.mkdir(parents=True, exist_ok=True)
+            file_path.write_text(message + "\n", encoding="utf-8")
+            git("add", "--", path)
+            git("commit", "-qm", message)
+            return git("rev-parse", "HEAD")
+
+        git("init", "-q")
+        git("config", "user.name", "组件筛选测试")
+        git("config", "user.email", "component-path@example.invalid")
+        commit("README.md", "历史基线提交")
+        git("tag", "v1.0")
+        hashes = {
+            "client": commit("packages/client/app.py", "feat: 更新客户端组件"),
+            "api": commit("services/api/routes.py", "fix: 更新服务端接口"),
+            "docs": commit("docs/guide.md", "docs: 更新项目指南"),
+        }
+        return repo, hashes
+
     @staticmethod
     def _run_summary(*arguments: str) -> tuple[int, str, str]:
         stdout = io.StringIO()
@@ -135,6 +169,48 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
             self.assertNotIn("性能优化", output)
             self.assertNotIn("维护变更", output)
             self.assertNotIn("发布测试版本", output)
+
+    def test_generate_filters_by_multiple_directories_and_defaults_to_full_repository(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo, hashes = self._create_component_repo(Path(temporary_directory))
+
+            return_code, scoped_output, error = self._run_generate(
+                "v1.0",
+                "HEAD",
+                "--repo",
+                str(repo),
+                "--path",
+                "packages/client",
+                "--path",
+                "services/api",
+            )
+
+            self.assertEqual(return_code, 0, error)
+            self.assertEqual(error, "")
+            self.assertIn("目录范围：packages/client、services/api", scoped_output)
+            self.assertIn(hashes["client"][:7], scoped_output)
+            self.assertIn(hashes["api"][:7], scoped_output)
+            self.assertNotIn(hashes["docs"][:7], scoped_output)
+
+            return_code, full_repository_output, error = self._run_generate(
+                "v1.0", "HEAD", "--repo", str(repo)
+            )
+
+            self.assertEqual(return_code, 0, error)
+            self.assertEqual(error, "")
+            self.assertIn("目录范围：整个仓库", full_repository_output)
+            for commit_hash in hashes.values():
+                self.assertIn(commit_hash[:7], full_repository_output)
+
+    def test_generate_help_documents_repeated_directory_filter_in_chinese(self) -> None:
+        output = io.StringIO()
+        with redirect_stdout(output), self.assertRaises(SystemExit) as exit_info:
+            main(["generate", "--help"])
+
+        self.assertEqual(exit_info.exception.code, 0)
+        self.assertIn("仅包含仓库内触及指定目录的提交", output.getvalue())
+        self.assertIn("可重复指定", output.getvalue())
+        self.assertIn("默认整个仓库", output.getvalue())
 
     def test_generate_shows_no_breaking_change_notice_before_categories(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

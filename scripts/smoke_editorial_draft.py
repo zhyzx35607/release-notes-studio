@@ -307,7 +307,7 @@ def run_browser(repo: Path, workspace: Path, base_url: str, hashes: dict[str, st
 
             page.locator("#from-ref").fill(MID_TAG)
             expect(page.locator("#local-draft-status")).to_contain_text(
-                f"旧范围/目录（仓库：{repo}；范围：{FROM_TAG} → {TO_TAG}"
+                f"旧范围/目录（仓库为 {repo}，Git 提交范围为 {FROM_TAG} → {TO_TAG}"
             )
             expect_scope_load(page, expect, 2, "")
             expect(page.locator("#markdown-output")).to_have_value(full_scope_markdown)
