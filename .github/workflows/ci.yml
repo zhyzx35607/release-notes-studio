@@ -9,7 +9,7 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 15
     env:
       TMPDIR: ${{ github.workspace }}/.tmp
     permissions:
@@ -33,6 +33,12 @@ jobs:
         run: release-notes overview --help
       - name: 实跑已安装的发布说明工具
         run: release-notes-studio smoke --repo .
+      - name: 准备 Chromium 来源审阅烟测
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: 实跑编辑页提交原文来源审阅
+        run: python scripts/smoke_release_source_review.py
       - name: 实跑 Git 标签范围说明生成
         run: python scripts/smoke_release_tag_draft.py
       - name: 实跑版本说明草稿文件导出
