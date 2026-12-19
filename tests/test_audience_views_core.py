@@ -126,6 +126,19 @@ class AudienceViewsCoreTest(unittest.TestCase):
         self.assertIn("## 性能优化\n\n- perf: 加快搜索速度", views["developer"])
         self.assertIn("## 维护\n\n- 更新发布配置", views["developer"])
 
+    def test_developer_view_marks_empty_included_categories(self) -> None:
+        views = render_audience_views(
+            "v2.0 发布说明",
+            [self.commits[0]],
+            include_other=False,
+        )
+
+        self.assertIn("## 新增功能\n\n- feat: 新增批量导出", views["developer"])
+        self.assertIn("## 修复\n\n（本版本暂无相关变更。）", views["developer"])
+        self.assertIn("## 性能优化\n\n（本版本暂无相关变更。）", views["developer"])
+        self.assertIn("## 维护\n\n（本版本暂无相关变更。）", views["developer"])
+        self.assertNotIn("## 其他变更", views["developer"])
+
 
 if __name__ == "__main__":
     unittest.main()

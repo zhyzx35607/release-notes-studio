@@ -8,6 +8,7 @@
 
 - 按 Git 标签、分支或提交范围读取真实变更，整理新增功能、修复、性能优化、维护和其他变更。
 - 在命令行或本地网页中编辑版本草稿、审阅提交与文件，并预览和导出 Markdown。
+- 在完整 Release 草稿中逐条编辑条目标题和正文，分别维护普通读者精简版与维护者完整版，实时查看最终 Markdown 预览并复制或下载当前版本。
 - 从同一份完整 Release 草稿分别整理用户版和开发者版：人工筛选用户版条目、保留开发者版完整内容；破坏性变更和迁移说明始终保留，保存后可重新打开。
 - 将 Release 草稿导出为可离线使用的网站公告组件，支持明暗主题，并在浏览器中记住已读版本。
 - 为完整 Release 草稿选择 Alpha、Beta 或候选版 RC 阶段，按基础版本生成规范预发布标签，并在预览和导出中保持一致。
@@ -44,6 +45,31 @@ Windows PowerShell 的激活命令为 `.venv\\Scripts\\Activate.ps1`。安装完
 ```bash
 pipx install "git+https://github.com/zhyzx35607/release-notes-studio.git"
 ```
+
+### 同一份 Git 范围生成双受众版本
+
+`audiences` 使用同一仓库和起止 Git 引用生成用户版与开发者版。用户版面向普通读者，突出新功能、修复与体验优化；开发者版保留完整分类和技术细节。两版都保留版本标题、发布日期及升级注意事项。某分类没有内容时会显示“本版本暂无相关变更”，避免读者误以为内容遗漏。
+
+例如，先在目标仓库中确认 `v1.2.0` 和 `v1.3.0` 标签存在，再运行：
+
+```bash
+release-notes-studio audiences v1.2.0 v1.3.0 --repo ./my-project \
+  --project "示例项目" --title "示例项目 v1.3.0 发布说明" \
+  --workspace ./drafts/v1.3.0 \
+  --preview both --export-dir ./release-notes
+```
+
+命令按 `v1.2.0..v1.3.0` 读取同一组真实提交，并在终端依次预览两版；`--preview user` 或 `--preview developer` 可单独预览。`--export-dir` 会分别写出 `user.md` 和 `developer.md`，标题、版本信息和 Markdown 正文均可直接审阅。`--workspace` 保存两版工作稿和来源信息；后续再次运行同一命令可继续使用该工作区。省略它时，工作区默认位于仓库的 `.release-notes-studio/audience-variants/<目标版本>/`。
+
+如需先用本地编辑器逐份修改 Markdown，再预览并导出，可设置 `VISUAL` 或 `EDITOR` 并加上 `--edit`：
+
+```bash
+EDITOR=nano release-notes-studio audiences v1.2.0 v1.3.0 --repo ./my-project \
+  --workspace ./drafts/v1.3.0 --edit --preview both \
+  --export-dir ./release-notes
+```
+
+未识别到某类变更时，两版都会在对应分类下明确标注暂无相关变更；如果用户版和开发者版之间没有内容差异，也可在导出后分别核对两个文件。需要根据新增提交刷新已有工作稿时使用 `--regenerate`，人工编辑过的版本会保留。
 
 安装完成后，在目标仓库中确认标签存在：
 
