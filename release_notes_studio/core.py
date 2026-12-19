@@ -370,7 +370,12 @@ def render_commit_summary(commits: Sequence[Mapping[str, Any]]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render_markdown(title: str, commits: Sequence[Mapping[str, Any]], include_other: bool = True) -> str:
+def render_markdown(
+    title: str,
+    commits: Sequence[Mapping[str, Any]],
+    include_other: bool = True,
+    include_empty_categories: bool = False,
+) -> str:
     """按分类将已选提交渲染为可编辑的 Markdown 草稿。"""
     categories = ["新增功能", "修复", "性能优化", "维护", "其他变更"]
     grouped: dict[str, list[Mapping[str, Any]]] = {category: [] for category in categories}
@@ -383,6 +388,12 @@ def render_markdown(title: str, commits: Sequence[Mapping[str, Any]], include_ot
     lines = [f"# {title}", ""]
     for category, items in grouped.items():
         if not items:
+            if (
+                include_empty_categories
+                and category in categories
+                and (include_other or category != "其他变更")
+            ):
+                lines.extend((f"## {category}", "", "（本版本暂无相关变更。）", ""))
             continue
         lines.extend((f"## {category}", ""))
         for commit in items:
@@ -433,7 +444,12 @@ def render_audience_views(
             "待填写",
         )
 
-    developer_markdown = render_markdown(title, commits, include_other=include_other)
+    developer_markdown = render_markdown(
+        title,
+        commits,
+        include_other=include_other,
+        include_empty_categories=True,
+    )
     developer_lines = developer_markdown.splitlines()
     if developer_lines and developer_lines[0].startswith("# "):
         insert_at = 2 if len(developer_lines) > 1 and developer_lines[1] == "" else 1

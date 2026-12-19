@@ -67,6 +67,8 @@ jobs:
         run: python scripts/smoke_audience_editions.py
       - name: 实跑用户版与维护者版发布说明
         run: python scripts/smoke_audience_release_notes.py
+      - name: 实跑双受众版本预览与 Markdown 导出
+        run: python scripts/smoke_release_audience_versions.py
       - name: 实跑 GitHub 发布正文生成
         run: python scripts/smoke_github_release_body.py
       - name: 实跑 GitHub 发布页草稿预览与导出
