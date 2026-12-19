@@ -205,9 +205,10 @@ git archive 39b6299ccda81c852a2134a27eef8c59d1c60a3f | tar -x -C "$repro_dir"
 
 要在关闭页面后通过本地文件继续编辑草稿，可依次完成以下操作。
 
-1. 在「完整 Release 草稿」区点击「下载本地 JSON」，将当前完整草稿保存到本地。
-2. 关闭页面。之后重新运行 `release-notes-studio web --repo .` 并打开工作台，在「完整 Release 草稿」区点击「打开本地 JSON」，选择刚才保存的文件。
-3. 继续编辑载入的草稿，完成后点击「下载 Markdown」导出当前受众的正文。
+1. 在目标仓库运行 `release-notes-studio web --repo .` 并打开工作台，选择版本范围、生成 Release 草稿；在「完整 Release 草稿」区分别检查和编辑「普通读者 · 精简版」与「维护者 · 完整版」。
+2. 点击「下载本地 JSON」，将完整草稿保存到本地文件。JSON 会包含可继续编辑的条目以及两个受众版本的正文。
+3. 之后在同一仓库或另一份 checkout 中重新运行 `release-notes-studio web --repo .`，在「完整 Release 草稿」区点击「打开本地 JSON」并选择该文件。载入后可继续编辑条目及两个版本的正文，不必重新读取 Git 提交或生成草稿。
+4. 检查当前版本的预览，点击「下载 Markdown」导出当前受众的正文；切换到另一受众并重复，即可分别导出两份 Markdown。若要保存后续修改以便再次载入，再次点击「下载本地 JSON」。
 
 ### 一键冒烟验证
 
@@ -231,10 +232,17 @@ python3 -m pip install . && python3 scripts/smoke_release_tag_draft.py
 python3 scripts/smoke_release_draft_edit.py
 ```
 
-运行下面的命令，可验证本地 JSON 草稿保存、重新导入、继续编辑和 Markdown 导出流程。
+下面的命令会创建临时虚拟环境，安装项目和 Playwright，并复用 `/root/.cache/ms-playwright` 中已有的 Chromium，验证本地 JSON 草稿保存、重新导入、继续编辑及两种受众 Markdown 导出流程。运行前请确认该缓存目录中已有 Playwright 可用的 Chromium；脚本不会安装浏览器。命令结束后会删除临时虚拟环境。
 
 ```bash
-python scripts/smoke_release_draft_resume.py
+set -eu
+venv_dir=$(mktemp -d "${TMPDIR:-/tmp}/release-draft-resume-venv.XXXXXX")
+trap 'rm -rf "$venv_dir"' EXIT
+python3 -m venv "$venv_dir"
+"$venv_dir/bin/python" -m pip install .
+"$venv_dir/bin/python" -m pip install playwright
+PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright \
+  "$venv_dir/bin/python" scripts/smoke_release_draft_resume.py
 ```
 
 ### 发布前编辑流程
