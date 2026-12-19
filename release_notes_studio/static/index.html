@@ -188,9 +188,14 @@
     .release-draft-entry-selection-actions { display: flex; flex-wrap: wrap; gap: 6px; }
     .release-draft-entry-selection-actions .button { padding: 5px 8px; font-size: 11px; }
     .release-draft-entry-count, .release-draft-entry-empty { margin: 7px 0 0 !important; color: var(--muted); font-size: 12px; }
-    .release-draft-entry-list { display: grid; gap: 6px; max-height: 190px; margin-top: 9px; overflow: auto; }
-    .release-draft-entry-option { display: flex; align-items: flex-start; gap: 7px; color: #283a31; font-size: 12px; line-height: 1.5; }
-    .release-draft-entry-option input { flex: 0 0 auto; margin: 2px 0 0; }
+    .release-draft-entry-list { display: grid; gap: 7px; max-height: 320px; margin-top: 9px; overflow: auto; }
+    .release-draft-entry-option { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 8px; border: 1px solid #e6ece7; border-radius: 7px; color: #283a31; font-size: 12px; line-height: 1.5; }
+    .release-draft-entry-option > input[type="checkbox"] { width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--green); }
+    .release-draft-entry-fields { display: grid; min-width: 0; gap: 5px; }
+    .release-draft-entry-title, .release-draft-entry-body { width: 100%; margin: 0; padding: 6px 8px; font-size: 12px; }
+    .release-draft-entry-title { font-weight: 700; }
+    .release-draft-entry-body { min-height: 48px; resize: vertical; }
+    .release-draft-entry-restore { align-self: start; padding: 5px 7px; font-size: 10px; }
     .release-draft-status { min-height: 18px; margin: 9px 0 0 !important; }
     .release-draft-status.error { color: var(--red); }
     .release-draft-status.success { color: var(--green); }
@@ -1562,18 +1567,36 @@
       const list = $("#release-draft-entry-list");
       list.replaceChildren();
       for (const [index, commit] of state.releaseDraftEntryCommits.entries()) {
-        const label = document.createElement("label");
-        label.className = "release-draft-entry-option";
+        const entry = document.createElement("div");
+        entry.className = "release-draft-entry-option";
         const checkbox = document.createElement("input");
         checkbox.type = "checkbox";
         checkbox.checked = state.releaseDraftSelectedHashes.has(commit.hash);
-        checkbox.disabled = state.releaseDraftBusy;
-        checkbox.setAttribute("aria-label", commit.subject);
+        checkbox.setAttribute("aria-label", `纳入 Release 条目：${commit.subject || `变更条目 ${index + 1}`}`);
         checkbox.addEventListener("change", () => updateReleaseDraftEntrySelection(commit.hash, checkbox.checked));
-        const text = document.createElement("span");
-        text.textContent = commit.subject || `变更条目 ${index + 1}`;
-        label.append(checkbox, text);
-        list.append(label);
+        const fields = document.createElement("div");
+        fields.className = "release-draft-entry-fields";
+        const title = document.createElement("input");
+        title.type = "text";
+        title.className = "release-draft-entry-title";
+        title.value = commit.subject || "";
+        title.setAttribute("aria-label", `编辑条目标题：${commit.subject || `变更条目 ${index + 1}`}`);
+        title.addEventListener("change", () => updateReleaseDraftEntry(commit.hash, { subject: title.value }));
+        const body = document.createElement("textarea");
+        body.className = "release-draft-entry-body";
+        body.value = commit.body || "";
+        body.setAttribute("aria-label", `编辑条目说明：${commit.subject || `变更条目 ${index + 1}`}`);
+        body.placeholder = "补充此条目的变更说明（可选）";
+        body.addEventListener("change", () => updateReleaseDraftEntry(commit.hash, { body: body.value }));
+        fields.append(title, body);
+        const restore = document.createElement("button");
+        restore.type = "button";
+        restore.className = "button release-draft-entry-restore";
+        restore.textContent = "恢复原文";
+        restore.setAttribute("aria-label", `恢复条目原文：${commit.subject || `变更条目 ${index + 1}`}`);
+        restore.addEventListener("click", () => restoreReleaseDraftEntry(commit.hash));
+        entry.append(checkbox, fields, restore);
+        list.append(entry);
       }
       syncReleaseDraftEntrySelection();
     }
@@ -1590,6 +1613,60 @@
       $("#release-draft-entry-list").querySelectorAll("input[type=checkbox]").forEach((checkbox) => {
         checkbox.disabled = !selectionReady || state.releaseDraftBusy;
       });
+      $("#release-draft-entry-list").querySelectorAll(".release-draft-entry-title, .release-draft-entry-body, .release-draft-entry-restore").forEach((control) => {
+        control.disabled = !selectionReady || state.releaseDraftBusy;
+      });
+      $("#release-draft-entry-list").querySelectorAll(".release-draft-entry-restore").forEach((button, index) => {
+        const commit = state.releaseDraftEntryCommits[index];
+        button.disabled = !selectionReady || state.releaseDraftBusy || releaseDraftEntryMatchesOriginal(commit);
+      });
+    }
+
+    function releaseDraftEntryMatchesOriginal(commit) {
+      return commit.subject === commit.original_subject && (commit.body || "") === commit.original_body;
+    }
+
+    function ensureReleaseDraftEntryOriginals(commit) {
+      if (typeof commit.original_subject !== "string") commit.original_subject = commit.subject;
+      if (typeof commit.original_body !== "string") {
+        commit.original_body = typeof commit.body === "string" ? commit.body : "";
+      }
+    }
+
+    async function updateReleaseDraftEntry(hash, updates) {
+      if (state.releaseDraftBusy) return;
+      const entryCommit = state.releaseDraftEntryCommits.find((commit) => commit.hash === hash);
+      if (!entryCommit) return;
+      const changed = Object.entries(updates).some(([field, value]) => entryCommit[field] !== value);
+      if (!changed) return;
+      for (const commit of [...state.releaseDraftEntryCommits, ...state.commits]) {
+        if (commit.hash === hash) Object.assign(commit, updates);
+      }
+      await regenerateReleaseDraftAfterEntryChange();
+    }
+
+    async function restoreReleaseDraftEntry(hash) {
+      const commit = state.releaseDraftEntryCommits.find((item) => item.hash === hash);
+      if (!commit || state.releaseDraftBusy) return;
+      await updateReleaseDraftEntry(hash, {
+        subject: commit.original_subject,
+        body: commit.original_body
+      });
+    }
+
+    async function regenerateReleaseDraftAfterEntryChange() {
+      state.releaseDraftRevision += 1;
+      state.releaseDraftFresh = false;
+      state.releaseDraftMarkdowns = { user: "", developer: "" };
+      state.releaseDraftGeneratedMarkdowns = { user: "", developer: "" };
+      renderReleaseDraftEntrySelection();
+      renderReleaseDraftAudience();
+      try {
+        await generateReleaseDraft({ selectionRefresh: true });
+      } catch (error) {
+        $("#release-draft-status").classList.add("error");
+        $("#release-draft-status").textContent = error.message;
+      }
     }
 
     async function updateReleaseDraftEntrySelection(hash, checked) {
@@ -1697,6 +1774,9 @@
         if (!item || typeof item !== "object" || Array.isArray(item)
           || typeof item.hash !== "string" || !item.hash.trim()
           || typeof item.subject !== "string"
+          || (item.body !== undefined && typeof item.body !== "string")
+          || (item.original_subject !== undefined && typeof item.original_subject !== "string")
+          || (item.original_body !== undefined && typeof item.original_body !== "string")
           || (item.user_included !== undefined && typeof item.user_included !== "boolean")
           || (item.breaking_change !== undefined && typeof item.breaking_change !== "boolean")
           || (item.migration_steps !== undefined && typeof item.migration_steps !== "string")
@@ -1707,6 +1787,8 @@
         hashes.add(item.hash);
         const restored = {
           ...item,
+          original_subject: typeof item.original_subject === "string" ? item.original_subject : item.subject,
+          original_body: typeof item.original_body === "string" ? item.original_body : (item.body || ""),
           user_included: item.user_included !== false,
           breaking_change: item.breaking_change === true,
           migration_steps: item.migration_steps || ""
@@ -1938,6 +2020,7 @@
       const selectedCommits = selectionRefresh
         ? state.releaseDraftEntryCommits.filter((commit) => state.releaseDraftSelectedHashes.has(commit.hash))
         : eligibleCommits;
+      selectedCommits.forEach(ensureReleaseDraftEntryOriginals);
       const sameRange = sameMarkdownRange(state.releaseDraftRange, currentMarkdownRange());
       const payload = {
         repo: $("#repo").value.trim() || ".",
