@@ -203,6 +203,12 @@ git archive 39b6299ccda81c852a2134a27eef8c59d1c60a3f | tar -x -C "$repro_dir"
 
 继续其他工作或离开页面前，点击「保存草稿」。之后填写相同的起止标签并点击「打开草稿」，即可恢复已保存内容并继续编辑。需要更换端口时加入 `--port 8080`。网页无需单独部署服务或配置外部 API。
 
+要在关闭页面后通过本地文件继续编辑草稿，可依次完成以下操作。
+
+1. 在「完整 Release 草稿」区点击「下载本地 JSON」，将当前完整草稿保存到本地。
+2. 关闭页面。之后重新运行 `release-notes-studio web --repo .` 并打开工作台，在「完整 Release 草稿」区点击「打开本地 JSON」，选择刚才保存的文件。
+3. 继续编辑载入的草稿，完成后点击「下载 Markdown」导出当前受众的正文。
+
 ### 一键冒烟验证
 
 安装后可用一条命令验证标签范围解析、提交分类和 Markdown 导出：
@@ -223,6 +229,12 @@ python3 -m pip install . && python3 scripts/smoke_release_tag_draft.py
 
 ```bash
 python3 scripts/smoke_release_draft_edit.py
+```
+
+运行下面的命令，可验证本地 JSON 草稿保存、重新导入、继续编辑和 Markdown 导出流程。
+
+```bash
+python scripts/smoke_release_draft_resume.py
 ```
 
 ### 发布前编辑流程
