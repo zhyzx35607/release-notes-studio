@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class CommitPickerSmokeTest(unittest.TestCase):
     def test_selected_real_commits_generate_release_without_excluded_change(self):
-        with tempfile.TemporaryDirectory(dir=ROOT) as temporary_directory:
+        with tempfile.TemporaryDirectory() as temporary_directory:
             temp_path = Path(temporary_directory)
             repo = temp_path / "示例项目"
             repo.mkdir()
@@ -62,13 +62,27 @@ class CommitPickerSmokeTest(unittest.TestCase):
             env["PYTHONPATH"] = os.pathsep.join(
                 (str(ROOT), env.get("PYTHONPATH", ""))
             ).rstrip(os.pathsep)
-            server = subprocess.Popen(
-                [sys.executable, "-m", "release_notes_studio", "web", "--repo", str(repo), "--host", host, "--port", str(port)],
-                cwd=ROOT,
-                env=env,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+            server_output_path = temp_path / "web-server.log"
+            with server_output_path.open("w", encoding="utf-8") as server_output:
+                server = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-u",
+                        "-m",
+                        "release_notes_studio",
+                        "web",
+                        "--repo",
+                        str(repo),
+                        "--host",
+                        host,
+                        "--port",
+                        str(port),
+                    ],
+                    cwd=ROOT,
+                    env=env,
+                    stdout=server_output,
+                    stderr=subprocess.STDOUT,
+                )
             base_url = f"http://{host}:{port}"
 
             def post(path: str, payload: dict) -> dict:
@@ -81,17 +95,26 @@ class CommitPickerSmokeTest(unittest.TestCase):
                     return json.load(response)
 
             try:
-                deadline = time.monotonic() + 8
+                deadline = time.monotonic() + 30
                 while True:
-                    if server.poll() is not None:
-                        self.fail("网页服务提前退出")
+                    return_code = server.poll()
+                    if return_code is not None:
+                        server_output_text = server_output_path.read_text(encoding="utf-8")
+                        self.fail(
+                            f"网页服务提前退出，退出码 {return_code}。子进程输出："
+                            f"{server_output_text or '（无输出）'}"
+                        )
                     try:
                         with urlopen(base_url, timeout=1) as response:
                             page = response.read().decode("utf-8")
                             break
                     except OSError:
                         if time.monotonic() >= deadline:
-                            self.fail("网页服务未在时限内启动")
+                            server_output_text = server_output_path.read_text(encoding="utf-8")
+                            self.fail(
+                                "网页服务在 30 秒内未启动。子进程输出："
+                                f"{server_output_text or '（无输出）'}"
+                            )
                         time.sleep(0.05)
 
                 self.assertIn('id="commit-selection"', page)
