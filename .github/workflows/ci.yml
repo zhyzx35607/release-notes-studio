@@ -9,7 +9,7 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       TMPDIR: ${{ github.workspace }}/.tmp
     permissions:
@@ -47,6 +47,8 @@ jobs:
         run: python scripts/smoke_editorial_draft.py
       - name: 实跑 Git 标签范围说明生成
         run: python scripts/smoke_release_tag_draft.py
+      - name: 实跑 Git Release 草稿导出
+        run: python scripts/smoke_git_release_draft.py
       - name: 实跑版本说明草稿文件导出
         run: python scripts/smoke_changelog_file.py
       - name: 实跑不兼容变更升级提醒
