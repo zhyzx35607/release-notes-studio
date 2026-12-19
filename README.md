@@ -186,7 +186,20 @@ else
 fi
 ```
 
-首次安装浏览器需要网络连接。脚本使用 Playwright 的无头 Chromium，在临时 Git 仓库中验证发布条目选择、预览同步和下载行为；成功时会在系统临时目录保留截图和下载证据。
+首次安装浏览器需要网络连接。脚本使用 Playwright 的无头 Chromium，在临时 Git 仓库中验证发布条目选择、预览同步和下载行为。要复现旧版脚本，可把对应提交归档到系统临时目录，再从归档目录运行原脚本；以下以 `39b6299ccda81c852a2134a27eef8c59d1c60a3f` 为例，复现另一版本时替换提交哈希：
+
+```bash
+repro_dir=$(mktemp -d "${TMPDIR:-/tmp}/selected-release-repro.XXXXXX")
+git archive 39b6299ccda81c852a2134a27eef8c59d1c60a3f | tar -x -C "$repro_dir"
+(
+  cd "$repro_dir"
+  python scripts/smoke_selected_release_entries.py
+)
+```
+
+在 `39b6299ccda81c852a2134a27eef8c59d1c60a3f` 上，原脚本等待「全选」按钮变为可用并超时；在 `030da32da5d8f3b8b278eb65ee2dd89172f24721` 上，清空选择后 Markdown 仍包含「增加批量导出」和「修复 CSV 编码」。复现定位到网页条目选择流程，以及旧正文和自动摘要的更新处理；当前主干已有修复。GitHub Actions run `50355871759` 和 `50367222518` 的选择步骤均退出码为 `1`。受 API 限流和网页登录限制，历史 Actions 原始日志尚未取得。
+
+更新后的脚本会在系统临时目录保留 `preview-exchanges.jsonl`（每次真实 `release_draft` 预览 API 请求及原始响应）、`downloads/` 下 8 份下载文件（逐字节对比对应预览 Markdown）、`server.log`、`browser-errors.json` 和失败时的 `failure.png`。页面下载 Blob 直接由预览中的 Markdown 创建。成功截图包括空选择状态和单条选择状态，单条截图会在只选中一条时截取。脚本会打印相对 `TMPDIR` 的证据路径和退出码。
 
 继续其他工作或离开页面前，点击「保存草稿」。之后填写相同的起止标签并点击「打开草稿」，即可恢复已保存内容并继续编辑。需要更换端口时加入 `--port 8080`。网页无需单独部署服务或配置外部 API。
 
@@ -926,7 +939,7 @@ release-notes-studio smoke --repo .
 
 ## 开发与验证
 
-在源码根目录运行与 GitHub Actions 相同的检查：
+在源码根目录运行以下本地核心检查。它们也包含在 GitHub Actions 中；工作流还会运行其他专项验收命令，完整顺序见 [CI 工作流](.github/workflows/ci.yml)：
 
 ```bash
 python -m pip install .
