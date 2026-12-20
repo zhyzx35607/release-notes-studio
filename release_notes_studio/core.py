@@ -172,6 +172,259 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
     return commits
 
 
+def _decode_git_path(value: bytes) -> str:
+    """Decode a NUL-delimited Git path without failing on unusual filenames."""
+    return value.decode("utf-8", errors="replace")
+
+
+def _worktree_change_kind(status_code: str, path: str) -> str:
+    """Return a stable change kind for a porcelain status code."""
+    if status_code == "??":
+        return "untracked"
+    if "U" in status_code:
+        return "conflicted"
+    if "R" in status_code:
+        return "renamed"
+    if "C" in status_code:
+        return "copied"
+    if "D" in status_code:
+        return "deleted"
+    if "A" in status_code:
+        return "added"
+    if "M" in status_code:
+        return "modified"
+    # Git can expose an otherwise unknown porcelain code for a future status
+    # kind. Keeping that code available lets callers still render the entry.
+    return "changed" if path else "unknown"
+
+
+def _worktree_change_state(status_code: str) -> str:
+    if status_code == "??":
+        return "untracked"
+    if "U" in status_code:
+        return "conflicted"
+    staged = len(status_code) > 0 and status_code[0] != " "
+    unstaged = len(status_code) > 1 and status_code[1] != " "
+    if staged and unstaged:
+        return "staged_and_unstaged"
+    if staged:
+        return "staged"
+    if unstaged:
+        return "unstaged"
+    return "unchanged"
+
+
+def _parse_worktree_status(output: bytes) -> list[dict[str, Any]]:
+    """Parse ``git status --porcelain=v1 -z`` records.
+
+    With ``-z``, Git emits the new path followed by the old path for rename
+    and copy records. The parser keeps both paths so callers can explain the
+    complete change while using the new path as the primary entry path.
+    """
+    records = output.split(b"\0")
+    parsed: list[dict[str, Any]] = []
+    index = 0
+    while index < len(records):
+        record = records[index]
+        index += 1
+        if not record:
+            continue
+        if len(record) < 3 or record[2:3] != b" ":
+            # Porcelain v1 reserves the first two bytes for X/Y and one byte
+            # for the separator. Ignore malformed records rather than turning
+            # a valid status response into an unusable release draft.
+            continue
+        status_code = record[:2].decode("ascii", errors="replace")
+        path = _decode_git_path(record[3:])
+        old_path = None
+        if "R" in status_code or "C" in status_code:
+            if index < len(records) and records[index]:
+                old_path = _decode_git_path(records[index])
+                index += 1
+        parsed.append(
+            {
+                "status_code": status_code,
+                "path": path,
+                "old_path": old_path,
+            }
+        )
+    return parsed
+
+
+def _worktree_head_metadata(repo_path: Path, head_hash: str) -> dict[str, str]:
+    """Read optional metadata from HEAD while keeping the HEAD hash required."""
+    result = subprocess.run(
+        [
+            "git",
+            "show",
+            "-s",
+            "--format=%an%x00%ae%x00%aI%x00%s%x00%b",
+            head_hash,
+        ],
+        cwd=repo_path,
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if result.returncode:
+        return {}
+    fields = result.stdout.decode("utf-8", errors="replace").split("\0")
+    values = fields + [""] * (5 - len(fields))
+    return {
+        "author": values[0],
+        "author_email": values[1],
+        "date": values[2],
+        "head_subject": values[3],
+        "head_body": values[4].strip(),
+    }
+
+
+def collect_worktree_changes(repo: str | Path) -> list[dict[str, Any]]:
+    """读取当前 Git 工作树相对于 ``HEAD`` 的未提交变更。
+
+    返回的每个条目对应一个受影响路径，包含暂存、未暂存和未跟踪状态，
+    并保留 ``HEAD`` 的完整哈希。条目字段与 :func:`collect_commits` 兼容，
+    因此可以直接交给 ``classify_commits``、路径筛选和 Markdown 渲染函数。
+    干净工作树返回空列表。
+    """
+    repo_path = Path(repo).expanduser().resolve()
+    if not repo_path.is_dir():
+        raise ValueError(f"无法读取 Git 工作树“{repo_path}”：路径不存在或不是目录")
+
+    try:
+        repository_result = subprocess.run(
+            ["git", "rev-parse", "--git-dir"],
+            cwd=repo_path,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError as error:
+        raise ValueError(f"无法读取 Git 工作树“{repo_path}”：路径不可访问") from error
+    if repository_result.returncode:
+        raise ValueError(f"无法读取 Git 工作树“{repo_path}”：请确认目录是有效的 Git 仓库")
+
+    # Status paths are relative to the current directory. Use the repository
+    # root so nested ``repo`` arguments still produce repository-relative paths.
+    root_result = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        cwd=repo_path,
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if root_result.returncode:
+        raise ValueError(f"无法读取 Git 工作树“{repo_path}”：无法确定仓库根目录")
+    # ``rev-parse`` terminates the path with a newline. Remove only that
+    # record terminator so a repository directory whose name starts or ends
+    # with whitespace remains addressable.
+    root_text = root_result.stdout.decode("utf-8", errors="replace").rstrip("\r\n")
+    root_path = Path(root_text).expanduser().resolve() if root_text else repo_path
+
+    head_result = subprocess.run(
+        ["git", "rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"],
+        cwd=root_path,
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if head_result.returncode:
+        raise ValueError(f"无法读取 Git 工作树“{repo_path}”：当前仓库没有 HEAD 提交")
+    head_hash = head_result.stdout.decode("ascii", errors="replace").strip()
+    if not head_hash:
+        raise ValueError(f"无法读取 Git 工作树“{repo_path}”：无法解析 HEAD 提交")
+
+    try:
+        status_result = subprocess.run(
+            ["git", "status", "--porcelain=v1", "--untracked-files=all", "-z"],
+            cwd=root_path,
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError as error:
+        raise ValueError(f"无法读取 Git 工作树“{repo_path}”：Git 命令不可用") from error
+    except subprocess.CalledProcessError as error:
+        details = error.stderr.decode("utf-8", errors="replace").strip()
+        suffix = f"：{details}" if details else ""
+        raise ValueError(f"无法读取 Git 工作树“{repo_path}”{suffix}") from error
+
+    statuses = _parse_worktree_status(status_result.stdout)
+    if not statuses:
+        return []
+
+    head_metadata = _worktree_head_metadata(root_path, head_hash)
+    entries: list[dict[str, Any]] = []
+    for status in statuses:
+        status_code = str(status["status_code"])
+        path = str(status["path"])
+        old_path = status.get("old_path")
+        old_path = str(old_path) if isinstance(old_path, str) and old_path else None
+        state = _worktree_change_state(status_code)
+        kind = _worktree_change_kind(status_code, path)
+        files = [path]
+        if old_path and old_path not in files:
+            files.append(old_path)
+        identity_path = f"{old_path}\0{path}" if old_path else path
+        worktree_hash = f"worktree:{head_hash}:{status_code}:{identity_path}"
+        module_names = sorted(
+            {
+                file_path.split("/", 1)[0] if "/" in file_path else "根目录"
+                for file_path in files
+                if file_path
+            }
+        )
+        if state == "staged":
+            state_label = "已暂存"
+        elif state == "unstaged":
+            state_label = "未暂存"
+        elif state == "untracked":
+            state_label = "未跟踪"
+        elif state == "staged_and_unstaged":
+            state_label = "已暂存且有未暂存修改"
+        elif state == "conflicted":
+            state_label = "冲突"
+        else:
+            state_label = state
+        subject = f"工作树变更：{path}"
+        body_lines = [
+            f"状态：{state_label}",
+            f"变更类型：{kind}",
+            f"HEAD：{head_hash}",
+        ]
+        if old_path:
+            body_lines.insert(1, f"原路径：{old_path}")
+        entry = {
+            "hash": worktree_hash,
+            "source_hash": head_hash,
+            "short_hash": "工作树",
+            "source": "worktree",
+            "source_type": "worktree",
+            "source_ref": "HEAD",
+            "head": head_hash,
+            "head_hash": head_hash,
+            "head_short_hash": head_hash[:7],
+            "status": state,
+            "status_code": status_code,
+            "index_status": status_code[0],
+            "worktree_status": status_code[1],
+            "staged": status_code[0] != " " and status_code != "??",
+            "unstaged": status_code[1] != " " and status_code != "??",
+            "untracked": status_code == "??",
+            "change_type": kind,
+            "path": path,
+            "old_path": old_path,
+            "files": sorted(set(files)),
+            "module": "、".join(module_names),
+            "subject": subject,
+            "body": "\n".join(body_lines),
+            "breaking_change": False,
+            **head_metadata,
+        }
+        entries.append(entry)
+    return entries
+
+
 def group_changed_files(commits: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """按文件所在目录归组，并保留修改该文件的提交。"""
     grouped: dict[str, dict[str, list[dict[str, Any]]]] = {}
