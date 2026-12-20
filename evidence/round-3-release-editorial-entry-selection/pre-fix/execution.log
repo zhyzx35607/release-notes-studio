@@ -1,0 +1,13 @@
+Release 编辑条目选择烟测失败：临时 Git 仓库保持不变；Locator expected to have count '2'
+Actual value: 6 
+Call log:
+  - Expect "to_have_count" locator("#candidate-list input[type=checkbox]") with timeout 5000ms
+  - waiting for locator("#candidate-list input[type=checkbox]")
+    3 × locator resolved to 0 elements
+      - unexpected value "0"
+    9 × locator resolved to 6 elements
+      - unexpected value "6"
+
+证据目录（相对 TMPDIR）：release-editorial-selection-evidence-xym0k9ng
+截图：failure.png
+退出码：1
