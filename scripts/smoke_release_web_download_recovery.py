@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stderr, redirect_stdout
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -188,8 +189,9 @@ def run_browser(
         "channel": "chromium-headless-shell"
     }
     artifacts = evidence / "artifacts"
-    artifacts.mkdir()
+    artifacts.mkdir(exist_ok=True)
     screenshot_path = artifacts / "release-web-download-recovery.png"
+    preview_path = artifacts / "网页预览原文.md"
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(**launch_options, headless=True)
@@ -251,6 +253,7 @@ def run_browser(
             preview_markdown = preview_response.json().get("markdown")
             if not isinstance(preview_markdown, str) or not preview_markdown.strip():
                 raise AssertionError("网页没有生成非空 Markdown 发布说明。")
+            preview_path.write_text(preview_markdown, encoding="utf-8")
             expect(page.locator("#markdown-output")).to_have_value(preview_markdown)
             for expected in (RELEASE_TITLE, "新增批量导出", "修复下载文件名"):
                 if expected not in preview_markdown:
@@ -279,6 +282,7 @@ def run_browser(
             print(f"浏览器验收截图：{screenshot_path}")
             return {
                 "download": str(download_path),
+                "preview": str(preview_path),
                 "screenshot": str(screenshot_path),
                 "preview_markdown": preview_markdown,
             }
@@ -290,6 +294,11 @@ def run_browser(
 def verify(evidence: Path) -> None:
     repo = evidence / "temporary-git-repository"
     commit_hashes = create_repository(repo)
+    artifacts = evidence / "artifacts"
+    artifacts.mkdir()
+    bundle_path = artifacts / "temporary-git-repository.bundle"
+    git(repo, "bundle", "create", str(bundle_path), "--all")
+    git(repo, "bundle", "verify", str(bundle_path))
     server, base_url, server_log = start_server(repo, evidence)
     try:
         browser_result = run_browser(repo, evidence, base_url, commit_hashes)
@@ -299,12 +308,24 @@ def verify(evidence: Path) -> None:
         print(server_log.read_text(encoding="utf-8", errors="replace"), end="")
 
     metadata = {
+        "command": "python scripts/smoke_release_web_download_recovery.py",
+        "source_commit": git(ROOT, "rev-parse", "HEAD"),
+        "source_worktree_clean": not git(ROOT, "status", "--porcelain"),
         "repository": str(repo),
         "base_url": base_url,
         "from_ref": FROM_TAG,
         "to_ref": TO_TAG,
         "commit_hashes": commit_hashes,
+        "git_bundle": str(bundle_path),
+        "git_bundle_sha256": hashlib.sha256(bundle_path.read_bytes()).hexdigest(),
+        "preview": browser_result["preview"],
+        "preview_sha256": hashlib.sha256(
+            Path(browser_result["preview"]).read_bytes()
+        ).hexdigest(),
         "download": browser_result["download"],
+        "download_sha256": hashlib.sha256(
+            Path(browser_result["download"]).read_bytes()
+        ).hexdigest(),
         "screenshot": browser_result["screenshot"],
         "download_matches_preview": True,
     }
@@ -328,7 +349,7 @@ def main() -> int:
         output = Tee(sys.stdout, log_file)
         with redirect_stdout(output), redirect_stderr(output):
             print(f"证据目录：{evidence}")
-            print("验收入口：python3 scripts/smoke_release_web_download_recovery.py")
+            print("验收入口：python scripts/smoke_release_web_download_recovery.py")
             try:
                 verify(evidence)
                 print("真实 Git 到网页预览和下载验收通过。")

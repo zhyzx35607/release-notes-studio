@@ -1,0 +1,69 @@
+证据目录：/data/factory-workspaces/auto-20261220-release-web-download-ci-repair/.tmp/release-web-download-recovery-4iprem19
+验收入口：python scripts/smoke_release_web_download_recovery.py
+$ git init --quiet --initial-branch=main
+$ git config user.name 网页下载烟测维护者
+$ git config user.email release-web-download-smoke@example.invalid
+$ git config commit.gpgsign false
+$ git add -- README.md
+$ git commit -m chore: 初始化烟测项目
+[main (root-commit) 089396b] chore: 初始化烟测项目
+ 1 file changed, 1 insertion(+)
+ create mode 100644 README.md
+$ git rev-parse HEAD
+089396b5274f8b5313b8f06d916af08cf7226256
+$ git tag v1.0
+$ git add -- src/export.py
+$ git commit -m feat: 新增批量导出
+[main fc14e2c] feat: 新增批量导出
+ 1 file changed, 2 insertions(+)
+ create mode 100644 src/export.py
+$ git rev-parse HEAD
+fc14e2cf1a17ed9f8dd03ad3f6a6fc1bf019f6b8
+$ git add -- src/download.py
+$ git commit -m fix: 修复下载文件名
+[main 2d3891d] fix: 修复下载文件名
+ 1 file changed, 1 insertion(+)
+ create mode 100644 src/download.py
+$ git rev-parse HEAD
+2d3891dc3b2ca396180da1fcf2084ad969342d49
+$ git tag v1.1
+$ git add -- docs/next.md
+$ git commit -m docs: 更新下个版本指南
+[main 827c3ea] docs: 更新下个版本指南
+ 1 file changed, 1 insertion(+)
+ create mode 100644 docs/next.md
+$ git rev-parse HEAD
+827c3ea46d8655e46460bb9e0e0b5f4dc9e86b4a
+$ git bundle create /data/factory-workspaces/auto-20261220-release-web-download-ci-repair/.tmp/release-web-download-recovery-4iprem19/artifacts/temporary-git-repository.bundle --all
+$ git bundle verify /data/factory-workspaces/auto-20261220-release-web-download-ci-repair/.tmp/release-web-download-recovery-4iprem19/artifacts/temporary-git-repository.bundle
+The bundle contains these 4 refs:
+827c3ea46d8655e46460bb9e0e0b5f4dc9e86b4a refs/heads/main
+089396b5274f8b5313b8f06d916af08cf7226256 refs/tags/v1.0
+2d3891dc3b2ca396180da1fcf2084ad969342d49 refs/tags/v1.1
+827c3ea46d8655e46460bb9e0e0b5f4dc9e86b4a HEAD
+The bundle records a complete history.
+The bundle uses this hash algorithm: sha1
+/data/factory-workspaces/auto-20261220-release-web-download-ci-repair/.tmp/release-web-download-recovery-4iprem19/artifacts/temporary-git-repository.bundle is okay
+启动正式网页入口：/data/factory-workspaces/auto-20261220-release-web-download-ci-repair/.tmp/ci-local-venv/bin/python -m release_notes_studio web --repo /data/factory-workspaces/auto-20261220-release-web-download-ci-repair/.tmp/release-web-download-recovery-4iprem19/temporary-git-repository --host 127.0.0.1 --port 34649
+正式网页入口可访问：http://127.0.0.1:34649/commit-range-draft
+Git 标签范围 v1.0..v1.1 返回 2 条预期提交。
+下载文件已实际读取并与网页 Markdown 完全一致：/data/factory-workspaces/auto-20261220-release-web-download-ci-repair/.tmp/release-web-download-recovery-4iprem19/artifacts/网页下载验收项目 v1.1.md
+浏览器验收截图：/data/factory-workspaces/auto-20261220-release-web-download-ci-repair/.tmp/release-web-download-recovery-4iprem19/artifacts/release-web-download-recovery.png
+
+--- 正式网页服务完整日志 ---
+127.0.0.1 - - [20/Dec/2026 17:57:34] "GET /commit-range-draft HTTP/1.1" 200 -
+127.0.0.1 - - [20/Dec/2026 17:57:40] "GET /commit-range-draft HTTP/1.1" 200 -
+127.0.0.1 - - [20/Dec/2026 17:57:40] "GET /api/config HTTP/1.1" 200 -
+127.0.0.1 - - [20/Dec/2026 17:57:41] "GET /api/refs?repo=%2Fdata%2Ffactory-workspaces%2Fauto-20261220-release-web-download-ci-repair%2F.tmp%2Frelease-web-download-recovery-4iprem19%2Ftemporary-git-repository HTTP/1.1" 200 -
+127.0.0.1 - - [20/Dec/2026 17:57:42] "POST /api/commit-range-draft/load HTTP/1.1" 200 -
+127.0.0.1 - - [20/Dec/2026 17:57:42] "POST /api/commit-range-draft/preview HTTP/1.1" 200 -
+$ git rev-parse HEAD
+dc3d1ec7eaa58ed4174ee4e13b6d286aaa959894
+$ git status --porcelain
+ M .github/workflows/ci.yml
+ M README.md
+ M RELEASE_VALIDATION.md
+ M scripts/smoke_release_web_download_recovery.py
+验收元数据：/data/factory-workspaces/auto-20261220-release-web-download-ci-repair/.tmp/release-web-download-recovery-4iprem19/verification.json
+真实 Git 到网页预览和下载验收通过。
+退出码：0

@@ -270,7 +270,7 @@ release-notes-studio web --repo .
 release-notes-studio web --repo . --host 127.0.0.1 --port 8080
 ```
 
-启动后打开 `http://localhost:8000/commit-range-draft`，即可进入提交范围原稿页。
+默认启动后打开 `http://localhost:8000/commit-range-draft`；如果使用上面的自定义端口命令，则打开 `http://127.0.0.1:8080/commit-range-draft`。在提交范围原稿页读取 Git 标签或提交范围，点击“生成 Markdown”查看中文内容和网页预览，再点击“下载当前 Markdown”保存文件。
 
 网页工作流通常按以下顺序进行。
 
@@ -646,8 +646,9 @@ python -m release_notes_studio smoke --repo .
 下面的浏览器验收会创建临时 Git 标签范围、启动正式网页入口，并实际下载和读取发布说明。它会将截图、下载文件、服务日志、完整运行日志、元数据和退出码保留在 `$TMPDIR/release-web-download-recovery-*` 目录中。先安装 Playwright Python 包并准备 Chromium，再运行：
 
 ```bash
-python3 -m pip install playwright
-python3 scripts/smoke_release_web_download_recovery.py
+python -m pip install playwright
+python -m playwright install chromium
+python scripts/smoke_release_web_download_recovery.py
 ```
 
 ## 限制
