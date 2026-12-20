@@ -115,6 +115,28 @@ class AudienceViewsCoreTest(unittest.TestCase):
         self.assertEqual(views["developer"].count("确认新配置已生效。"), 1)
         self.assertIn("迁移步骤：", views["developer"])
 
+    def test_breaking_body_keeps_unstructured_upgrade_notes(self) -> None:
+        commits = [
+            {
+                "category": "修复",
+                "subject": "fix(config): 调整配置字段",
+                "hash": "8" * 40,
+                "breaking_change": True,
+                "breaking_description": "旧配置字段已改名。",
+                "body": (
+                    "升级后请重新验证导出结果。\n\n"
+                    "BREAKING CHANGE: 旧配置字段已改名。\n\n"
+                    "迁移步骤：\n备份旧配置。"
+                ),
+            }
+        ]
+
+        views = render_audience_views("v2.0 发布说明", commits)
+
+        self.assertIn("升级后请重新验证导出结果。", views["user"])
+        self.assertEqual(views["user"].count("旧配置字段已改名。"), 1)
+        self.assertEqual(views["user"].count("备份旧配置。"), 1)
+
     def test_explicit_user_exclusion_is_respected_for_regular_items(self) -> None:
         commits = [
             {

@@ -130,6 +130,26 @@ def _migration_steps_from_commit(commit: Mapping[str, Any], body: str) -> str:
     return _extract_labeled_text(body, _MIGRATION_LABEL_PATTERN)
 
 
+def _unstructured_breaking_body(
+    body: str,
+    breaking_description: str,
+    migration_steps: str,
+) -> str:
+    unstructured_body = body
+    represented_sections = (
+        breaking_description,
+        _extract_breaking_description(body),
+        migration_steps,
+        _extract_labeled_text(body, _MIGRATION_LABEL_PATTERN),
+    )
+    for section in represented_sections:
+        if section:
+            unstructured_body = unstructured_body.replace(section, "")
+    unstructured_body = _BREAKING_FOOTER_PATTERN.sub("", unstructured_body)
+    unstructured_body = _MIGRATION_LABEL_PATTERN.sub("", unstructured_body)
+    return "\n".join(line for line in unstructured_body.splitlines() if line.strip()).strip()
+
+
 def _render_migration_steps(migration_steps: str) -> list[str]:
     steps = [line.strip() for line in migration_steps.splitlines() if line.strip()]
     return [
@@ -812,12 +832,15 @@ def render_audience_views(
         summary = _COMMIT_PREFIX.sub("", subject).strip() or subject
         body = str(commit.get("body", "")).strip()
         is_breaking_change = commit.get("breaking_change") is True
-        if not is_breaking_change and _UPGRADE_NOTE_PATTERN.search(f"{subject}\n{body}"):
-            upgrade_notes.append(f"{summary}：{body}" if body else summary)
-
         breaking_description = str(commit.get("breaking_description") or "").strip()
         steps_text = _migration_steps_from_commit(commit, body)
         steps = _render_migration_steps(steps_text)
+        if is_breaking_change:
+            upgrade_body = _unstructured_breaking_body(body, breaking_description, steps_text)
+            if _UPGRADE_NOTE_PATTERN.search(upgrade_body):
+                upgrade_notes.append(f"{summary}：{upgrade_body}")
+        elif _UPGRADE_NOTE_PATTERN.search(f"{subject}\n{body}"):
+            upgrade_notes.append(f"{summary}：{body}" if body else summary)
         if is_breaking_change:
             short_hash = _short_commit_hash(commit)
             trace_suffix = f" (`{short_hash}`)" if short_hash else ""

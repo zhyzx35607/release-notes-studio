@@ -38,8 +38,14 @@ class CommitRangeDraftCoreTest(unittest.TestCase):
         )
         return result.stdout.strip()
 
-    def commit(self, message: str, body: str = "", author: str | None = None) -> str:
-        (self.repo / "README.md").write_text(message + "\n", encoding="utf-8")
+    def commit(
+        self,
+        message: str,
+        body: str = "",
+        author: str | None = None,
+        content: str | None = None,
+    ) -> str:
+        (self.repo / "README.md").write_text(content or message + "\n", encoding="utf-8")
         self.git("add", "README.md")
         command = ["commit", "-q", "-m", message]
         if body:
@@ -119,7 +125,10 @@ class CommitRangeDraftCoreTest(unittest.TestCase):
             "feat(config)!: 更新配置结构",
             "BREAKING CHANGE: 配置结构已调整。\n\n迁移步骤:\n将旧配置转换为新结构。",
         )
-        missing_steps_hash = self.commit("feat(config)!: 更新配置结构")
+        missing_steps_hash = self.commit(
+            "feat(config)!: 更新配置结构",
+            content="重复标题对应的不同文件内容。\n",
+        )
         ordinary_hash = self.commit("fix: 修复普通问题")
         entries = read_new_commits(self.repo, anchor_hash)["entries"]
 
