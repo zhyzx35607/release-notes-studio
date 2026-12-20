@@ -189,6 +189,34 @@ class AudienceViewsCoreTest(unittest.TestCase):
         self.assertIn("## 维护\n\n（本版本暂无相关变更。）", views["developer"])
         self.assertNotIn("## 其他变更", views["developer"])
 
+    def test_selected_release_preview_omits_empty_categories_for_both_audiences(self) -> None:
+        commits = [
+            {
+                "category": "新增功能",
+                "subject": "feat: 新增批量导出",
+                "hash": "a" * 40,
+                "references": [{"title": "使用指南", "url": "https://example.com/export"}],
+            }
+        ]
+
+        views = render_audience_views(
+            "v2.0 发布说明",
+            commits,
+            include_empty_categories=False,
+        )
+
+        self.assertIn("## 新功能\n\n- 新增批量导出", views["user"])
+        self.assertIn("## 新增功能\n\n- feat: 新增批量导出", views["developer"])
+        self.assertIn("[使用指南](<https://example.com/export>)", views["user"])
+        self.assertIn("[使用指南](<https://example.com/export>)", views["developer"])
+        self.assertNotIn("## 修复与体验优化", views["user"])
+        self.assertNotIn("## 其他变更", views["user"])
+        self.assertNotIn("## 修复", views["developer"])
+        self.assertNotIn("## 性能优化", views["developer"])
+        self.assertNotIn("## 维护", views["developer"])
+        self.assertNotIn("（本版本暂无相关变更。）", views["user"])
+        self.assertNotIn("（本版本暂无相关变更。）", views["developer"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1781,6 +1781,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                         commits,
                         release_date=draft["date"],
                         include_other=bool(payload.get("include_other", True)),
+                        include_empty_categories=payload.get("release_draft") is not True,
                         user_included_item_ids=[
                             str(commit.get("hash") or commit.get("source_hash") or "").strip()
                             for commit in commits

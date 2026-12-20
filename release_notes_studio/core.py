@@ -786,6 +786,7 @@ def render_audience_views(
     release_date: str | None = None,
     include_other: bool = True,
     user_included_item_ids: Sequence[str] | None = None,
+    include_empty_categories: bool = True,
 ) -> dict[str, str]:
     """为同一批已分类提交生成用户版与开发者版 Markdown 草稿。"""
     date = (release_date or "").strip()
@@ -799,7 +800,7 @@ def render_audience_views(
         title,
         commits,
         include_other=include_other,
-        include_empty_categories=True,
+        include_empty_categories=include_empty_categories,
     )
     developer_lines = developer_markdown.splitlines()
     if developer_lines and developer_lines[0].startswith("# "):
@@ -874,6 +875,8 @@ def render_audience_views(
 
     user_lines = [f"# {title}", "", f"发布日期：{date}", ""]
     for category, items in grouped.items():
+        if not items and not include_empty_categories:
+            continue
         user_lines.extend((f"## {category}", ""))
         if items:
             for summary, references in items:

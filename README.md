@@ -270,16 +270,17 @@ release-notes-studio web --repo .
 release-notes-studio web --repo . --host 127.0.0.1 --port 8080
 ```
 
-默认启动后打开 `http://localhost:8000/commit-range-draft`；如果使用上面的自定义端口命令，则打开 `http://127.0.0.1:8080/commit-range-draft`。在提交范围原稿页读取 Git 标签或提交范围，点击“生成 Markdown”查看中文内容和网页预览，再点击“下载当前 Markdown”保存文件。
+启动后打开主工作台 `http://localhost:8000/`；如果使用上面的自定义端口命令，则打开 `http://127.0.0.1:8080/`。主工作台支持逐条筛选提交并生成完整 Release 草稿。也可以打开 `http://localhost:8000/commit-range-draft` 使用简化的提交范围原稿页。
 
 网页工作流通常按以下顺序进行。
 
-1. 在范围区填写起始引用与目标引用，点击“读取提交范围”核对提交、作者和变更文件。
-2. 读取候选提交，取消不应进入本次发布的内部提交或临时提交。
-3. 逐条修改标题、分类和可见性，查看提交记录与变更文件。
-4. 点击“生成 Markdown”，检查中文发布说明和即时预览；需要时可直接编辑 Markdown 原稿。
-5. 保存草稿，之后可以用同一范围重新打开并继续编辑。
-6. 点击“下载当前 Markdown”，保存并审阅当前原稿文件。
+1. 在主工作台填写起始标签与结束标签，点击“读取候选提交”。
+2. 候选提交默认全部勾选；逐条查看摘要、作者、时间和变更文件，取消勾选不属于本次发布的提交。可用搜索框筛选候选项，点击“全选”恢复选择全部提交。
+3. 点击“确认选择并生成草稿”，再检查和编辑版本内容；可查看提交记录或变更文件，并在右侧补充发布信息。
+4. 在“完整 Release 草稿”区域点击“生成 Release 草稿”。生成的 Release 条目默认全部勾选；可逐条取消不需要发布的条目，点击“全选”恢复全部条目，或点击“清空”取消所有条目。清空后至少重新勾选一项，才能复制或下载 Markdown。选择普通读者精简版或维护者完整版后，检查最终 Markdown 和可视预览。
+5. 确认内容无误后点击“下载 Markdown”。若需继续编辑，可保存草稿，之后通过相同版本范围打开并继续处理。
+
+逐条筛选不能替代发布前的敏感信息审查。下载或发布前，仍需人工检查生成内容，确认没有密钥、个人信息、内部地址或其他不应公开的信息。
 
 网页只服务于本机，不需要单独部署后端或配置外部 API。工作台保存的完整 Release 草稿与命令行 JSON 草稿使用同一种格式，可以在两种入口之间继续处理。
 
@@ -632,7 +633,7 @@ release-notes-studio publish v1.3.0 --repo . \
 安装项目后，可以运行完整测试套件。
 
 ```bash
-python -m pytest -q
+python -m unittest discover -s tests -v
 ```
 
 也可以先运行命令行冒烟检查。
@@ -649,6 +650,12 @@ python -m release_notes_studio smoke --repo .
 python -m pip install playwright
 python -m playwright install chromium
 python scripts/smoke_release_web_download_recovery.py
+```
+
+发布条目编辑选择烟测会验证条目默认全选、逐条取消、清空后禁止复制或下载、全选恢复、预览同步和 Markdown 下载。前置条件与上面的浏览器验收相同：当前 Python 环境中安装 Playwright 包，并准备可用 Chromium。脚本默认启动 Playwright 的 `chromium-headless-shell`，不会自动下载浏览器；已有兼容浏览器时，可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向其可执行文件。运行：
+
+```bash
+python scripts/smoke_release_editorial_selection.py
 ```
 
 ## 限制
