@@ -21,6 +21,7 @@ DOCS_SUBJECT = "docs: 更新中文指南"
 BREAKING_SUBJECT = "feat!: 升级导出配置"
 BREAKING_BODY = "BREAKING CHANGE: export_name 已更名为 output_name。"
 NEW_SUBJECT = "feat: 添加实时同步"
+NEW_ENTRY_TITLE = "添加实时同步"
 EDITED_FEATURE_TITLE = "新增批量文件导出"
 MANUAL_NOTE = "## 编辑补充\n\n- 下载将使用当前编辑后的原稿。\n"
 
@@ -384,17 +385,34 @@ def run_browser(repo: Path, workspace: Path, base_url: str, hashes: dict[str, st
             expect(page.locator("#entry-list")).to_contain_text(NEW_SUBJECT)
             expect(page.locator("#markdown-output")).to_have_value(full_scope_markdown)
 
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/commit-range-draft/preview")
+            ) as refreshed_preview_event:
+                page.locator("#preview").click()
+            refreshed_preview_response = refreshed_preview_event.value
+            if not refreshed_preview_response.ok:
+                raise AssertionError(
+                    "重新生成当前 HEAD 的 Markdown 失败："
+                    f"HTTP {refreshed_preview_response.status}。"
+                )
+            refreshed_markdown = refreshed_preview_response.json().get("markdown")
+            if NEW_ENTRY_TITLE not in refreshed_markdown:
+                raise AssertionError("当前 HEAD 的 Markdown 未包含选中的新增提交。")
+            if "更新中文指南" in refreshed_markdown:
+                raise AssertionError("当前 HEAD 的 Markdown 包含已隐藏的文档提交。")
+            expect(page.locator("#markdown-output")).to_have_value(refreshed_markdown)
+
             with page.expect_download() as download_event:
                 page.locator("#download").click()
             download = download_event.value
             download_path = workspace / download.suggested_filename
             download.save_as(download_path)
-            if download_path.read_text(encoding="utf-8") != full_scope_markdown:
+            if download_path.read_text(encoding="utf-8") != refreshed_markdown:
                 raise AssertionError("下载文件内容与编辑器中的 Markdown 原稿不一致。")
 
             page.once("dialog", lambda dialog: dialog.accept())
             page.locator("#restore-generated-draft").click()
-            expect(page.locator("#markdown-output")).to_have_value(generated_markdown)
+            expect(page.locator("#markdown-output")).to_have_value(refreshed_markdown)
             expect(page.locator("#markdown-preview")).not_to_contain_text("编辑补充")
 
             if (

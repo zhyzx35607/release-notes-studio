@@ -45,6 +45,12 @@ python -m release_notes_studio --help
 
 项目没有运行时依赖，安装过程不会替换 Git 或 Python 的其他组件。源码安装只读取当前工作区，生成的文件由你指定路径保存。
 
+如果要运行浏览器网页复验，还需要在同一个环境安装 Playwright Python 包。浏览器烟测会启动正式网页入口，不会使用静态页面或替代服务。
+
+```bash
+python -m pip install playwright
+```
+
 ## 最短流程
 
 ### 生成一份 Markdown
@@ -605,7 +611,9 @@ release-notes-studio publish v1.3.0 --repo . \
 安装项目后，可以运行完整测试套件。
 
 ```bash
-python -m pytest -q
+python -m compileall -q release_notes_studio tests
+python -m unittest discover -s tests -v
+python scripts/smoke_current_head_ci_recovery.py
 ```
 
 也可以先运行命令行冒烟检查。
@@ -615,6 +623,16 @@ python -m release_notes_studio smoke --repo .
 ```
 
 仓库中的 `scripts/` 文件按功能提供更小的验证场景，例如范围读取、分类、草稿编辑、素材包导出和 GitHub API 流程。它们会在临时目录中创建测试仓库。网页自动化脚本需要单独安装 Playwright 和浏览器，普通命令行功能不需要这些依赖。
+
+### 复验真实 Git 与网页下载
+
+下面的烟测会在临时目录创建真实 Git 仓库，启动 `release-notes-studio web` 正式入口，并使用 Chromium 完成提交范围选择、网页草稿预览和 Markdown 下载。它会核对下载内容包含所选提交，同时排除范围外提交；测试结束后会自动停止服务并清理临时文件。
+
+```bash
+python scripts/smoke_release_web_git_recovery.py
+```
+
+如果本机没有默认的 Chromium 来源，请先准备可用的 Playwright Chromium，或设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向已有浏览器路径。烟测不会自动替换或下载其他浏览器。
 
 ## 限制
 
