@@ -1,0 +1,20 @@
+{
+  "run_id": 172,
+  "run_url": "https://github.com/zhyzx35607/release-notes-studio/actions/runs/50572828831",
+  "job_url": "https://github.com/zhyzx35607/release-notes-studio/actions/runs/50572828831/job/156048472423",
+  "head_sha": "4b273ee9bdc82078dd8fb61379ac2e748a841226",
+  "failed_step": "验证真实 Git 与本地网页功能",
+  "visible_annotation": "Process completed with exit code 1.",
+  "raw_step_log": "不可访问：当前环境未登录 GitHub CLI。匿名 Actions 日志 API 返回 403，并提示需要仓库管理员权限。",
+  "first_exception": null,
+  "local_reproduction": {
+    "command": "python scripts/smoke_release_web_git_recovery.py",
+    "result": "PASS",
+    "scope": "在当前分支 HEAD 上使用正式网页入口、真实临时 Git 仓库与 Chromium 完成提交范围预览和 Markdown 下载。下载包含范围内提交，排除隐藏提交与范围外提交，浏览器、控制台及 HTTP 错误均为 0。",
+    "relationship_to_failed_run": "这是当前 HEAD 的复验，不是对失败 SHA 的复现，也不能确定 #172 的首个异常。"
+  },
+  "causal_fix": {
+    "status": "未确认",
+    "reason": "原始步骤日志与首个异常不可访问，无法据此确定或验证消除该异常的修复。"
+  }
+}

@@ -49,6 +49,7 @@ python -m release_notes_studio --help
 
 ```bash
 python -m pip install playwright
+python -m playwright install chromium
 ```
 
 ## 最短流程
