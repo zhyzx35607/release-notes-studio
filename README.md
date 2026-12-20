@@ -200,6 +200,18 @@ release-notes-studio draft-range v1.2.0 v1.3.0 --repo . \
 
 完整哈希可以用 `git log --format=%H 起始引用..目标引用` 查看。输出文件已经存在时不会覆盖。这个命令只写草稿，不创建 Git 提交，也不移动标签。
 
+### 核对草稿中未覆盖的提交
+
+编辑或整理 Markdown 草稿后，可以检查 Git 范围内还有哪些提交没有体现在草稿中。该模式只读取草稿，不会改写文件。
+
+```bash
+release-notes-studio draft-range v1.2.0 v1.3.0 --repo . \
+  --preview-unmatched \
+  --draft-file drafts/changes-v1.3.0.md
+```
+
+结果以 JSON 输出，`unmatched_commits` 按 Git 范围从旧到新列出未匹配提交，每项包含完整哈希、短哈希和提交主题。草稿中出现提交的完整或短哈希，或条目行与提交主题（也支持去掉 Conventional Commit 前缀后的主题）精确一致时，该提交视为已覆盖。`--hide` 隐藏的条目不会写入 Markdown，因此会出现在未匹配结果中。空列表表示草稿覆盖了范围内的所有提交。
+
 ## `compare` 先核对范围
 
 `compare` 列出范围内的提交、作者和变更文件，并汇总提交数、文件数和作者。它适合在保存 Release 草稿前确认边界。

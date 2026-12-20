@@ -159,6 +159,7 @@
         <button id="restore-local-draft">恢复此范围的本地原稿</button>
         <button id="restore-generated-draft" disabled>恢复生成时的原稿</button>
         <button id="download" disabled>下载当前 Markdown</button>
+        <button id="check-unmatched">检查未匹配提交</button>
       </div>
       <div class="markdown-workspace">
         <div class="markdown-column">
@@ -170,6 +171,11 @@
           <div id="markdown-preview" aria-label="Markdown 即时预览" aria-live="polite"></div>
         </div>
       </div>
+      <section id="unmatched-panel" class="contributors-preview" hidden aria-label="未匹配提交" aria-live="polite">
+        <h3>未匹配提交</h3>
+        <p id="unmatched-summary"></p>
+        <ul id="unmatched-list"></ul>
+      </section>
       <p id="local-draft-status" role="status" aria-live="polite"></p>
     </section>
   </main>
@@ -184,6 +190,10 @@
     const loadButton = document.querySelector('#load');
     const previewButton = document.querySelector('#preview');
     const downloadButton = document.querySelector('#download');
+    const unmatchedButton = document.querySelector('#check-unmatched');
+    const unmatchedPanel = document.querySelector('#unmatched-panel');
+    const unmatchedSummary = document.querySelector('#unmatched-summary');
+    const unmatchedList = document.querySelector('#unmatched-list');
     const restoreDraftButton = document.querySelector('#restore-local-draft');
     const restoreGeneratedButton = document.querySelector('#restore-generated-draft');
     const refreshButton = document.querySelector('#refresh');
@@ -233,6 +243,12 @@
     function setStatus(message, isError = false) {
       status.textContent = message;
       status.classList.toggle('error', isError);
+    }
+
+    function clearUnmatchedPreview() {
+      unmatchedPanel.hidden = true;
+      unmatchedSummary.textContent = '';
+      unmatchedList.replaceChildren();
     }
 
     function safeMarkdownHref(value) {
@@ -1014,9 +1030,56 @@
       setStatus('当前 Markdown 原稿已下载。');
     }
 
+    async function checkUnmatchedCommits() {
+      const requestContext = {
+        repo: repoInput.value.trim() || '.',
+        from_ref: fromInput.value.trim(),
+        to_ref: toInput.value.trim(),
+        path: normalizePathScope(pathInput.value),
+        markdown: markdownOutput.value
+      };
+      unmatchedButton.disabled = true;
+      clearUnmatchedPreview();
+      setStatus('正在检查当前原稿中未匹配的提交…');
+      try {
+        const data = await postJson('/api/commit-range-draft/unmatched', requestContext);
+        if (!Array.isArray(data.unmatched_commits) || data.unmatched_commits.some(commit =>
+          !commit || typeof commit.hash !== 'string'
+          || typeof commit.short_hash !== 'string'
+          || typeof commit.subject !== 'string'
+        )) {
+          throw new Error('未匹配提交响应格式无效。');
+        }
+        if (
+          !contextsMatch(requestContext, editorialContext())
+          || requestContext.markdown !== markdownOutput.value
+        ) {
+          setStatus('检查期间原稿或提交范围已更改，请重新检查。', true);
+          return;
+        }
+        unmatchedSummary.textContent = data.unmatched_commits.length
+          ? `发现 ${data.unmatched_commits.length} 条未匹配提交。`
+          : '当前原稿已匹配范围内的全部提交。';
+        for (const commit of data.unmatched_commits) {
+          const item = document.createElement('li');
+          item.textContent = `${commit.short_hash} · ${commit.subject}（${commit.hash}）`;
+          unmatchedList.append(item);
+        }
+        unmatchedPanel.hidden = false;
+        setStatus(data.unmatched_commits.length
+          ? `检查完成，发现 ${data.unmatched_commits.length} 条未匹配提交。`
+          : '检查完成，当前原稿已匹配范围内的全部提交。');
+      } catch (error) {
+        setStatus(`检查未匹配提交失败：${error.message}`, true);
+      } finally {
+        unmatchedButton.disabled = false;
+      }
+    }
+
     loadButton.addEventListener('click', loadDraft);
     previewButton.addEventListener('click', previewDraft);
     downloadButton.addEventListener('click', downloadMarkdown);
+    unmatchedButton.addEventListener('click', checkUnmatchedCommits);
     restoreDraftButton.addEventListener('click', restoreEditorialDraft);
     restoreGeneratedButton.addEventListener('click', restoreGeneratedDraft);
     refreshButton.addEventListener('click', refreshDraft);
@@ -1030,9 +1093,15 @@
       addSelectedButton.disabled = !newCommits.some(item => item.selected);
     });
     entryList.addEventListener('input', invalidatePreview);
-    markdownOutput.addEventListener('input', saveEditorialDraft);
+    markdownOutput.addEventListener('input', () => {
+      clearUnmatchedPreview();
+      saveEditorialDraft();
+    });
     [repoInput, fromInput, toInput, pathInput].forEach(input => {
-      input.addEventListener('input', () => updateLocalDraftStatus());
+      input.addEventListener('input', () => {
+        if (input === repoInput || input === fromInput || input === toInput || input === pathInput) clearUnmatchedPreview();
+        updateLocalDraftStatus();
+      });
     });
     entryList.addEventListener('change', event => {
       const card = event.target.closest('.entry');

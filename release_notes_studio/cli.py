@@ -19,6 +19,7 @@ from typing import Sequence
 from .changelog import read_changelog, update_changelog, write_changelog
 from .changelog_export import convert_drafts, write_changelog as write_export_changelog
 from .commit_picker import list_candidates, select_commits
+from .commit_range_draft import read_unmatched_commits
 from .contributor_credits import (
     list_contributors,
     render_markdown as render_contributor_credits,
@@ -163,6 +164,16 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     draft_range.add_argument("from_ref", metavar="起始版本", help="起始 Git 标签、分支或提交（不包含）")
     draft_range.add_argument("to_ref", metavar="目标版本", help="目标 Git 标签、分支或提交（包含）")
     draft_range.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
+    draft_range.add_argument(
+        "--preview-unmatched",
+        action="store_true",
+        help="只读检查 Markdown 草稿中未匹配的范围提交，并以 JSON 输出",
+    )
+    draft_range.add_argument(
+        "--draft-file",
+        type=Path,
+        help="要检查的 Markdown 草稿文件（与 --preview-unmatched 一起使用）",
+    )
     draft_range.add_argument("--title", help="发布说明总标题")
     draft_range.add_argument("--rules", type=Path, help="自定义分类规则 JSON 文件，包含 pattern 和 category")
     draft_range.add_argument(
@@ -729,6 +740,23 @@ def _run_draft_range(args: argparse.Namespace) -> int:
     from .commit_range_draft import apply_edits, read_draft, render_markdown
 
     try:
+        if args.preview_unmatched:
+            if args.draft_file is None:
+                raise ValueError("使用 --preview-unmatched 时必须提供 --draft-file。")
+            if any((args.title, args.rules, args.entry, args.category, args.hide, args.merge_duplicates, args.output)):
+                raise ValueError("只读未匹配提交预览不能与草稿生成或编辑选项一起使用。")
+            draft_markdown = args.draft_file.read_text(encoding="utf-8")
+            unmatched_commits = read_unmatched_commits(
+                args.repo,
+                args.from_ref,
+                args.to_ref,
+                draft_markdown,
+            )
+            print(json.dumps({"unmatched_commits": unmatched_commits}, ensure_ascii=False, indent=2))
+            return 0
+        if args.draft_file is not None:
+            raise ValueError("--draft-file 只能与 --preview-unmatched 一起使用。")
+
         rules = json.loads(args.rules.read_text(encoding="utf-8")) if args.rules else None
         if rules is not None and not isinstance(rules, (list, dict)):
             raise ValueError("分类规则 JSON 必须是包含 pattern 和 category 的对象数组或分类映射")

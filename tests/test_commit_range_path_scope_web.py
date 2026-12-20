@@ -112,6 +112,53 @@ class CommitRangePathScopeWebTest(unittest.TestCase):
                     "from_ref": "v1.0",
                     "to_ref": "v2.0",
                 }
+                unmatched_payload = {**common, "path": "components/alpha/"}
+                empty_draft = post(
+                    "/api/commit-range-draft/unmatched",
+                    {**unmatched_payload, "markdown": ""},
+                )
+                self.assertEqual(
+                    [item["hash"] for item in empty_draft["unmatched_commits"]],
+                    [cross_directory_hash],
+                )
+
+                partially_matched = post(
+                    "/api/commit-range-draft/unmatched",
+                    {
+                        **unmatched_payload,
+                        "markdown": f"- {cross_directory_hash}\n",
+                    },
+                )
+                self.assertEqual(
+                    [item["hash"] for item in partially_matched["unmatched_commits"]],
+                    [],
+                )
+
+                fully_matched = post(
+                    "/api/commit-range-draft/unmatched",
+                    {
+                        **unmatched_payload,
+                        "markdown": "\n".join(
+                            f"- {commit_hash}"
+                            for commit_hash in (
+                                cross_directory_hash,
+                                boundary_hash,
+                                docs_hash,
+                            )
+                        ),
+                    },
+                )
+                self.assertEqual(fully_matched["unmatched_commits"], [])
+
+                whole_range = post(
+                    "/api/commit-range-draft/unmatched",
+                    {**common, "markdown": ""},
+                )
+                self.assertEqual(
+                    [item["hash"] for item in whole_range["unmatched_commits"]],
+                    [cross_directory_hash, boundary_hash, docs_hash],
+                )
+
                 unfiltered = post("/api/commit-range-draft/load", {**common, "path": ""})
                 self.assertEqual(
                     {entry["hash"] for entry in unfiltered["entries"]},
