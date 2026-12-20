@@ -9,6 +9,11 @@
 - 本地复验环境为 Python 3.12.3。首次在系统 Python 执行原样 `python -m pip install .` 被 PEP 668 拒绝（`externally-managed-environment`）；随后改在仓库 `.tmp/ci-local-venv` 虚拟环境中，按 `.github/workflows/ci.yml` 的 `run` 步骤原顺序完整重跑，命令清单见 `evidence/round-2-release-web-download/ci-local-replay/workflow-command-sequence.txt`，完整输出见 `evidence/round-2-release-web-download/ci-local-replay/workflow-commands-venv.log`。164 项单测通过，CI 中其余 Python/CLI/smoke 命令以及 Playwright/Chromium 安装和新增浏览器烟测均退出码为 0；复验结束标记为 `2026-12-20T18:01:28Z`。首个系统 Python 安装错误原始输出保存在 `workflow-commands-host-python.log`，它不是目标历史 CI 异常。
 - 真实网页验收原始附件已复制到 `evidence/round-2-release-web-download/real-git-web-preview-download/`：包含临时仓库 bundle、完整 4 提交历史、页面截图、预览 Markdown、浏览器实际下载并重新读取的 Markdown、服务日志、运行日志、退出码和 JSON 元数据。`v1.0..v1.1` 只包含 `fc14e2cf1a17ed9f8dd03ad3f6a6fc1bf019f6b8` 与 `2d3891dc3b2ca396180da1fcf2084ad969342d49`，排除之后的范围外文档提交；中文内容断言通过，预览和下载 SHA-256 均为 `0cfa71e12d784aa115dcb3a74edf3ea1eecce5c6efc4c6f37cb8d9f7bbdeb74e`。烟测元数据记录了源提交及当时工作树非干净状态，未伪装成干净 checkout。
 
+## 2026-12-20 第三轮：恢复 CI 原始范围并复验
+
+- 按本轮评审恢复 `.github/workflows/ci.yml` 到本轮开始前的父提交版本；保留既有语法检查、完整单测、Chromium 准备和所有既有 smoke 要求，不把新增网页下载烟测或附件上传接入 CI。没有收到修改只读范围的授权。
+- 历史失败运行 URL、运行关联 SHA、失败步骤、实际命令和首个异常仍未取得；Round 2 中记录的 `gh` 未认证及匿名 Actions API 403 阻塞仍有效。任何新的本地全绿只说明当前候选提交通过，不用于推断或宣称已定位、修复历史异常。
+
 ## 2026-12-16 开工前双单放行登记（Round 2/3）
 
 - 任务单：当前会话的任务指令为 mission「从同一版本草稿导出完整版与用户精简版」（Round 2/3），明确要求完成真实临时 Git 仓库与页面验收、运行工作流命令、执行脱敏检查、以简体中文提交，并推送指定分支。该指令授权本轮仓库内实现、验证、提交及指定分支推送。
