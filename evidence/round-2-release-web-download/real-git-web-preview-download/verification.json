@@ -1,0 +1,21 @@
+{
+  "command": "python scripts/smoke_release_web_download_recovery.py",
+  "source_commit": "dc3d1ec7eaa58ed4174ee4e13b6d286aaa959894",
+  "source_worktree_clean": false,
+  "repository": "/data/factory-workspaces/auto-20261220-release-web-download-ci-repair/.tmp/release-web-download-recovery-4iprem19/temporary-git-repository",
+  "base_url": "http://127.0.0.1:34649",
+  "from_ref": "v1.0",
+  "to_ref": "v1.1",
+  "commit_hashes": {
+    "first": "fc14e2cf1a17ed9f8dd03ad3f6a6fc1bf019f6b8",
+    "second": "2d3891dc3b2ca396180da1fcf2084ad969342d49"
+  },
+  "git_bundle": "/data/factory-workspaces/auto-20261220-release-web-download-ci-repair/.tmp/release-web-download-recovery-4iprem19/artifacts/temporary-git-repository.bundle",
+  "git_bundle_sha256": "8624639c8a67dfdbd56433fffc67f988bf6abbb7090c99a31fd30328043ada11",
+  "preview": "/data/factory-workspaces/auto-20261220-release-web-download-ci-repair/.tmp/release-web-download-recovery-4iprem19/artifacts/网页预览原文.md",
+  "preview_sha256": "0cfa71e12d784aa115dcb3a74edf3ea1eecce5c6efc4c6f37cb8d9f7bbdeb74e",
+  "download": "/data/factory-workspaces/auto-20261220-release-web-download-ci-repair/.tmp/release-web-download-recovery-4iprem19/artifacts/网页下载验收项目 v1.1.md",
+  "download_sha256": "0cfa71e12d784aa115dcb3a74edf3ea1eecce5c6efc4c6f37cb8d9f7bbdeb74e",
+  "screenshot": "/data/factory-workspaces/auto-20261220-release-web-download-ci-repair/.tmp/release-web-download-recovery-4iprem19/artifacts/release-web-download-recovery.png",
+  "download_matches_preview": true
+}

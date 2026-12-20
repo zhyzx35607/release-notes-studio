@@ -1,0 +1,6 @@
+127.0.0.1 - - [20/Dec/2026 17:57:34] "GET /commit-range-draft HTTP/1.1" 200 -
+127.0.0.1 - - [20/Dec/2026 17:57:40] "GET /commit-range-draft HTTP/1.1" 200 -
+127.0.0.1 - - [20/Dec/2026 17:57:40] "GET /api/config HTTP/1.1" 200 -
+127.0.0.1 - - [20/Dec/2026 17:57:41] "GET /api/refs?repo=%2Fdata%2Ffactory-workspaces%2Fauto-20261220-release-web-download-ci-repair%2F.tmp%2Frelease-web-download-recovery-4iprem19%2Ftemporary-git-repository HTTP/1.1" 200 -
+127.0.0.1 - - [20/Dec/2026 17:57:42] "POST /api/commit-range-draft/load HTTP/1.1" 200 -
+127.0.0.1 - - [20/Dec/2026 17:57:42] "POST /api/commit-range-draft/preview HTTP/1.1" 200 -

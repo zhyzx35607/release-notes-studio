@@ -1,0 +1,39 @@
+依据 .github/workflows/ci.yml 的 run 步骤顺序，在 Python 3.12.3 虚拟环境中执行。
+本地环境变量：PATH 前置 .tmp/ci-local-venv/bin；TMPDIR=$PWD/.tmp。
+每个命令均按 YAML 中的命令原样执行；多行依赖安装步骤按 YAML 行序执行。
+
+mkdir -p .tmp
+python -m pip install .
+python -m compileall -q release_notes_studio tests
+python -m unittest discover -s tests -v
+python scripts/smoke_current_head_ci_recovery.py
+release-notes overview --help
+release-notes-studio smoke --repo .
+python -m pip install playwright
+python -m playwright install --with-deps chromium
+python scripts/smoke_release_web_download_recovery.py
+python scripts/smoke_selected_release_entries.py
+python scripts/smoke_release_source_review.py
+python scripts/smoke_component_release_notes.py
+python scripts/smoke_path_scoped_release_notes.py
+python scripts/smoke_editorial_draft.py
+python scripts/smoke_release_tag_draft.py
+python scripts/smoke_git_release_draft.py
+python scripts/smoke_changelog_file.py
+python scripts/smoke_changelog_breaking_changes.py
+python scripts/smoke_breaking_migration_guide.py
+python scripts/smoke_release_note_categories.py
+python scripts/smoke_change_categories.py
+python scripts/smoke_release_contributors.py
+python scripts/smoke_release_draft_edit.py
+python scripts/smoke_release_draft_diff.py
+python scripts/smoke_release_readiness.py
+python scripts/smoke_audience_editions.py
+python scripts/smoke_audience_release_notes.py
+python scripts/smoke_release_audience_versions.py
+python scripts/smoke_github_release_body.py
+python scripts/smoke_github_release_draft.py
+python scripts/smoke_release_note_templates.py
+python scripts/smoke_release_bundle_export.py
+
+GitHub-managed actions (checkout, setup-python, upload-artifact) are not shell run commands and were not locally replayed. Browser smoke raw evidence is preserved separately in ../real-git-web-preview-download/.

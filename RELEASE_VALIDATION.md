@@ -1,5 +1,19 @@
 # Release 草稿验证记录
 
+## 2026-12-20 第二轮：网页预览与下载失败步骤追溯
+
+- 核对对象为候选提交 `dc3d1ec7eaa58ed4174ee4e13b6d286aaa959894`（`feat(standalone_products): [CI全绿修复与深度重规划] 修通真实 Git 到网页预览和下载的失败步骤`）。完整文件清单是 `README.md`（修改）和 `scripts/smoke_release_web_download_recovery.py`（新增）；该提交没有修改 `.github/workflows/ci.yml`，也没有把烟测接入 CI。README 只记录手动安装/运行方式；脚本创建临时真实 Git 标签范围，经正式网页入口生成预览并下载校验。可核验的不一致原因仅限于：提交标题称“修通失败步骤”，实际交付没有改变 CI 执行路径，也没有附目标运行记录或失败日志，因此工作记录的修复结论超出提交内容所能证明的范围；不能推断作者动机或历史故障根因。
+- 当时工作流只在推送 `main` 或向 `main` 发起 PR 时触发，且没有调用该新烟测。目标失败运行 URL：未能取得（不是确认不存在）；目标 CI 关联提交的完整 SHA：未能取得，`dc3d1ec7eaa58ed4174ee4e13b6d286aaa959894` 仅是候选提交 SHA，不冒充 CI 运行 SHA；失败步骤、该运行实际执行的原始命令和首个有效异常：均未能取得。不能从 YAML 推断这些历史事实，历史 CI 根因仍阻塞，待提供可访问 Actions 运行链接或日志后核对。
+- 查询阻塞可复现：`gh auth status` 报告未登录；`gh run list --repo zhyzx35607/release-notes-studio --commit dc3d1ec7eaa58ed4174ee4e13b6d286aaa959894 --limit 20` 因未配置 GitHub CLI 凭据无法查询；匿名 Actions REST 查询返回 HTTP 403，响应为 API rate limit exceeded。公开提交页可读不等于能访问 Actions 运行日志。
+- 本轮在后续工作树中把烟测接入 CI，并在原 Release smoke 之前新增 `if: always()` 原始附件上传步骤。工作流的既有 Python 安装、语法检查、164 项测试和既有 smoke 命令都保留，未删改或放宽；新增的浏览器命令为 `python scripts/smoke_release_web_download_recovery.py`。这只能证明本轮实现通过本地复验，不补成历史失败运行证据。
+- 本地复验环境为 Python 3.12.3。首次在系统 Python 执行原样 `python -m pip install .` 被 PEP 668 拒绝（`externally-managed-environment`）；随后改在仓库 `.tmp/ci-local-venv` 虚拟环境中，按 `.github/workflows/ci.yml` 的 `run` 步骤原顺序完整重跑，命令清单见 `evidence/round-2-release-web-download/ci-local-replay/workflow-command-sequence.txt`，完整输出见 `evidence/round-2-release-web-download/ci-local-replay/workflow-commands-venv.log`。164 项单测通过，CI 中其余 Python/CLI/smoke 命令以及 Playwright/Chromium 安装和新增浏览器烟测均退出码为 0；复验结束标记为 `2026-12-20T18:01:28Z`。首个系统 Python 安装错误原始输出保存在 `workflow-commands-host-python.log`，它不是目标历史 CI 异常。
+- 真实网页验收原始附件已复制到 `evidence/round-2-release-web-download/real-git-web-preview-download/`：包含临时仓库 bundle、完整 4 提交历史、页面截图、预览 Markdown、浏览器实际下载并重新读取的 Markdown、服务日志、运行日志、退出码和 JSON 元数据。`v1.0..v1.1` 只包含 `fc14e2cf1a17ed9f8dd03ad3f6a6fc1bf019f6b8` 与 `2d3891dc3b2ca396180da1fcf2084ad969342d49`，排除之后的范围外文档提交；中文内容断言通过，预览和下载 SHA-256 均为 `0cfa71e12d784aa115dcb3a74edf3ea1eecce5c6efc4c6f37cb8d9f7bbdeb74e`。烟测元数据记录了源提交及当时工作树非干净状态，未伪装成干净 checkout。
+
+## 2026-12-20 第三轮：恢复 CI 原始范围并复验
+
+- 按本轮评审恢复 `.github/workflows/ci.yml` 到本轮开始前的父提交版本；保留既有语法检查、完整单测、Chromium 准备和所有既有 smoke 要求，不把新增网页下载烟测或附件上传接入 CI。没有收到修改只读范围的授权。
+- 历史失败运行 URL、运行关联 SHA、失败步骤、实际命令和首个异常仍未取得；Round 2 中记录的 `gh` 未认证及匿名 Actions API 403 阻塞仍有效。任何新的本地全绿只说明当前候选提交通过，不用于推断或宣称已定位、修复历史异常。
+
 ## 2026-12-16 开工前双单放行登记（Round 2/3）
 
 - 任务单：当前会话的任务指令为 mission「从同一版本草稿导出完整版与用户精简版」（Round 2/3），明确要求完成真实临时 Git 仓库与页面验收、运行工作流命令、执行脱敏检查、以简体中文提交，并推送指定分支。该指令授权本轮仓库内实现、验证、提交及指定分支推送。
