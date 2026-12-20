@@ -209,15 +209,48 @@ def smoke_test() -> None:
             "feat: 增加跨目录共享能力",
             5,
         )
+        prefix_neighbor_hash = commit(
+            repo,
+            environment,
+            (("components/alpha-old/feature.py", "neighbor component\n"),),
+            "feat: 增加相似前缀组件能力",
+            6,
+        )
         spaced_path = "components/space module"
         spaced_hash = commit(
             repo,
             environment,
             ((f"{spaced_path}/feature.txt", "space module\n"),),
             "feat: 支持带空格目录",
-            6,
+            7,
         )
         run_git(repo, environment, "tag", "v2.0")
+        out_of_range_hash = commit(
+            repo,
+            environment,
+            (("components/alpha/after-release.py", "after release\n"),),
+            "feat: 发布范围外的 Alpha 能力",
+            8,
+        )
+
+        single_path = generate_cli(repo, environment, "--path", "components/alpha")
+        require_success(single_path, "单目录筛选")
+        single_markdown = single_path.stdout
+        require_scope_annotations(single_markdown, "单目录筛选")
+        require_contains(single_markdown, "components/alpha", "单目录筛选")
+        require_contains(single_markdown, "feat(api)!: 移除 Alpha 旧接口", "单目录筛选")
+        if single_markdown.count(f"`{alpha_hash[:7]}`") != 2:
+            raise AssertionError(f"单目录筛选未保留 Alpha 提交：{single_markdown}")
+        if single_markdown.count(f"`{cross_directory_hash[:7]}`") != 1:
+            raise AssertionError(f"单目录筛选未完整纳入触及 Alpha 的跨目录提交：{single_markdown}")
+        for excluded_text in (
+            "Beta 旧格式",
+            "gamma 无关组件",
+            "相似前缀组件",
+            "支持带空格目录",
+            "发布范围外",
+        ):
+            require_absent(single_markdown, excluded_text, "单目录筛选")
 
         duplicate_path = generate_cli(
             repo,
@@ -235,6 +268,8 @@ def smoke_test() -> None:
             raise AssertionError(f"重复 --path 导致提交重复或遗漏：{duplicate_markdown}")
         require_absent(duplicate_markdown, "Beta 旧格式", "重复目录筛选")
         require_absent(duplicate_markdown, "gamma 无关组件", "重复目录筛选")
+        require_absent(duplicate_markdown, "相似前缀组件", "重复目录筛选")
+        require_absent(duplicate_markdown, "发布范围外", "重复目录筛选")
 
         scoped_options = (
             "--path",
@@ -274,11 +309,15 @@ def smoke_test() -> None:
         for excluded_hash, context in (
             (gamma_hash, "无关组件提交"),
             (maintenance_hash, "未选择类型的提交"),
+            (prefix_neighbor_hash, "相似前缀目录提交"),
+            (out_of_range_hash, "版本范围外提交"),
         ):
             if f"`{excluded_hash[:7]}`" in preview_markdown:
                 raise AssertionError(f"{context}未排除：{preview_markdown}")
         require_absent(preview_markdown, "gamma 无关组件", "终端目录范围预览")
         require_absent(preview_markdown, "不应进入筛选结果的维护变更", "终端目录范围预览")
+        require_absent(preview_markdown, "相似前缀组件", "终端目录范围预览")
+        require_absent(preview_markdown, "发布范围外", "终端目录范围预览")
         if preview_markdown.count("增加跨目录共享能力") != 1:
             raise AssertionError(f"跨目录提交被重复收录：{preview_markdown}")
 
@@ -333,9 +372,44 @@ def smoke_test() -> None:
             gamma_hash,
             maintenance_hash,
             cross_directory_hash,
+            prefix_neighbor_hash,
             spaced_hash,
+            out_of_range_hash,
         ):
             require_absent(empty_markdown, f"`{excluded_hash[:7]}`", "无匹配目录导出")
+
+        unscoped_preview = generate_cli(repo, environment)
+        require_success(unscoped_preview, "未指定目录的全仓库预览")
+        unscoped_markdown = unscoped_preview.stdout
+        require_scope_annotations(unscoped_markdown, "未指定目录的全仓库预览")
+        require_contains(unscoped_markdown, "目录范围：整个仓库", "未指定目录的全仓库预览")
+        for in_range_hash, context in (
+            (alpha_hash, "Alpha 提交"),
+            (beta_hash, "Beta 提交"),
+            (gamma_hash, "Gamma 提交"),
+            (maintenance_hash, "维护提交"),
+            (cross_directory_hash, "跨目录提交"),
+            (prefix_neighbor_hash, "相似前缀目录提交"),
+            (spaced_hash, "带空格目录提交"),
+        ):
+            require_contains(unscoped_markdown, f"`{in_range_hash[:7]}`", f"全仓库预览：{context}")
+        require_absent(unscoped_markdown, f"`{out_of_range_hash[:7]}`", "全仓库预览")
+        require_absent(unscoped_markdown, "发布范围外", "全仓库预览")
+
+        unscoped_output = temporary_path / "whole repository.md"
+        unscoped_export = generate_cli(
+            repo,
+            environment,
+            "-o",
+            str(unscoped_output),
+        )
+        require_success(unscoped_export, "未指定目录的全仓库导出")
+        require_contains(unscoped_export.stdout, "发布说明已导出", "未指定目录的全仓库导出")
+        if not unscoped_output.is_file():
+            raise AssertionError("未指定 --path 时未创建全仓库发布说明")
+        unscoped_file_markdown = unscoped_output.read_text(encoding="utf-8")
+        if unscoped_file_markdown != unscoped_markdown:
+            raise AssertionError("未指定 --path 时导出文件与全仓库预览内容不一致")
 
         invalid_path = generate_cli(repo, environment, "--path", "")
         if invalid_path.returncode != 2:
@@ -353,7 +427,10 @@ def main() -> int:
         print(f"发布说明目录范围冒烟验证失败：{error}", file=sys.stderr)
         return 1
 
-    print("发布说明目录范围冒烟验证通过：真实 generate CLI 的路径并集、类型筛选、预览与导出均正确。")
+    print(
+        "发布说明目录范围冒烟验证通过：真实 generate CLI 的单目录、多目录去重、"
+        "路径边界、含空格目录、版本范围、无匹配结果、未指定目录默认行为及预览导出均正确。"
+    )
     return 0
 
 

@@ -43,6 +43,8 @@ jobs:
         run: python scripts/smoke_release_source_review.py
       - name: 实跑组件目录筛选发布说明
         run: python scripts/smoke_component_release_notes.py
+      - name: 实跑 CLI 子目录范围发布说明
+        run: python scripts/smoke_path_scoped_release_notes.py
       - name: 实跑提交范围原稿编辑
         run: python scripts/smoke_editorial_draft.py
       - name: 实跑 Git 标签范围说明生成
