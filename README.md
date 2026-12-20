@@ -270,14 +270,16 @@ release-notes-studio web --repo .
 release-notes-studio web --repo . --host 127.0.0.1 --port 8080
 ```
 
+启动后打开 `http://localhost:8000/commit-range-draft`，即可进入提交范围原稿页。
+
 网页工作流通常按以下顺序进行。
 
-1. 在范围区选择或填写起始引用与目标引用，预览提交、作者和变更文件。
+1. 在范围区填写起始引用与目标引用，点击“读取提交范围”核对提交、作者和变更文件。
 2. 读取候选提交，取消不应进入本次发布的内部提交或临时提交。
 3. 逐条修改标题、分类和可见性，查看提交记录与变更文件。
-4. 生成完整 Release 草稿，分别检查普通读者版和维护者版 Markdown。
+4. 点击“生成 Markdown”，检查中文发布说明和即时预览；需要时可直接编辑 Markdown 原稿。
 5. 保存草稿，之后可以用同一范围重新打开并继续编辑。
-6. 复制或下载当前受众版本的 Markdown。
+6. 点击“下载当前 Markdown”，保存并审阅当前原稿文件。
 
 网页只服务于本机，不需要单独部署后端或配置外部 API。工作台保存的完整 Release 草稿与命令行 JSON 草稿使用同一种格式，可以在两种入口之间继续处理。
 
@@ -640,6 +642,13 @@ python -m release_notes_studio smoke --repo .
 ```
 
 仓库中的 `scripts/` 文件按功能提供更小的验证场景，例如范围读取、分类、草稿编辑、素材包导出和 GitHub API 流程。它们会在临时目录中创建测试仓库。网页自动化脚本需要单独安装 Playwright 和浏览器，普通命令行功能不需要这些依赖。
+
+下面的浏览器验收会创建临时 Git 标签范围、启动正式网页入口，并实际下载和读取发布说明。它会将截图、下载文件、服务日志、完整运行日志、元数据和退出码保留在 `$TMPDIR/release-web-download-recovery-*` 目录中。先安装 Playwright Python 包并准备 Chromium，再运行：
+
+```bash
+python3 -m pip install playwright
+python3 scripts/smoke_release_web_download_recovery.py
+```
 
 ## 限制
 
