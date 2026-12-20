@@ -123,7 +123,7 @@ BREAKING CHANGE: 配置项 `api_url` 已重命名为 `endpoint`。
 
 ### 目录和类型筛选
 
-`--path` 可以重复指定。路径按仓库相对路径匹配，也包含子目录。一个提交只要触及任一指定目录就会纳入，跨目录提交仍然保留为一个条目。
+`--path` 可以重复指定，路径按仓库相对路径匹配并包含其子目录。筛选以提交为单位：一个提交只要触及任一指定目录，就会整体纳入；不会只保留该目录下的文件。因此，跨目录提交仍是一个完整条目，变更文件中也可能包含未选目录。路径匹配只表示提交触及了所选目录，不代表该提交的全部改动或语义影响都属于对应组件，仍需结合变更文件和实际影响审阅。
 
 `--type` 可以重复指定，值为 `feat`、`fix`、`perf`、`maintenance` 和 `other`。目录筛选与类型筛选可以叠加。筛选只影响输出，不改变 Git 读取范围。
 
@@ -500,6 +500,19 @@ release-notes-studio changelog-export \
 ### 合并组件版本总览
 
 `overview` 将多个组件草稿合并成一份版本总览，`component-overview` 是别名。
+
+多组件项目可以对同一 Git 范围分别按组件目录生成草稿，再合并。例如，客户端与服务端目录分别筛选如下：
+
+```bash
+release-notes-studio generate v1.2.0 v1.3.0 --repo . \
+  --path packages/client --output drafts/client.md
+release-notes-studio generate v1.2.0 v1.3.0 --repo . \
+  --path services/api --output drafts/server.md
+release-notes-studio overview drafts/client.md drafts/server.md \
+  --component "客户端" --component "服务端" --output overview.md
+```
+
+同一提交若触及两个所选目录，会分别出现在两个组件草稿中；这表示路径命中，不表示提交的全部改动或语义影响都只属于这两个组件。
 
 ```bash
 release-notes-studio overview drafts/client.md drafts/server.md \
