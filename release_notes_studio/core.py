@@ -756,9 +756,12 @@ def render_breaking_changes(commits: Sequence[Mapping[str, Any]]) -> str:
             lines.append("  请作者补充破坏性变更说明。")
 
         migration_steps = _migration_steps_from_commit(commit, body)
+        migration_reference = f"（提交：`{full_hash[:7]}`）" if full_hash else ""
         if migration_steps:
-            lines.append("  迁移步骤：")
+            lines.append(f"  迁移步骤{migration_reference}：")
             lines.extend(f"  {step}" for step in _render_migration_steps(migration_steps))
+        else:
+            lines.append(f"  迁移步骤{migration_reference}：待补充迁移步骤")
         lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"

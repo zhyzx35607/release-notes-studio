@@ -142,6 +142,34 @@ class ReleaseNotesFlowTests(unittest.TestCase):
             "",
         )
 
+    def test_breaking_section_preserves_migration_references_and_missing_steps(self) -> None:
+        migrated_hash = "a" * 40
+        missing_hash = "b" * 40
+        markdown = render_breaking_changes(
+            [
+                {
+                    "subject": "feat!: 调整调用参数",
+                    "hash": migrated_hash,
+                    "breaking_change": True,
+                    "breaking_description": "第一行说明。\n第二行说明。",
+                    "migration_steps": "先备份配置。\n再更新调用参数。",
+                },
+                {
+                    "subject": "fix!: 移除兼容入口",
+                    "hash": missing_hash,
+                    "breaking_change": True,
+                },
+            ]
+        )
+
+        self.assertIn(f"迁移步骤（提交：`{migrated_hash[:7]}`）：", markdown)
+        self.assertIn("第一行说明。\n  第二行说明。", markdown)
+        self.assertIn("1. 先备份配置。\n  2. 再更新调用参数。", markdown)
+        self.assertIn(
+            f"迁移步骤（提交：`{missing_hash[:7]}`）：待补充迁移步骤",
+            markdown,
+        )
+
     def test_classifies_custom_rules_and_exports_selected_categories(self) -> None:
         commits = classify_commits(
             collect_commits(self.repo, "v1.0", "v2.0"),
