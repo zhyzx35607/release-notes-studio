@@ -114,6 +114,7 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
         description=(
             "读取起始版本之后、目标版本及之前的提交，分类生成 Markdown。"
             "可按一个或多个仓库目录筛选，默认覆盖整个仓库。"
+            "带有破坏性标记的提交会置顶显示，并保留提交中明确提供的说明和迁移步骤。"
             "识别提交正文中显式标记的 BREAKING CHANGE 和迁移步骤（也接受迁移说明、Migration Steps 或 Migration）；"
             "迁移步骤只整理提交原文，不会推断、验证或执行。"
         ),

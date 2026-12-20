@@ -20,7 +20,19 @@ FROM_TAG = "v1.0"
 MID_TAG = "v1.1"
 TO_TAG = "v2.0"
 ALPHA_SUBJECT = "feat(alpha)!: 新增 Alpha 组件能力"
-ALPHA_BREAKING_BODY = "BREAKING CHANGE: Alpha 改为显式配置，升级时请设置 ALPHA_MODE=explicit。"
+ALPHA_BREAKING_DESCRIPTION = (
+    "Alpha 改为显式配置，升级时请设置 ALPHA_MODE=explicit。\n"
+    "旧的隐式默认值已移除，请勿再依赖自动检测。"
+)
+ALPHA_MIGRATION_STEPS = (
+    "设置 ALPHA_MODE=explicit。\n"
+    "部署前验证组件配置可读取。"
+)
+ALPHA_BREAKING_BODY = (
+    f"BREAKING CHANGE: {ALPHA_BREAKING_DESCRIPTION.splitlines()[0]}\n"
+    f"{ALPHA_BREAKING_DESCRIPTION.splitlines()[1]}\n\n"
+    f"迁移步骤:\n{ALPHA_MIGRATION_STEPS}"
+)
 BETA_SUBJECT = "fix(beta): 修复 Beta 组件问题"
 ALPHA_TOOLS_SUBJECT = "feat(alpha-tools): 新增 Alpha Tools 能力"
 CROSS_SUBJECT = "feat: 增加 Alpha 与 Beta 共享能力"
@@ -174,6 +186,32 @@ def require_success(result: subprocess.CompletedProcess[str], context: str) -> N
         )
 
 
+def require_breaking_notes(markdown: str, commit_hash: str, context: str) -> None:
+    heading = "## 破坏性变更"
+    require_contains(markdown, heading, context)
+    require_absent(markdown, "## 升级注意事项", context)
+    if markdown.count(heading) != 1:
+        raise AssertionError(f"{context}中的破坏性变更章节重复：{markdown}")
+    first_section = next(
+        (line for line in markdown.splitlines() if line.startswith("## ")), None
+    )
+    if first_section != heading:
+        raise AssertionError(f"{context}中的破坏性变更章节不是首个二级标题：{markdown}")
+    if markdown.index(heading) > markdown.index("## 新增功能"):
+        raise AssertionError(f"{context}中的破坏性变更章节未置顶：{markdown}")
+    section = markdown.split(heading, 1)[1].split("\n## ", 1)[0]
+    require_contains(section, f"{ALPHA_SUBJECT} (`{commit_hash}`)", context)
+    require_contains(section, ALPHA_BREAKING_DESCRIPTION.splitlines()[0], context)
+    require_contains(section, ALPHA_BREAKING_DESCRIPTION.splitlines()[1], context)
+    require_contains(section, f"迁移步骤（提交：`{commit_hash[:7]}`）：", context)
+    if section.count(f"迁移步骤（提交：`{commit_hash[:7]}`）：") != 1:
+        raise AssertionError(f"{context}中的迁移步骤引用重复：{section}")
+    for index, step in enumerate(ALPHA_MIGRATION_STEPS.splitlines(), start=1):
+        require_contains(section, f"{index}. {step}", context)
+    if section.count(ALPHA_SUBJECT) != 1 or section.count(f"`{commit_hash}`") != 1:
+        raise AssertionError(f"{context}中的双标记提交未按完整哈希去重：{section}")
+
+
 def generate_cli(
     repo: Path,
     environment: dict[str, str],
@@ -219,11 +257,7 @@ def run_cli_checks(
         require_contains(union_markdown, subject, "组件目录并集筛选")
     require_absent(union_markdown, ALPHA_TOOLS_SUBJECT, "组件目录并集筛选")
     require_absent(union_markdown, GAMMA_SUBJECT, "组件目录并集筛选")
-    require_contains(union_markdown, "## 升级注意事项", "组件目录并集筛选")
-    upgrade_notes = union_markdown.split("## 升级注意事项", 1)[1].split("\n## ", 1)[0]
-    require_contains(upgrade_notes, ALPHA_SUBJECT, "筛选后的破坏性变更")
-    require_contains(upgrade_notes, f"`{hashes['alpha'][:7]}`", "筛选后的破坏性变更")
-    require_contains(upgrade_notes, ALPHA_BREAKING_BODY, "筛选后的破坏性变更")
+    require_breaking_notes(union_markdown, hashes["alpha"], "组件目录并集筛选")
     if union_markdown.count(CROSS_SUBJECT) != 1:
         raise AssertionError(f"跨目录提交被重复收录：{union_markdown}")
     if union_markdown.count(f"`{hashes['cross'][:7]}`") != 1:
@@ -239,6 +273,7 @@ def run_cli_checks(
     require_absent(alpha_markdown, BETA_SUBJECT, "相似前缀目录边界筛选")
     require_absent(alpha_markdown, ALPHA_TOOLS_SUBJECT, "相似前缀目录边界筛选")
     require_absent(alpha_markdown, GAMMA_SUBJECT, "相似前缀目录边界筛选")
+    require_breaking_notes(alpha_markdown, hashes["alpha"], "Alpha 单目录筛选")
     if alpha_markdown.count(CROSS_SUBJECT) != 1:
         raise AssertionError(f"Alpha 目录中的跨目录提交被重复收录：{alpha_markdown}")
     logging.info("CLI 验证通过：相似前缀目录不会误匹配。")
@@ -499,6 +534,8 @@ def run_browser(
                 or union_alpha.get("author") != "组件发布说明烟测"
                 or not union_alpha.get("date")
                 or union_alpha.get("breaking_change") is not True
+                or union_alpha.get("breaking_description") != ALPHA_BREAKING_DESCRIPTION
+                or union_alpha.get("migration_steps") != ALPHA_MIGRATION_STEPS
             ):
                 raise AssertionError(f"Alpha 提交元数据丢失或错误：{union_alpha}")
             expect(page.locator("#path-scope")).to_contain_text("components/alpha、components/beta")
@@ -513,6 +550,14 @@ def run_browser(
                 require_contains(union_markdown, title, "网页多组件 Markdown")
             for title in ("新增 Alpha Tools 能力", "新增无关组件能力"):
                 require_absent(union_markdown, title, "网页多组件 Markdown")
+            require_breaking_notes(union_markdown, hashes["alpha"], "网页多组件 Markdown")
+            expect(page.locator("#markdown-preview")).to_contain_text("破坏性变更")
+            expect(page.locator("#markdown-preview")).to_contain_text(
+                ALPHA_BREAKING_DESCRIPTION.splitlines()[1]
+            )
+            expect(page.locator("#markdown-preview")).to_contain_text(
+                ALPHA_MIGRATION_STEPS.splitlines()[1]
+            )
             if union_markdown.count("增加 Alpha 与 Beta 共享能力") != 1:
                 raise AssertionError(f"网页 Markdown 重复收录跨组件提交：{union_markdown}")
             for commit_hash in (hashes["alpha"], hashes["beta"], hashes["cross"]):
