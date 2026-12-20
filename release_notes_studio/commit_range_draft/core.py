@@ -119,7 +119,8 @@ def _normalize_entries(
                     commit.get("breaking_change") is True
                     or _has_breaking_change(subject, str(commit.get("body", "")))
                 ),
-                "migration_steps": "",
+                "breaking_description": str(commit.get("breaking_description") or "").strip(),
+                "migration_steps": str(commit.get("migration_steps") or "").strip(),
             }
         )
         bodies[commit_hash.lower()] = str(commit.get("body", ""))
@@ -387,12 +388,35 @@ def render_markdown(
             continue
         identity = " ".join(item_title.casefold().split())
         source_hash = str(entry.get("hash") or entry.get("source_hash") or "").strip()
+        breaking_change = entry.get("breaking_change") is True
+        breaking_description = str(entry.get("breaking_description") or "").strip()
+        migration_steps = str(entry.get("migration_steps") or "").strip()
+        metadata = {
+            "hash": source_hash,
+            "breaking_change": breaking_change,
+            "breaking_description": breaking_description,
+            "migration_steps": migration_steps,
+        }
+        metadata_key = (
+            source_hash,
+            breaking_change,
+            breaking_description,
+            migration_steps,
+        )
         if merge_duplicates and identity in seen[category]:
             merged_entry = seen[category][identity]
             if source_hash and source_hash not in merged_entry["hashes"]:
                 merged_entry["hashes"].append(source_hash)
+            if (breaking_change or migration_steps) and metadata_key not in merged_entry["metadata_keys"]:
+                merged_entry["metadata"].append(metadata)
+                merged_entry["metadata_keys"].add(metadata_key)
             continue
-        rendered_entry = {"title": item_title, "hashes": [source_hash] if source_hash else []}
+        rendered_entry = {
+            "title": item_title,
+            "hashes": [source_hash] if source_hash else [],
+            "metadata": [metadata] if breaking_change or migration_steps else [],
+            "metadata_keys": {metadata_key} if breaking_change or migration_steps else set(),
+        }
         seen[category][identity] = rendered_entry
         grouped[category].append(rendered_entry)
 
@@ -405,6 +429,28 @@ def render_markdown(
             reference = "、".join(f"`{commit_hash}`" for commit_hash in item["hashes"])
             suffix = f"（提交：{reference}）" if reference else ""
             lines.append(f"- {item['title']}{suffix}")
+            for metadata in item["metadata"]:
+                source_hash = metadata["hash"]
+                source_reference = f"（提交：`{source_hash[:7]}`）" if source_hash else ""
+                if metadata["breaking_change"]:
+                    lines.append(f"  标记：破坏性变更{source_reference}")
+                    description = metadata["breaking_description"]
+                    if description:
+                        lines.append("  破坏性变更说明：")
+                        lines.extend(
+                            f"  {line}" if line else "  "
+                            for line in description.splitlines()
+                        )
+                migration_steps = metadata["migration_steps"]
+                if migration_steps:
+                    label = f"  迁移步骤{source_reference}："
+                    lines.append(label)
+                    lines.extend(
+                        f"  {line}" if line else "  "
+                        for line in migration_steps.splitlines()
+                    )
+                elif metadata["breaking_change"]:
+                    lines.append(f"  迁移步骤{source_reference}：待补充迁移步骤")
         lines.append("")
     if len(lines) == 2:
         lines.extend(("（此版本范围内没有可公开的变更。）", ""))

@@ -107,6 +107,20 @@ release-notes-studio generate 0123456 fedcba9 --repo .
 
 破坏性变更会在提交条目和发布说明的升级注意事项中标出。工具识别 Conventional Commits 主题中的 `!`，包括 `feat!:` 和 `fix(api)!:`，也识别正文中的 `BREAKING CHANGE:` 或 `BREAKING-CHANGE:`。迁移步骤仍需要维护者结合实际行为补充。
 
+建议在破坏性变更的提交正文中说明不兼容变化和已知迁移方式，例如：
+
+```text
+feat(config)!: 将 API 地址配置项改名
+
+BREAKING CHANGE: 配置项 `api_url` 已重命名为 `endpoint`。
+
+迁移步骤:
+1. 将配置中的 `api_url` 改为 `endpoint`。
+2. 部署前确认新配置值指向原 API 地址。
+```
+
+提交信息中的迁移步骤是供维护者审阅的原始说明，不代表工具已验证其正确性，也不应省略项目特有的操作细节。
+
 ### 目录和类型筛选
 
 `--path` 可以重复指定。路径按仓库相对路径匹配，也包含子目录。一个提交只要触及任一指定目录就会纳入，跨目录提交仍然保留为一个条目。
@@ -388,12 +402,27 @@ release-notes-studio audiences v1.2.0 v1.3.0 --repo . \
 
 `upgrade` 从两个 Git 引用生成独立的升级指南。
 
-```bash
-release-notes-studio upgrade v1.2.0 v1.3.0 --repo . \
-  --project "示例项目" --output UPGRADE-v1.3.0.md
+命令格式：
+
+```text
+release-notes-studio upgrade <起始版本> <目标版本> --repo . --output UPGRADE.md
 ```
 
-指南包含新增功能、变化内容和升级注意事项。`--edit` 会在写出文件后调用 `VISUAL` 或 `EDITOR`，必须同时指定 `--output`。工具只生成文稿，不会执行迁移、修改配置或创建提交。
+例如，从 `v1.2.0` 升级到 `v1.3.0`：
+
+```bash
+release-notes-studio upgrade v1.2.0 v1.3.0 --repo . \
+  --project "示例项目" --output UPGRADE-v1.3.0.md --edit
+```
+
+指南包含新增功能、变化内容和升级注意事项。也可以省略 `--edit`，先生成文件，再用任意 Markdown 编辑器打开。使用 `--edit` 时，命令会先写出文件，再调用 `VISUAL` 或 `EDITOR` 中配置的编辑器，因此必须同时指定 `--output`；例如：
+
+```bash
+VISUAL="code --wait" release-notes-studio upgrade v1.2.0 v1.3.0 \
+  --repo . --output UPGRADE-v1.3.0.md --edit
+```
+
+生成的指南可作为初稿。请核对破坏性变更并补齐提交中没有写明的迁移操作；可以在相关注意事项下手工加入明确的 `迁移步骤:` 列表，再检查版本适用范围、配置变更、执行顺序和回退方式。`--edit` 只打开 Markdown 供维护者编辑，不会替维护者推断、补写或验证迁移动作。工具只生成文稿，不会执行迁移、修改配置或创建提交。
 
 ## GitHub Release 正文与发布
 
