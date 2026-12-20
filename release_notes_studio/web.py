@@ -34,9 +34,11 @@ from .commit_range_draft import (
     apply_edits as apply_commit_range_draft_edits,
     read_draft as read_commit_range_draft,
     read_new_commits,
+    read_unmatched_commits,
     render_markdown as render_commit_range_draft_markdown,
     resolve_commit_hash,
 )
+from .commit_range_draft.core import entry_covers_commit as _entry_covers_commit
 from .announcement_widget import build_widget_archive, build_widget_files
 from .release_checklist import initialize_items, pending_count, preview_items
 from .github_release_publish import create_release, local_tags, repository_from_remote
@@ -378,32 +380,6 @@ def _normalize_version(version: str) -> str:
     if normalized.lower().startswith("v"):
         normalized = normalized[1:]
     return normalized.casefold()
-
-
-def _entry_covers_commit(entry_body: str, commit: dict) -> bool:
-    full_hash = str(commit.get("hash", ""))
-    short_hash = str(commit.get("short_hash") or full_hash[:7])
-    for commit_hash in (full_hash, short_hash):
-        if commit_hash and re.search(
-            rf"(?<![0-9a-fA-F]){re.escape(commit_hash)}(?![0-9a-fA-F])", entry_body
-        ):
-            return True
-
-    subject = str(commit.get("subject", "")).strip()
-    summary = re.sub(
-        r"^(?:feat(?:ure)?|fix|bugfix|hotfix|docs?|chore|refactor|perf|style|test|build|ci)"
-        r"(?:\([^)]+\))?\s*[:：]\s*",
-        "",
-        subject,
-        flags=re.IGNORECASE,
-    )
-    subjects = {candidate for candidate in (subject, summary) if candidate}
-    if not subjects:
-        return False
-    return any(
-        re.sub(r"^\s*[-*+]\s+", "", line).strip() in subjects
-        for line in entry_body.splitlines()
-    )
 
 
 def _version_options(repo_path: Path) -> list[dict[str, str]]:
@@ -1143,6 +1119,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 "/api/release-draft/saved",
                 "/api/commit-range-draft/load", "/api/commit-range-draft/refresh",
                 "/api/commit-range-draft/preview",
+                "/api/commit-range-draft/unmatched",
                 "/api/commit-range-draft/export",
                 "/api/tag-compare",
                 "/api/illustrated/draft", "/api/illustrated/assets", "/api/illustrated/export",
@@ -1182,6 +1159,28 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 payload = json.loads(self.rfile.read(length))
                 if not isinstance(payload, dict):
                     raise ValueError("请求内容必须是 JSON 对象。")
+                if path == "/api/commit-range-draft/unmatched":
+                    repository = self._repo_for(payload.get("repo"))
+                    from_ref = payload.get("from_ref")
+                    to_ref = payload.get("to_ref")
+                    markdown = payload.get("markdown")
+                    paths = payload.get("path")
+                    if not isinstance(from_ref, str) or not from_ref.strip():
+                        raise ValueError("起始引用必须是非空文本。")
+                    if not isinstance(to_ref, str) or not to_ref.strip():
+                        raise ValueError("目标引用必须是非空文本。")
+                    if not isinstance(markdown, str):
+                        raise ValueError("发布说明草稿必须是 Markdown 文本。")
+                    self._send_json(200, {
+                        "unmatched_commits": read_unmatched_commits(
+                            repository,
+                            from_ref.strip(),
+                            to_ref.strip(),
+                            markdown,
+                            paths=paths,
+                        ),
+                    })
+                    return
                 if path == "/api/commit-range-draft/refresh":
                     repository = self._repo_for(payload.get("repo"))
                     anchor_hash = payload.get("anchor_hash")

@@ -11,6 +11,7 @@ from release_notes_studio.commit_range_draft import (
     apply_edits,
     read_draft,
     read_new_commits,
+    read_unmatched_commits,
     render_markdown,
     resolve_commit_hash,
 )
@@ -168,6 +169,67 @@ class CommitRangeDraftCoreTest(unittest.TestCase):
         self.assertEqual(resolve_commit_hash(self.repo, "v1.0"), from_hash)
         self.assertEqual(resolve_commit_hash(self.repo, "v2.0"), to_hash)
         self.assertTrue(all(len(entry["hash"]) in (40, 64) for entry in draft["entries"]))
+
+    def test_reads_unmatched_commits_using_hashes_and_conventional_subject_lines(self):
+        self.commit("初始化项目")
+        self.git("tag", "v1.0")
+        hash_covered = self.commit("fix: 已按提交哈希记录")
+        subject_covered = self.commit("feat: 已按发布说明标题记录")
+        unmatched = self.commit("chore: 尚未整理的变更")
+        self.git("tag", "v2.0")
+
+        markdown = (
+            "# 版本 2.0\n\n"
+            f"## 修复\n\n- 已按提交哈希记录（提交：`{hash_covered}`）\n\n"
+            "## 新增功能\n\n- 已按发布说明标题记录\n"
+        )
+        result = read_unmatched_commits(self.repo, "v1.0", "v2.0", markdown)
+
+        self.assertEqual(
+            result,
+            [{
+                "hash": unmatched,
+                "short_hash": unmatched[:7],
+                "subject": "chore: 尚未整理的变更",
+            }],
+        )
+
+    def test_reads_unmatched_commits_keeps_hidden_entries_uncovered_and_empty_text(self):
+        self.commit("初始化项目")
+        self.git("tag", "v1.0")
+        first_hash = self.commit("docs: 更新指南")
+        second_hash = self.commit("fix: 修复问题")
+        self.git("tag", "v2.0")
+
+        markdown = render_markdown(
+            "v2.0",
+            read_draft(self.repo, "v1.0", "v2.0")["entries"],
+        )
+
+        self.assertEqual(
+            read_unmatched_commits(self.repo, "v1.0", "v2.0", markdown),
+            [{
+                "hash": first_hash,
+                "short_hash": first_hash[:7],
+                "subject": "docs: 更新指南",
+            }],
+        )
+        self.assertEqual(
+            [item["hash"] for item in read_unmatched_commits(self.repo, "v1.0", "v2.0", "")],
+            [first_hash, second_hash],
+        )
+
+    def test_read_unmatched_commits_requires_markdown_text(self):
+        with self.assertRaisesRegex(ValueError, "Markdown 文本"):
+            read_unmatched_commits(self.repo, "v1.0", "v2.0", None)
+
+    def test_read_unmatched_commits_returns_empty_for_an_empty_range(self):
+        commit_hash = self.commit("初始化项目")
+        self.git("tag", "v1.0")
+        self.git("tag", "v2.0")
+
+        self.assertEqual(read_unmatched_commits(self.repo, "v1.0", "v2.0", ""), [])
+        self.assertEqual(resolve_commit_hash(self.repo, "v1.0"), commit_hash)
 
     def test_read_draft_deduplicates_authors_and_renders_hidden_contributors(self):
         anchor_hash = self.commit("初始化项目")

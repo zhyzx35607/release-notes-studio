@@ -33,6 +33,11 @@ _REVERT_LINE = re.compile(
     re.IGNORECASE,
 )
 _REVERT_INDICATOR = re.compile(r"(?im)^This reverts commit\b")
+_COVERAGE_CONVENTIONAL_PREFIX = re.compile(
+    r"^(?:feat(?:ure)?|fix|bugfix|hotfix|docs?|chore|refactor|perf|style|test|build|ci)"
+    r"(?:\([^)]+\))?\s*[:：]\s*",
+    re.IGNORECASE,
+)
 _RESELECT_RANGE_ERROR = "提交历史已变化，请重新选择版本范围。"
 
 
@@ -51,6 +56,57 @@ def resolve_commit_hash(repo: str | Path, ref: str) -> str:
     if result.returncode:
         raise ValueError(f"无法在仓库中解析版本“{ref}”，请检查标签或提交是否存在")
     return result.stdout.decode("ascii").strip()
+
+
+def entry_covers_commit(entry_body: str, commit: Mapping[str, Any]) -> bool:
+    """Return whether release-note text already identifies a commit."""
+    full_hash = str(commit.get("hash", ""))
+    short_hash = str(commit.get("short_hash") or full_hash[:7])
+    for commit_hash in (full_hash, short_hash):
+        if commit_hash and re.search(
+            rf"(?<![0-9a-fA-F]){re.escape(commit_hash)}(?![0-9a-fA-F])", entry_body
+        ):
+            return True
+
+    subject = str(commit.get("subject", "")).strip()
+    summary = _COVERAGE_CONVENTIONAL_PREFIX.sub("", subject, count=1).strip()
+    subjects = {candidate for candidate in (subject, summary) if candidate}
+    if not subjects:
+        return False
+    return any(
+        re.sub(r"^\s*[-*+]\s+", "", line).strip() in subjects
+        for line in entry_body.splitlines()
+    )
+
+
+def read_unmatched_commits(
+    repo: str | Path,
+    from_ref: str,
+    to_ref: str,
+    draft_markdown: str,
+    paths: Sequence[str] | str | None = None,
+) -> list[dict[str, str]]:
+    """Return commits in a Git range that are not identified by release-note text.
+
+    The Markdown is inspected as text and never written. Results retain Git range
+    order and contain only the stable identifiers and subject used by review UIs.
+    """
+    if not isinstance(draft_markdown, str):
+        raise ValueError("发布说明草稿必须是 Markdown 文本。")
+
+    selected_paths = _normalize_paths(paths)
+    commits = filter_commits_by_paths(
+        collect_commits(repo, from_ref, to_ref), selected_paths
+    )
+    return [
+        {
+            "hash": str(commit["hash"]),
+            "short_hash": str(commit.get("short_hash") or str(commit["hash"])[:7]),
+            "subject": str(commit.get("subject", "")),
+        }
+        for commit in commits
+        if not entry_covers_commit(draft_markdown, commit)
+    ]
 
 
 def _normalize_paths(paths: Sequence[str] | str | None) -> tuple[str, ...]:
