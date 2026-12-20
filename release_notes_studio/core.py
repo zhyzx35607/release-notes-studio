@@ -718,11 +718,58 @@ def render_commit_summary(commits: Sequence[Mapping[str, Any]]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_breaking_changes(commits: Sequence[Mapping[str, Any]]) -> str:
+    """渲染固定的破坏性变更章节，并保留作者提供的完整迁移文本。"""
+    seen_hashes: set[str] = set()
+    breaking_commits: list[Mapping[str, Any]] = []
+    for commit in commits:
+        subject = str(commit.get("subject") or "").strip()
+        body = str(commit.get("body") or "")
+        if commit.get("breaking_change") is not True and not _has_breaking_change(subject, body):
+            continue
+
+        full_hash = str(commit.get("hash") or commit.get("source_hash") or "").strip()
+        if full_hash and full_hash in seen_hashes:
+            continue
+        if full_hash:
+            seen_hashes.add(full_hash)
+        breaking_commits.append(commit)
+
+    if not breaking_commits:
+        return ""
+
+    lines = ["## 破坏性变更", ""]
+    for commit in breaking_commits:
+        subject = str(commit.get("subject") or "").strip() or "（无提交说明）"
+        full_hash = str(commit.get("hash") or commit.get("source_hash") or "").strip()
+        suffix = f" (`{full_hash}`)" if full_hash else ""
+        lines.append(f"- {subject}{suffix}")
+
+        body = str(commit.get("body") or "")
+        breaking_description = str(commit.get("breaking_description") or "").strip()
+        if not breaking_description:
+            breaking_description = _extract_breaking_description(body)
+        if breaking_description:
+            lines.append("  破坏性变更说明：")
+            lines.extend(f"  {line}" if line else "  " for line in breaking_description.splitlines())
+        else:
+            lines.append("  请作者补充破坏性变更说明。")
+
+        migration_steps = _migration_steps_from_commit(commit, body)
+        if migration_steps:
+            lines.append("  迁移步骤：")
+            lines.extend(f"  {step}" for step in _render_migration_steps(migration_steps))
+        lines.append("")
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def render_markdown(
     title: str,
     commits: Sequence[Mapping[str, Any]],
     include_other: bool = True,
     include_empty_categories: bool = False,
+    include_breaking_details: bool = True,
 ) -> str:
     """按分类将已选提交渲染为可编辑的 Markdown 草稿。"""
     categories = ["新增功能", "修复", "性能优化", "维护", "其他变更"]
@@ -751,9 +798,13 @@ def render_markdown(
             suffix = f" (`{short_hash}`)" if short_hash else ""
             lines.append(f"- {subject}{suffix}")
             body = str(commit.get("body", "")).strip()
-            if commit.get("breaking_change") is True:
+            is_breaking_change = commit.get("breaking_change") is True or _has_breaking_change(
+                subject, body
+            )
+            breaking_description = str(commit.get("breaking_description") or "").strip()
+            migration_steps = _migration_steps_from_commit(commit, body)
+            if include_breaking_details and commit.get("breaking_change") is True:
                 lines.append("  标记：破坏性变更")
-                breaking_description = str(commit.get("breaking_description") or "").strip()
                 if breaking_description and breaking_description not in body:
                     lines.append("  破坏性变更说明：")
                     lines.extend(f"  {line}" if line else "  " for line in breaking_description.splitlines())
@@ -764,10 +815,16 @@ def render_markdown(
             if isinstance(files, Sequence) and not isinstance(files, (str, bytes)):
                 lines.extend(f"  文件：`{file_path}`" for file_path in files if file_path)
             if body:
-                lines.extend(f"  {line}" if line else "  " for line in body.splitlines())
-            migration_steps = _migration_steps_from_commit(commit, body)
+                rendered_body = body
+                if not include_breaking_details and is_breaking_change:
+                    rendered_body = _unstructured_breaking_body(
+                        body, breaking_description, migration_steps
+                    )
+                lines.extend(f"  {line}" if line else "  " for line in rendered_body.splitlines())
             steps = _render_migration_steps(migration_steps)
-            if steps and migration_steps not in body:
+            if steps and migration_steps not in body and (
+                include_breaking_details or not is_breaking_change
+            ):
                 lines.append("  迁移步骤：")
                 lines.extend(f"  {step}" for step in steps)
             references = render_reference_links(commit.get("references"))

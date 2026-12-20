@@ -37,6 +37,7 @@ from .core import (
     collect_commits,
     filter_commits_by_paths,
     filter_commits_by_type,
+    render_breaking_changes,
     render_commit_summary,
     render_markdown as render_changes_markdown,
 )
@@ -638,9 +639,6 @@ def _run_generate(args: argparse.Namespace) -> int:
             collect_commits(args.repo, args.from_ref, args.to_ref), rules=rules
         )
         path_scoped_commits = filter_commits_by_paths(all_commits, args.paths or ())
-        breaking_commits = [
-            commit for commit in path_scoped_commits if commit.get("breaking_change") is True
-        ]
         selected_types = list(dict.fromkeys(args.types or ()))
         commits = path_scoped_commits
         if selected_types:
@@ -655,45 +653,36 @@ def _run_generate(args: argparse.Namespace) -> int:
             markdown = f"# {title}\n\n所选类型没有匹配的提交。\n"
         else:
             markdown = render_changes_markdown(
-                title, commits, include_other=not args.exclude_other
+                title,
+                commits,
+                include_other=not args.exclude_other,
+                include_breaking_details=False,
             )
 
-        preamble: list[str] = []
-        preamble.append(
+        context: list[str] = []
+        context.append(
             f"原始 Git 提交范围：{args.from_ref}..{args.to_ref}（不含起点，含终点）"
         )
         if args.paths:
-            preamble.append(
+            context.append(
                 f"目录范围：{'、'.join(args.paths)}（提交级筛选，触及任一目录即纳入）"
             )
         else:
-            preamble.append("目录范围：整个仓库")
-        preamble.append("")
+            context.append("目录范围：整个仓库")
+        context.append("")
         if selected_types:
             selected_categories = "、".join(
                 COMMIT_TYPE_CATEGORIES[commit_type] for commit_type in selected_types
             )
-            preamble.extend((f"筛选类型：{selected_categories}", ""))
-        preamble.extend(("## 升级注意事项", ""))
-        if breaking_commits:
-            for commit in breaking_commits:
-                subject = str(commit.get("subject", "")).strip() or "（无提交说明）"
-                short_hash = str(commit.get("short_hash") or "").strip()
-                if not short_hash:
-                    source_hash = str(commit.get("hash") or commit.get("source_hash") or "").strip()
-                    short_hash = source_hash[:7]
-                suffix = f" (`{short_hash}`)" if short_hash else ""
-                preamble.append(f"- {subject}{suffix}")
-                body = str(commit.get("body", "")).strip()
-                if body:
-                    preamble.extend(f"  {line}" if line else "  " for line in body.splitlines())
-        else:
-            preamble.append("暂无特殊升级注意事项。")
+            context.extend((f"筛选类型：{selected_categories}", ""))
         title_line = f"# {title}\n\n"
-        preamble_markdown = "\n".join(preamble).rstrip() + "\n\n"
+        breaking_section = render_breaking_changes(path_scoped_commits)
+        if not breaking_section:
+            breaking_section = "## 升级注意事项\n\n暂无特殊升级注意事项。\n\n"
+        context_markdown = "\n".join(context).rstrip() + "\n\n"
         markdown = markdown.replace(
             title_line,
-            f"{title_line}{preamble_markdown}",
+            f"{title_line}{breaking_section}\n{context_markdown}",
             1,
         )
         if args.output:

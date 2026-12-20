@@ -105,18 +105,29 @@ release-notes-studio generate 0123456 fedcba9 --repo .
 
 前缀不完整时，工具还会根据中文主题中的“新增”“增加”“添加”“支持”“实现”识别新增功能，根据“修复”“纠正”“解决”“修正”识别修复。其余提交进入其他变更。
 
-破坏性变更会在提交条目和发布说明的升级注意事项中标出。工具识别 Conventional Commits 主题中的 `!`，包括 `feat!:` 和 `fix(api)!:`，也识别正文中的 `BREAKING CHANGE:` 或 `BREAKING-CHANGE:`。迁移步骤仍需要维护者结合实际行为补充。
+破坏性变更会在提交条目和发布说明的升级注意事项中标出。工具识别 Conventional Commits 主题中的 `!`（例如 `feat!:` 或 `fix(api)!:`），也识别正文中的 `BREAKING CHANGE:` 或 `BREAKING-CHANGE:`；任一种标记都可以单独使用。`BREAKING CHANGE:` 后的说明可以跨多行，直到遇到另一条已识别的 footer（例如 `迁移步骤:`）。工具会整理提交中写明的说明和迁移步骤，不会推断、验证或执行迁移。
 
-建议在破坏性变更的提交正文中说明不兼容变化和已知迁移方式，例如：
+以下是可复制到 Git 提交说明中的示例。第一个用主题中的 `!` 标记破坏性变更；如果没有 footer 描述，生成的破坏性变更章节会提示作者补充说明。
 
 ```text
 feat(config)!: 将 API 地址配置项改名
 
-BREAKING CHANGE: 配置项 `api_url` 已重命名为 `endpoint`。
+配置读取现在使用 `endpoint` 字段。
+旧字段 `api_url` 将不再受支持。
+```
+
+也可以在正文使用多行 `BREAKING CHANGE:` 说明，并附上迁移步骤：
+
+```text
+fix(api): 移除旧分页参数
+
+BREAKING CHANGE: 请求不再接受 `page` 和 `page_size` 两个参数。
+调用方必须切换到基于游标的分页方式。
+旧参数不会自动转换为 `cursor`，需要更新请求代码。
 
 迁移步骤:
-1. 将配置中的 `api_url` 改为 `endpoint`。
-2. 部署前确认新配置值指向原 API 地址。
+1. 将 `page` 改为 `cursor`，并使用响应返回的游标。
+2. 将 `page_size` 改为 `limit`。
 ```
 
 提交信息中的迁移步骤是供维护者审阅的原始说明，不代表工具已验证其正确性，也不应省略项目特有的操作细节。
@@ -157,6 +168,18 @@ release-notes-studio generate 起始版本 目标版本 [选项]
 | `-o PATH`、`--output PATH` | 写入 Markdown，省略时输出终端预览 |
 
 生成的条目保留提交哈希。每个默认分类都会有明确的标题，空分类会显示暂无相关变更。带有破坏性标记的提交会在正文前出现在升级注意事项中。
+
+省略 `--output` 时，生成的 Markdown 会打印到终端供预览；指定 `--output` 时则写入文件。下面先预览，再导出到 Markdown 文件：
+
+```bash
+# 终端预览
+release-notes-studio generate v1.2.0 v1.3.0 --repo .
+
+# 写入文件
+release-notes-studio generate v1.2.0 v1.3.0 --repo . \
+  --title "示例项目 v1.3.0 发布说明" \
+  --output RELEASE-v1.3.0.md
+```
 
 ## `commit-summary` 查看分类摘要
 

@@ -13,6 +13,7 @@ from release_notes_studio.core import (
     collect_commits,
     filter_commits_by_type,
     render_audience_views,
+    render_breaking_changes,
     render_markdown,
 )
 
@@ -133,6 +134,13 @@ class ReleaseNotesFlowTests(unittest.TestCase):
             [{"subject": "fix: 需要人工标记", "breaking_change": True}]
         )[0]
         self.assertTrue(manually_marked["breaking_change"])
+
+    def test_breaking_section_is_empty_without_breaking_commits(self) -> None:
+        self.assertEqual(render_breaking_changes([]), "")
+        self.assertEqual(
+            render_breaking_changes([{"subject": "fix: 修复普通读取问题", "breaking_change": False}]),
+            "",
+        )
 
     def test_classifies_custom_rules_and_exports_selected_categories(self) -> None:
         commits = classify_commits(

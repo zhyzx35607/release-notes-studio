@@ -229,10 +229,13 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
             repo, _ = self._create_repo(Path(temporary_directory))
             output_file = Path(temporary_directory) / "release-notes.md"
 
-            def commit(message: str) -> str:
+            def commit(message: str, body: str = "") -> str:
                 (repo / "README.md").write_text(message + "\n", encoding="utf-8")
                 subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
-                subprocess.run(["git", "commit", "-qm", message], cwd=repo, check=True)
+                command = ["git", "commit", "-q", "-m", message]
+                if body:
+                    command.extend(("-m", body))
+                subprocess.run(command, cwd=repo, check=True)
                 return subprocess.run(
                     ["git", "rev-parse", "HEAD"],
                     cwd=repo,
@@ -241,7 +244,10 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
                     text=True,
                 ).stdout.strip()
 
-            breaking_hash = commit("docs!: 删除旧版 API")
+            breaking_hash = commit(
+                "docs!: 删除旧版 API",
+                "BREAKING CHANGE: 旧客户端无法使用。\n\n迁移步骤:\n更新 API 调用。",
+            )
             feature_hash = commit("feat: 支持简洁登录模式")
 
             return_code, output, error = self._run_generate(
@@ -258,11 +264,15 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
 
             self.assertEqual(return_code, 0, error)
             markdown = output_file.read_text(encoding="utf-8")
-            self.assertIn("## 升级注意事项", markdown)
-            self.assertIn(f"docs!: 删除旧版 API (`{breaking_hash[:7]}`)", markdown)
+            self.assertIn("## 破坏性变更", markdown)
+            self.assertIn(f"docs!: 删除旧版 API (`{breaking_hash}`)", markdown)
+            self.assertIn("旧客户端无法使用。", markdown)
+            self.assertIn("1. 更新 API 调用。", markdown)
+            self.assertEqual(markdown.count("旧客户端无法使用。"), 1)
+            self.assertEqual(markdown.count("更新 API 调用。"), 1)
             self.assertIn(f"支持简洁登录模式 (`{feature_hash[:7]}`)", markdown)
             self.assertNotIn("## 其他变更", markdown)
-            self.assertLess(markdown.index("## 升级注意事项"), markdown.index("## 新增功能"))
+            self.assertLess(markdown.index("## 破坏性变更"), markdown.index("## 新增功能"))
             self.assertIn("发布说明已导出", output)
 
     def test_generate_exports_type_scope_and_selected_changes(self) -> None:

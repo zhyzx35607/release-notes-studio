@@ -11,7 +11,11 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Sequence
 
-from ..core import classify_commits, collect_commits, render_markdown as render_change_markdown
+from ..core import (
+    classify_commits,
+    collect_commits,
+    render_markdown as render_change_markdown,
+)
 from ..prerelease_labels import format_prerelease_version
 from ..reference_links import render_reference_links
 from ..upgrade_guide import (

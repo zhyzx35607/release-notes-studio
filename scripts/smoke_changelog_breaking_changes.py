@@ -120,8 +120,9 @@ def require_absent(text: str, unexpected: str, context: str) -> None:
 
 
 def require_notice_before_changes(text: str, context: str) -> None:
-    if text.index("## 升级注意事项") > text.index("## ", text.index("## 升级注意事项") + 3):
-        raise AssertionError(f"{context}中升级注意事项没有置顶：{text}")
+    heading = "## 破坏性变更" if "## 破坏性变更" in text else "## 升级注意事项"
+    if text.index(heading) > text.index("## ", text.index(heading) + 3):
+        raise AssertionError(f"{context}中的升级注意事项没有置顶：{text}")
 
 
 def smoke_test() -> None:
@@ -161,18 +162,20 @@ def smoke_test() -> None:
         run_git(repo, environment, "tag", "v4.0")
 
         header = generate_cli(repo, cli_environment, "v1.0", "v2.0").stdout
-        require_contains(header, "## 升级注意事项", "主题标记场景")
-        require_contains(header, f"feat(api)!: 移除旧版接口 (`{header_hash[:7]}`)", "主题标记场景")
-        require_contains(header, "标记：破坏性变更", "主题标记场景")
+        require_contains(header, "## 破坏性变更", "主题标记场景")
+        require_contains(header, f"feat(api)!: 移除旧版接口 (`{header_hash}`)", "主题标记场景")
+        require_contains(header, "请作者补充破坏性变更说明。", "主题标记场景")
         require_notice_before_changes(header, "主题标记场景")
 
         footer = generate_cli(repo, cli_environment, "v2.0", "v3.0").stdout
         require_contains(footer, "调整配置读取", "正文标记场景")
-        require_contains(footer, f"BREAKING CHANGE: 旧配置字段不再支持。", "正文标记场景")
-        require_contains(footer, "标记：破坏性变更", "正文标记场景")
+        require_contains(footer, "旧配置字段不再支持。", "正文标记场景")
+        require_contains(footer, "破坏性变更说明：", "正文标记场景")
         require_notice_before_changes(footer, "正文标记场景")
-        notice = footer.split("## 升级注意事项", 1)[1].split("\n## ", 1)[0]
-        require_contains(notice, "BREAKING CHANGE: 旧配置字段不再支持。", "正文标记升级注意事项")
+        notice = footer.split("## 破坏性变更", 1)[1].split("\n## ", 1)[0]
+        require_contains(notice, "旧配置字段不再支持。", "正文标记破坏性变更")
+        if notice.count("旧配置字段不再支持。") != 1:
+            raise AssertionError(f"正文标记场景的迁移说明重复输出：{notice}")
 
         ordinary = generate_cli(repo, cli_environment, "v3.0", "v4.0").stdout
         require_contains(ordinary, "暂无特殊升级注意事项。", "普通提交场景")
