@@ -60,6 +60,7 @@ from .contributor_credits.core import (
     summarize_contributors,
 )
 from .component_overview import build_overview, load_component_draft
+from .offline_html import render_offline_html
 
 
 _PAGE = r"""<!doctype html>
@@ -839,6 +840,15 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 self.send_response(204)
                 self.end_headers()
                 return
+            if path == "/static/release_markdown.js":
+                body = (Path(__file__).parent / "static" / "release_markdown.js").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if path == "/":
                 body = (Path(__file__).parent / "static" / "index.html").read_bytes()
                 self.send_response(200)
@@ -1113,7 +1123,7 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 "/api/guide", "/api/commits", "/api/contributors", "/api/changed-files", "/api/preview",
                 "/api/overview/preview", "/api/component-overview",
                 "/api/checklist/preview", "/api/checklist/export", "/api/releases",
-                "/api/release-draft",
+                "/api/release-draft", "/api/release-html",
                 "/api/announcement-widget/preview", "/api/announcement-widget/export",
                 "/api/release-draft/upgrade-guide",
                 "/api/release-draft/saved",
@@ -1159,6 +1169,17 @@ def _handler(repo_path: Path) -> type[BaseHTTPRequestHandler]:
                 payload = json.loads(self.rfile.read(length))
                 if not isinstance(payload, dict):
                     raise ValueError("请求内容必须是 JSON 对象。")
+                if path == "/api/release-html":
+                    markdown = payload.get("markdown")
+                    title = payload.get("title", "发布说明")
+                    if not isinstance(markdown, str):
+                        raise ValueError("发布说明必须是 Markdown 文本。")
+                    if not markdown.strip():
+                        raise ValueError("请先填写发布说明，再导出离线 HTML。")
+                    if not isinstance(title, str):
+                        raise ValueError("发布说明标题必须是文本。")
+                    self._send_json(200, {"html": render_offline_html(markdown, title)})
+                    return
                 if path == "/api/commit-range-draft/unmatched":
                     repository = self._repo_for(payload.get("repo"))
                     from_ref = payload.get("from_ref")

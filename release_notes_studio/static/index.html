@@ -533,6 +533,7 @@
             <button id="release-draft-save" class="button" type="button" disabled>保存草稿</button>
             <button id="release-draft-copy" class="button" type="button" disabled>复制 Markdown</button>
             <button id="release-draft-download" class="button export" type="button" disabled>下载 Markdown</button>
+            <button id="release-draft-download-html" class="button export" type="button" disabled>下载离线 HTML</button>
           </div>
           <div class="release-draft-audiences" role="group" aria-label="Release 草稿详略版本">
             <button id="release-draft-audience-user" class="button audience-button release-draft-audience-button" type="button" data-release-draft-audience="user" aria-pressed="true"><span>普通读者</span><span>精简版</span></button>
@@ -663,6 +664,7 @@
     </div>
   </dialog>
 
+  <script src="/static/release_markdown.js"></script>
   <script>
     const $ = (selector) => document.querySelector(selector);
     const state = {
@@ -704,6 +706,7 @@
       releaseDraftFresh: false,
       releaseDraftOpened: false,
       releaseDraftBusy: false,
+      releaseDraftHtmlBusy: false,
       releaseDraftRevision: 0,
       releaseDraftSavedRevision: null,
       upgradeGuideRange: null,
@@ -1484,74 +1487,7 @@
         return;
       }
 
-      let listElement = null;
-      let listType = "";
-      let codeBlock = null;
-      const closeList = () => {
-        listElement = null;
-        listType = "";
-      };
-      for (const rawLine of markdown.split("\n")) {
-        const line = rawLine.replace(/\r$/, "");
-        const trimmed = line.trim();
-        if (trimmed.startsWith("```")) {
-          closeList();
-          if (codeBlock) {
-            codeBlock = null;
-          } else {
-            const block = document.createElement("pre");
-            codeBlock = document.createElement("code");
-            block.append(codeBlock);
-            preview.append(block);
-          }
-          continue;
-        }
-        if (codeBlock) {
-          codeBlock.textContent += `${line}\n`;
-          continue;
-        }
-        if (!trimmed) {
-          closeList();
-          continue;
-        }
-
-        const heading = /^\s*(#{1,6})\s+(.+)$/.exec(line);
-        if (heading) {
-          closeList();
-          const block = document.createElement(`h${heading[1].length}`);
-          appendSafeInlineText(block, heading[2]);
-          preview.append(block);
-          continue;
-        }
-
-        const listItem = /^\s*([-*+]\s+|\d+[.)]\s+)(.*)$/.exec(line);
-        if (listItem) {
-          const nextListType = /^\d/.test(listItem[1]) ? "ol" : "ul";
-          if (listType !== nextListType) {
-            closeList();
-            listType = nextListType;
-            listElement = document.createElement(listType);
-            preview.append(listElement);
-          }
-          const item = document.createElement("li");
-          appendSafeInlineText(item, listItem[2]);
-          listElement.append(item);
-          continue;
-        }
-
-        closeList();
-        if (/^\s*>\s?/.test(line)) {
-          const block = document.createElement("blockquote");
-          appendSafeInlineText(block, line.replace(/^\s*>\s?/, ""));
-          preview.append(block);
-        } else if (/^\s*(?:---+|___+|\*\*\*+)\s*$/.test(line)) {
-          preview.append(document.createElement("hr"));
-        } else {
-          const block = document.createElement("p");
-          appendSafeInlineText(block, line);
-          preview.append(block);
-        }
-      }
+      ReleaseMarkdown.render(preview, markdown);
     }
 
     function renderReleaseDraftAudience() {
@@ -1730,6 +1666,7 @@
       $("#release-draft-save").disabled = !currentRange || state.releaseDraftBusy;
       $("#release-draft-copy").disabled = !state.releaseDraftFresh || !currentRange || !hasSelectedEntries || !markdown.trim() || state.releaseDraftBusy;
       $("#release-draft-download").disabled = !state.releaseDraftFresh || !currentRange || !hasSelectedEntries || !markdown.trim() || state.releaseDraftBusy;
+      $("#release-draft-download-html").disabled = $("#release-draft-download").disabled || state.releaseDraftHtmlBusy;
       $("#release-draft-audience-user").disabled = state.releaseDraftBusy;
       $("#release-draft-audience-developer").disabled = state.releaseDraftBusy;
       syncReleaseDraftEntrySelection();
@@ -2120,6 +2057,50 @@
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       $("#release-draft-status").textContent = `${audienceName} Release Markdown 已下载。`;
+    }
+
+    async function downloadReleaseDraftHtml() {
+      const markdown = currentReleaseDraftMarkdown();
+      if ($("#release-draft-download").disabled || state.releaseDraftHtmlBusy || !markdown.trim()) return;
+      const title = state.releaseDraftTitle;
+      const audience = state.releaseDraftAudience;
+      const revision = state.releaseDraftRevision;
+      const status = $("#release-draft-status");
+      state.releaseDraftHtmlBusy = true;
+      syncReleaseDraftControls();
+      status.classList.remove("error", "success");
+      status.textContent = "正在准备离线 HTML…";
+      try {
+        const data = await requestJson("/api/release-html", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ markdown, title })
+        });
+        if (typeof data.html !== "string" || !data.html.trim()) throw new Error("离线 HTML 响应格式无效。");
+        if (revision !== state.releaseDraftRevision || audience !== state.releaseDraftAudience || $("#release-draft-download").disabled) {
+          throw new Error("下载期间原稿或版本已更改，请重新下载。");
+        }
+        const blob = new Blob([data.html], { type: "text/html;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        const safeName = title.replace(/[\/\\:*?"<>|\s]+/g, "-") || "release-notes";
+        const audienceName = releaseDraftAudienceFilename(audience);
+        link.download = `${safeName}-${audienceName}.html`;
+        link.hidden = true;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        status.classList.add("success");
+        status.textContent = `${audienceName} Release 离线 HTML 已下载。`;
+      } catch (error) {
+        status.classList.add("error");
+        status.textContent = `下载离线 HTML 失败：${error.message}`;
+      } finally {
+        state.releaseDraftHtmlBusy = false;
+        syncReleaseDraftControls();
+      }
     }
 
     function invalidateChecklistOutput({ previewChanged = false } = {}) {
@@ -3614,6 +3595,7 @@
       }
     });
     $("#release-draft-download").addEventListener("click", downloadReleaseDraft);
+    $("#release-draft-download-html").addEventListener("click", downloadReleaseDraftHtml);
     $("#release-draft-diff-run").addEventListener("click", async () => {
       const button = $("#release-draft-diff-run");
       const status = $("#release-draft-diff-status");

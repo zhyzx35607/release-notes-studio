@@ -37,6 +37,15 @@ jobs:
         run: |
           python -m pip install playwright
           python -m playwright install --with-deps chromium
+      - name: 实跑发布说明离线 HTML 下载与导出
+        run: python scripts/smoke_offline_release_html.py
+      - name: 保存离线 HTML 验收产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 离线HTML验收产物
+          path: .tmp/release-offline-html-*/
+          if-no-files-found: error
       - name: 实跑 Release 发布条目选择
         run: python scripts/smoke_selected_release_entries.py
       - name: 实跑编辑页提交原文来源审阅

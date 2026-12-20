@@ -1,6 +1,6 @@
 # Release Notes Studio
 
-Release Notes Studio 从本地 Git 历史生成中文发布说明、升级指南和 CHANGELOG。它提供命令行工具与本地网页工作台，适合在发布前核对版本范围、筛选提交、编辑条目，并导出可审阅的 Markdown。
+Release Notes Studio 从本地 Git 历史生成中文发布说明、升级指南和 CHANGELOG。它提供命令行工具与本地网页工作台，适合在发布前核对版本范围、筛选提交、编辑条目，并导出可审阅的 Markdown 或单文件离线 HTML。
 
 项目运行时没有第三方 Python 依赖。普通的本地生成、编辑和导出只需要 Python 与 Git，不需要账号或外部服务。可选的 GitHub Release 发布功能使用已有的 GitHub 凭据调用 GitHub API。
 
@@ -11,6 +11,7 @@ Release Notes Studio 从本地 Git 历史生成中文发布说明、升级指南
 - 在 `generate`、`draft-range` 和 `compare` 之间选择快速导出、逐条编辑或范围预览。
 - 通过本地网页审阅提交和变更文件，筛选发布条目，编辑普通读者版与维护者版。
 - 保存完整 Release 草稿 JSON，之后可以脱离 Git 继续编辑、检查、比较和导出。
+- 将网页中的当前稿件或已保存草稿导出为离线 HTML，双击单文件即可断网阅读。
 - 生成升级指南、CHANGELOG、组件版本总览和包含 `metadata.json` 的发布素材包。
 - 将已经确认的 Markdown 正文创建为 GitHub Release 草稿，或在明确指定 `--publish` 后正式发布。
 
@@ -25,10 +26,14 @@ Release Notes Studio 从本地 Git 历史生成中文发布说明、升级指南
 在源码目录中安装。
 
 ```bash
-python3 -m venv .venv
-. .venv/bin/activate
+export TMPDIR="${TMPDIR:-$PWD/.tmp}"
+export PIP_CACHE_DIR="$TMPDIR/release-notes-pip-cache"
+python3 -m venv "$TMPDIR/release-notes-venv"
+. "$TMPDIR/release-notes-venv/bin/activate"
 python -m pip install .
 ```
+
+虚拟环境和安装缓存均放在 `$TMPDIR` 下；后面的验证脚本也使用该目录存放临时测试仓库和产物。
 
 安装后有两个等价的命令行入口。
 
@@ -56,6 +61,12 @@ release-notes-studio generate v1.2.0 v1.3.0 --repo . \
   --title "示例项目 v1.3.0 发布说明" \
   --output RELEASE-v1.3.0.md
 ```
+
+### 下载并离线阅读 HTML
+
+运行 `release-notes-studio web --repo .`，打开完整 Release 工作台 `/` 或提交范围原稿页 `/commit-range-draft`，生成或打开草稿并核对当前内容，再点击“下载离线 HTML”。将下载的 `.html` 文件复制给读者，双击即可在浏览器中断网阅读，无需启动本地服务。
+
+HTML 直接导出当前稿件，不重新生成预览，也不修改编辑中的 Markdown 原稿。文件没有外部字体、脚本、样式或图片依赖；正文中的外部提交、议题等来源链接仍需联网才能访问。命令行也可通过 `--format html` 导出，详见下文“导出单文件离线 HTML”。
 
 ### 运行内置冒烟检查
 
@@ -138,7 +149,7 @@ release-notes-studio generate v1.2.0 v1.3.0 --repo . \
 
 ## `generate` 快速导出
 
-`generate` 直接把版本范围渲染为分类 Markdown，适合已经确认范围、希望快速得到初稿的场景。
+`generate` 直接把版本范围渲染为分类 Markdown，适合已经确认范围、希望快速得到初稿的场景。加入 `--format html` 可改为导出离线 HTML。
 
 ```text
 release-notes-studio generate 起始版本 目标版本 [选项]
@@ -154,7 +165,8 @@ release-notes-studio generate 起始版本 目标版本 [选项]
 | `--path DIR` | 只包含触及目录的提交，可以重复 |
 | `--type TYPE` | 只包含指定类型，可以重复 |
 | `--exclude-other` | 省略其他变更分类 |
-| `-o PATH`、`--output PATH` | 写入 Markdown，省略时输出终端预览 |
+| `--format markdown\|html` | 输出格式，默认 `markdown` |
+| `-o PATH`、`--output PATH` | 写入所选格式的文件，省略时输出终端预览 |
 
 生成的条目保留提交哈希。每个默认分类都会有明确的标题，空分类会显示暂无相关变更。带有破坏性标记的提交会在正文前出现在升级注意事项中。
 
@@ -196,7 +208,8 @@ release-notes-studio draft-range v1.2.0 v1.3.0 --repo . \
 - `--category HASH=分类` 修改条目分类，可以重复。
 - `--hide HASH` 隐藏指定提交，可以重复。
 - `--merge-duplicates` 按分类合并相同标题的条目，并保留来源提交信息。
-- `-o`、`--output` 和 `--output-file` 指定 Markdown 文件。
+- `--format markdown\|html` 选择输出格式，默认 `markdown`。
+- `-o`、`--output` 和 `--output-file` 指定输出文件。
 
 完整哈希可以用 `git log --format=%H 起始引用..目标引用` 查看。输出文件已经存在时不会覆盖。这个命令只写草稿，不创建 Git 提交，也不移动标签。
 
@@ -270,7 +283,7 @@ release-notes-studio web --repo .
 release-notes-studio web --repo . --host 127.0.0.1 --port 8080
 ```
 
-默认启动后打开 `http://localhost:8000/commit-range-draft`；如果使用上面的自定义端口命令，则打开 `http://127.0.0.1:8080/commit-range-draft`。在提交范围原稿页读取 Git 标签或提交范围，点击“生成 Markdown”查看中文内容和网页预览，再点击“下载当前 Markdown”保存文件。
+默认启动后打开 `http://localhost:8000/commit-range-draft`；如果使用上面的自定义端口命令，则打开 `http://127.0.0.1:8080/commit-range-draft`。完整 Release 工作台位于同一服务的 `/`。在提交范围原稿页读取 Git 标签或提交范围，点击“生成 Markdown”查看中文内容和网页预览，再点击“下载当前 Markdown”保存文件；两个页面都可点击“下载离线 HTML”导出当前稿件。
 
 网页工作流通常按以下顺序进行。
 
@@ -279,7 +292,7 @@ release-notes-studio web --repo . --host 127.0.0.1 --port 8080
 3. 逐条修改标题、分类和可见性，查看提交记录与变更文件。
 4. 点击“生成 Markdown”，检查中文发布说明和即时预览；需要时可直接编辑 Markdown 原稿。
 5. 保存草稿，之后可以用同一范围重新打开并继续编辑。
-6. 点击“下载当前 Markdown”，保存并审阅当前原稿文件。
+6. 点击“下载当前 Markdown”保存原稿，或点击“下载离线 HTML”分享可断网阅读的单文件；下载不会重新生成预览或改写原稿。
 
 网页只服务于本机，不需要单独部署后端或配置外部 API。工作台保存的完整 Release 草稿与命令行 JSON 草稿使用同一种格式，可以在两种入口之间继续处理。
 
@@ -374,6 +387,26 @@ release-notes-studio release-export drafts/release-v1.3.0.json \
 ```
 
 导出会保留人工编辑的标题、段落和条目顺序，不重新分类。省略 `--output` 时输出到终端。
+
+### 导出单文件离线 HTML
+
+`release-export --format html` 将保存草稿中所选受众的现有正文导出为独立 HTML，不重新读取 Git、生成正文或修改草稿。
+
+```bash
+release-notes-studio release-export drafts/release-v1.3.0.json \
+  --audience user --format html --output RELEASE-v1.3.0.html
+```
+
+也可以直接从 Git 范围生成 HTML。
+
+```bash
+release-notes-studio generate v1.2.0 v1.3.0 --repo . \
+  --format html --output RELEASE-v1.3.0.html
+release-notes-studio draft-range v1.2.0 v1.3.0 --repo . \
+  --format html --output drafts/changes-v1.3.0.html
+```
+
+`generate`、`draft-range`（含别名 `tag-range`）和 `release-export` 默认仍输出 Markdown，也可以显式指定 `--format markdown`。HTML 下载后可直接双击打开，或复制到另一台电脑离线阅读；它不依赖外部字体、脚本、样式或图片。外部提交、议题等来源链接需要联网访问。
 
 ### 导出发布素材包
 
@@ -632,7 +665,7 @@ release-notes-studio publish v1.3.0 --repo . \
 安装项目后，可以运行完整测试套件。
 
 ```bash
-python -m pytest -q
+python -m unittest discover -s tests -v
 ```
 
 也可以先运行命令行冒烟检查。
@@ -643,11 +676,18 @@ python -m release_notes_studio smoke --repo .
 
 仓库中的 `scripts/` 文件按功能提供更小的验证场景，例如范围读取、分类、草稿编辑、素材包导出和 GitHub API 流程。它们会在临时目录中创建测试仓库。网页自动化脚本需要单独安装 Playwright 和浏览器，普通命令行功能不需要这些依赖。
 
-下面的浏览器验收会创建临时 Git 标签范围、启动正式网页入口，并实际下载和读取发布说明。它会将截图、下载文件、服务日志、完整运行日志、元数据和退出码保留在 `$TMPDIR/release-web-download-recovery-*` 目录中。先安装 Playwright Python 包并准备 Chromium，再运行：
+浏览器验收需要在上面的临时虚拟环境中安装 Playwright Python 包。已有 Playwright 管理的 Chromium（包含脚本默认使用的 `chromium-headless-shell`）时，保留默认缓存或复用现有 `PLAYWRIGHT_BROWSERS_PATH`，跳过浏览器安装，避免重复下载。若只有系统安装的 Chrome/Chromium，可将 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 设置为其可执行文件路径；不要将 `PLAYWRIGHT_BROWSERS_PATH` 指向该可执行文件或系统安装目录。仅在尚未准备可用浏览器时，才将 `PLAYWRIGHT_BROWSERS_PATH` 设置为 `$TMPDIR` 下的目录，例如 `$TMPDIR/ms-playwright`，并执行一次 `python -m playwright install chromium`。
 
 ```bash
 python -m pip install playwright
-python -m playwright install chromium
+python3 scripts/smoke_offline_release_html.py
+```
+
+离线 HTML 冒烟会创建临时 Git 测试仓库，验证正式网页和命令行导出，并检查下载文件的离线阅读。验证产物保留在 `$TMPDIR/release-offline-html-*` 目录中。
+
+已有的下载恢复验收会启动正式网页入口，并实际下载和读取发布说明；截图、下载文件、服务日志、完整运行日志、元数据和退出码保留在 `$TMPDIR/release-web-download-recovery-*` 目录中，可使用同一环境运行：
+
+```bash
 python scripts/smoke_release_web_download_recovery.py
 ```
 

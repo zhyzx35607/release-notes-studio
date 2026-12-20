@@ -19,4 +19,4 @@ release-notes-studio = "release_notes_studio.cli:main"
 include = ["release_notes_studio*"]
 
 [tool.setuptools.package-data]
-release_notes_studio = ["static/*.html"]
+release_notes_studio = ["static/*.html", "static/*.js"]

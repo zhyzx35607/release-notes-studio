@@ -159,6 +159,7 @@
         <button id="restore-local-draft">恢复此范围的本地原稿</button>
         <button id="restore-generated-draft" disabled>恢复生成时的原稿</button>
         <button id="download" disabled>下载当前 Markdown</button>
+        <button id="download-html" disabled>下载离线 HTML</button>
         <button id="check-unmatched">检查未匹配提交</button>
       </div>
       <div class="markdown-workspace">
@@ -179,6 +180,7 @@
       <p id="local-draft-status" role="status" aria-live="polite"></p>
     </section>
   </main>
+  <script src="/static/release_markdown.js"></script>
   <script>
     const repoInput = document.querySelector('#repo');
     const fromInput = document.querySelector('#from-ref');
@@ -190,6 +192,7 @@
     const loadButton = document.querySelector('#load');
     const previewButton = document.querySelector('#preview');
     const downloadButton = document.querySelector('#download');
+    const downloadHtmlButton = document.querySelector('#download-html');
     const unmatchedButton = document.querySelector('#check-unmatched');
     const unmatchedPanel = document.querySelector('#unmatched-panel');
     const unmatchedSummary = document.querySelector('#unmatched-summary');
@@ -223,6 +226,7 @@
     let loadedContext = null;
     let markdownOwnerContext = null;
     let markdownBaseline = '';
+    let htmlDownloadBusy = false;
     const editorialDraftStoragePrefix = 'release-notes-studio:commit-range-draft:markdown:v1:';
 
     async function requestJson(url, options = {}) {
@@ -251,130 +255,13 @@
       unmatchedList.replaceChildren();
     }
 
-    function safeMarkdownHref(value) {
-      try {
-        const url = new URL(value, window.location.href);
-        return ['http:', 'https:', 'mailto:'].includes(url.protocol) ? url.href : null;
-      } catch {
-        return null;
-      }
-    }
-
-    function appendInlineMarkdown(parent, text) {
-      const pattern = /(`+)([^`]+?)\1|\[([^\]]+)\]\(([^)\s]+)(?:\s+["']([^"']*)["'])?\)|\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|\*(.+?)\*|_(.+?)_/g;
-      let previousIndex = 0;
-      for (const match of text.matchAll(pattern)) {
-        const index = match.index;
-        if (index > previousIndex) parent.append(document.createTextNode(text.slice(previousIndex, index)));
-        if (match[2] !== undefined) {
-          const code = document.createElement('code');
-          code.textContent = match[2];
-          parent.append(code);
-        } else if (match[3] !== undefined) {
-          const href = safeMarkdownHref(match[4]);
-          if (href) {
-            const link = document.createElement('a');
-            link.href = href;
-            link.rel = 'noopener noreferrer';
-            link.textContent = match[3];
-            parent.append(link);
-          } else {
-            parent.append(document.createTextNode(match[0]));
-          }
-        } else {
-          const element = document.createElement(match[6] !== undefined || match[7] !== undefined ? 'strong' : match[8] !== undefined ? 'del' : 'em');
-          element.textContent = match[6] ?? match[7] ?? match[8] ?? match[9] ?? match[10];
-          parent.append(element);
-        }
-        previousIndex = index + match[0].length;
-      }
-      if (previousIndex < text.length) parent.append(document.createTextNode(text.slice(previousIndex)));
-    }
-
     function renderMarkdownPreview() {
-      markdownPreview.replaceChildren();
-      const lines = markdownOutput.value.replace(/\r\n?/g, '\n').split('\n');
-      let index = 0;
-      while (index < lines.length) {
-        const line = lines[index];
-        if (!line.trim()) {
-          index += 1;
-          continue;
-        }
+      ReleaseMarkdown.render(markdownPreview, markdownOutput.value);
+    }
 
-        if (/^\s*```/.test(line)) {
-          const codeLines = [];
-          index += 1;
-          while (index < lines.length && !/^\s*```/.test(lines[index])) {
-            codeLines.push(lines[index]);
-            index += 1;
-          }
-          if (index < lines.length) index += 1;
-          const pre = document.createElement('pre');
-          const code = document.createElement('code');
-          code.textContent = codeLines.join('\n');
-          pre.append(code);
-          markdownPreview.append(pre);
-          continue;
-        }
-
-        const heading = line.match(/^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
-        if (heading) {
-          const element = document.createElement(`h${heading[1].length}`);
-          appendInlineMarkdown(element, heading[2]);
-          markdownPreview.append(element);
-          index += 1;
-          continue;
-        }
-
-        if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
-          markdownPreview.append(document.createElement('hr'));
-          index += 1;
-          continue;
-        }
-
-        if (/^\s*>/.test(line)) {
-          const quote = document.createElement('blockquote');
-          while (index < lines.length && /^\s*>/.test(lines[index])) {
-            const paragraph = document.createElement('p');
-            appendInlineMarkdown(paragraph, lines[index].replace(/^\s*>\s?/, ''));
-            quote.append(paragraph);
-            index += 1;
-          }
-          markdownPreview.append(quote);
-          continue;
-        }
-
-        const listMatch = line.match(/^\s*([-*+] |\d+\. )(.*)$/);
-        if (listMatch) {
-          const ordered = /^\d/.test(listMatch[1]);
-          const list = document.createElement(ordered ? 'ol' : 'ul');
-          while (index < lines.length) {
-            const itemMatch = lines[index].match(/^\s*([-*+] |\d+\. )(.*)$/);
-            if (!itemMatch || /^\d/.test(itemMatch[1]) !== ordered) break;
-            const item = document.createElement('li');
-            appendInlineMarkdown(item, itemMatch[2]);
-            list.append(item);
-            index += 1;
-          }
-          markdownPreview.append(list);
-          continue;
-        }
-
-        const paragraph = document.createElement('p');
-        const paragraphLines = [];
-        while (index < lines.length && lines[index].trim()) {
-          if (paragraphLines.length && (/^\s*```/.test(lines[index])
-            || /^ {0,3}#{1,6}\s/.test(lines[index])
-            || /^\s*>/.test(lines[index])
-            || /^\s*(?:[-*+] |\d+\. )/.test(lines[index])
-            || /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(lines[index]))) break;
-          paragraphLines.push(lines[index]);
-          index += 1;
-        }
-        appendInlineMarkdown(paragraph, paragraphLines.join(' '));
-        markdownPreview.append(paragraph);
-      }
+    function syncDownloadButtons() {
+      downloadButton.disabled = !markdownOutput.value.trim() || previewButton.disabled;
+      downloadHtmlButton.disabled = downloadButton.disabled || htmlDownloadBusy;
     }
 
     function renderContributors(contributors) {
@@ -791,7 +678,7 @@
 
     function saveEditorialDraft() {
       renderMarkdownPreview();
-      downloadButton.disabled = !markdownOutput.value.trim();
+      syncDownloadButtons();
       restoreGeneratedButton.disabled = !markdownBaseline;
       if (!markdownOwnerContext) {
         updateLocalDraftStatus();
@@ -973,7 +860,7 @@
         refreshButton.disabled = !anchorHash;
         editor.hidden = false;
         outputPanel.hidden = false;
-        downloadButton.disabled = !markdownOutput.value.trim();
+        syncDownloadButtons();
         updateLocalDraftStatus('读取提交范围不会覆盖当前原稿；可显式恢复本范围本地原稿或重新生成。');
         const guidance = draftEntries.length
           ? '可编辑条目后显式生成 Markdown。'
@@ -992,7 +879,7 @@
 
     async function previewDraft() {
       previewButton.disabled = true;
-      downloadButton.disabled = true;
+      syncDownloadButtons();
       setStatus('正在校验提交范围并生成 Markdown…');
       try {
         assertLoadedContext();
@@ -1010,8 +897,8 @@
       } catch (error) {
         setStatus(`生成预览失败：${error.message}`, true);
       } finally {
-        downloadButton.disabled = !markdownOutput.value.trim();
         previewButton.disabled = false;
+        syncDownloadButtons();
       }
     }
 
@@ -1028,6 +915,38 @@
       link.remove();
       setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
       setStatus('当前 Markdown 原稿已下载。');
+    }
+
+    async function downloadHtml() {
+      const markdown = markdownOutput.value;
+      const title = titleInput.value.trim();
+      if (downloadButton.disabled || htmlDownloadBusy || !markdown.trim()) return;
+      htmlDownloadBusy = true;
+      syncDownloadButtons();
+      setStatus('正在准备离线 HTML…');
+      try {
+        const data = await postJson('/api/release-html', { markdown, title });
+        if (typeof data.html !== 'string' || !data.html.trim()) throw new Error('离线 HTML 响应格式无效。');
+        if (markdown !== markdownOutput.value || title !== titleInput.value.trim() || downloadButton.disabled) {
+          throw new Error('下载期间原稿或标题已更改，请重新下载。');
+        }
+        const blob = new Blob([data.html], { type: 'text/html;charset=utf-8' });
+        const link = document.createElement('a');
+        const downloadUrl = URL.createObjectURL(blob);
+        link.href = downloadUrl;
+        link.download = `${title || 'release-notes'}.html`.replace(/[\\/:*?"<>|]/g, '_');
+        link.hidden = true;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+        setStatus('当前原稿的离线 HTML 已下载。');
+      } catch (error) {
+        setStatus(`下载离线 HTML 失败：${error.message}`, true);
+      } finally {
+        htmlDownloadBusy = false;
+        syncDownloadButtons();
+      }
     }
 
     async function checkUnmatchedCommits() {
@@ -1079,6 +998,7 @@
     loadButton.addEventListener('click', loadDraft);
     previewButton.addEventListener('click', previewDraft);
     downloadButton.addEventListener('click', downloadMarkdown);
+    downloadHtmlButton.addEventListener('click', downloadHtml);
     unmatchedButton.addEventListener('click', checkUnmatchedCommits);
     restoreDraftButton.addEventListener('click', restoreEditorialDraft);
     restoreGeneratedButton.addEventListener('click', restoreGeneratedDraft);

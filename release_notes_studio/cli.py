@@ -40,6 +40,7 @@ from .core import (
     render_commit_summary,
     render_markdown as render_changes_markdown,
 )
+from .offline_html import render_offline_html
 from .release_draft import (
     generate_release_draft,
     load_draft,
@@ -104,7 +105,7 @@ class _ChineseArgumentParser(argparse.ArgumentParser):
 def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     parser = _ChineseArgumentParser(
         prog=prog,
-        description="从 Git 版本范围生成发布说明，在本地网页审阅并导出 Markdown。",
+        description="从 Git 版本范围生成发布说明，在本地网页审阅并导出 Markdown 或离线 HTML。",
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -139,8 +140,12 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     )
     generate.add_argument("--exclude-other", action="store_true", help="导出时省略“其他变更”分类")
     generate.add_argument(
+        "--format", choices=("markdown", "html"), default="markdown",
+        help="导出格式：Markdown 或离线单文件 HTML（默认 markdown）",
+    )
+    generate.add_argument(
         "-o", "--output", "--output-file", type=Path,
-        help="Markdown 输出文件（默认输出到终端预览）",
+        help="发布说明输出文件（默认按所选格式输出到终端）",
     )
     generate.set_defaults(handler=_run_generate)
 
@@ -203,8 +208,12 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
         help="合并重复条目",
     )
     draft_range.add_argument(
+        "--format", choices=("markdown", "html"), default="markdown",
+        help="导出格式：Markdown 或离线单文件 HTML（默认 markdown）",
+    )
+    draft_range.add_argument(
         "-o", "--output", "--output-file", type=Path,
-        help="Markdown 草稿输出文件（默认终端预览；已存在的文件不会覆盖）",
+        help="草稿输出文件（默认按所选格式输出到终端；已存在的文件不会覆盖）",
     )
     draft_range.set_defaults(handler=_run_draft_range)
 
@@ -375,11 +384,15 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
 
     release_export = commands.add_parser(
         "release-export",
-        help="原样导出已保存的 Release 草稿 Markdown",
-        description="直接导出已保存的 Markdown，不需要 Git 仓库，也不会重新生成草稿。",
+        help="将已保存的 Release 草稿导出为 Markdown 或离线 HTML",
+        description="直接使用已保存的 Markdown 导出，不需要 Git 仓库，也不会重新生成草稿。",
     )
     release_export.add_argument("draft_path", metavar="草稿文件", type=Path, help="已保存的 Release 草稿 JSON 文件")
-    release_export.add_argument("-o", "--output", type=Path, help="Markdown 输出文件（默认原样输出到终端）")
+    release_export.add_argument(
+        "--format", choices=("markdown", "html"), default="markdown",
+        help="导出格式：Markdown 原文或离线单文件 HTML（默认 markdown）",
+    )
+    release_export.add_argument("-o", "--output", type=Path, help="草稿输出文件（默认按所选格式输出到终端）")
     release_export.add_argument("--audience", choices=("user", "developer"), help="导出用户版或开发者版（默认使用草稿中保存的选择）")
     release_export.set_defaults(handler=_run_release_export)
 
@@ -696,9 +709,10 @@ def _run_generate(args: argparse.Namespace) -> int:
             f"{title_line}{preamble_markdown}",
             1,
         )
+        content = render_offline_html(markdown, title=title) if args.format == "html" else markdown
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
-            args.output.write_text(markdown, encoding="utf-8")
+            args.output.write_text(content, encoding="utf-8")
             count_summary = (
                 f"读取 {len(all_commits)} 条提交（原始 Git 提交范围）；"
                 f"目录筛选后 {len(path_scoped_commits)} 条"
@@ -711,7 +725,7 @@ def _run_generate(args: argparse.Namespace) -> int:
                 count_summary += "；所选类型没有匹配的提交。"
             print(f"发布说明已导出：{args.output}（{count_summary}）")
         else:
-            sys.stdout.write(markdown)
+            sys.stdout.write(content)
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
@@ -743,7 +757,7 @@ def _run_draft_range(args: argparse.Namespace) -> int:
         if args.preview_unmatched:
             if args.draft_file is None:
                 raise ValueError("使用 --preview-unmatched 时必须提供 --draft-file。")
-            if any((args.title, args.rules, args.entry, args.category, args.hide, args.merge_duplicates, args.output)):
+            if any((args.title, args.rules, args.entry, args.category, args.hide, args.merge_duplicates, args.output, args.format != "markdown")):
                 raise ValueError("只读未匹配提交预览不能与草稿生成或编辑选项一起使用。")
             draft_markdown = args.draft_file.read_text(encoding="utf-8")
             unmatched_commits = read_unmatched_commits(
@@ -812,6 +826,7 @@ def _run_draft_range(args: argparse.Namespace) -> int:
             merge_duplicates=args.merge_duplicates,
             contributors=draft["contributors"],
         )
+        content = render_offline_html(markdown, title=draft["title"]) if args.format == "html" else markdown
         if args.output:
             try:
                 args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -821,14 +836,14 @@ def _run_draft_range(args: argparse.Namespace) -> int:
                 ) from None
             try:
                 with args.output.open("x", encoding="utf-8") as output:
-                    output.write(markdown)
+                    output.write(content)
             except FileExistsError:
                 raise ValueError(f"草稿文件已存在，未覆盖原内容：{args.output}") from None
             except (OSError, ValueError) as exc:
                 raise ValueError(f"无法写入草稿输出文件“{args.output}”：{exc}") from None
             print(f"发布说明草稿已导出：{args.output}（读取 {len(draft['entries'])} 条提交）")
         else:
-            sys.stdout.write(markdown)
+            sys.stdout.write(content)
         return 0
     except subprocess.CalledProcessError as exc:
         detail = exc.stderr
@@ -1500,12 +1515,14 @@ def _run_release_export(args: argparse.Namespace) -> int:
         document = load_draft(args.draft_path)
         audience = args.audience or document["audience"]
         markdown = document["markdowns"][audience]
+        title = document.get("fields", {}).get("title") or None
+        content = render_offline_html(markdown, title=title) if args.format == "html" else markdown
         if args.output:
             with args.output.open("w", encoding="utf-8", newline="") as output:
-                output.write(markdown)
+                output.write(content)
             print(f"Release 草稿已导出：{args.output}")
         else:
-            sys.stdout.write(markdown)
+            sys.stdout.write(content)
         return 0
     except (OSError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
