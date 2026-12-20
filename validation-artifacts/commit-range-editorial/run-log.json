@@ -1,0 +1,29 @@
+{
+  "result": "PASS",
+  "entrypoint": "python -m release_notes_studio web",
+  "initial_git_range": "v1.0..v1.1",
+  "initial_range_commit_shas": [
+    "235669f53befca1966cc458362cb63dfef99e45a",
+    "c1f3b677914f2b6709e24eb8757f96abcfe009a0",
+    "eb6324bbd8ed7fab51e51ccf975ce1a73556cd85"
+  ],
+  "refreshed_range_head_short_sha": "6f63bd28c43f",
+  "in_scope_commit": "feat: 添加实时同步",
+  "in_scope_commit_sha": "6f63bd28c43fa28bf7c5e03629a0a0c5709aaf72",
+  "in_scope_commit_short_sha": "6f63bd28c43f",
+  "exported_in_scope_titles": [
+    "升级导出配置",
+    "添加实时同步"
+  ],
+  "excluded_hidden_in_scope_commit": "docs: 更新中文指南",
+  "out_of_scope_commit": "chore: 范围外分支提交",
+  "out_of_scope_commit_sha": "1481385f7f61edae221113087d0299426ef0c645",
+  "out_of_scope_commit_short_sha": "1481385f7f61",
+  "download_matches_preview": true,
+  "download_includes_in_scope_commit": true,
+  "download_excludes_out_of_scope_commit": true,
+  "browser_errors": 0,
+  "download_sha256": "3be93587c9f83060122ab324aae1a3cc48d553a9a66ea19965475b1c30aa165e",
+  "screenshot": "browser-commit-range.png",
+  "download": "downloaded-release-notes.md"
+}

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from pathlib import Path
 import socket
@@ -22,8 +24,10 @@ BREAKING_SUBJECT = "feat!: 升级导出配置"
 BREAKING_BODY = "BREAKING CHANGE: export_name 已更名为 output_name。"
 NEW_SUBJECT = "feat: 添加实时同步"
 NEW_ENTRY_TITLE = "添加实时同步"
+OUT_OF_SCOPE_SUBJECT = "chore: 范围外分支提交"
 EDITED_FEATURE_TITLE = "新增批量文件导出"
 MANUAL_NOTE = "## 编辑补充\n\n- 下载将使用当前编辑后的原稿。\n"
+EVIDENCE_DIR = ROOT / "validation-artifacts" / "commit-range-editorial"
 
 
 def run_command(arguments: list[str], *, cwd: Path = ROOT) -> str:
@@ -55,7 +59,7 @@ def commit_file(repo: Path, filename: str, contents: str, subject: str, body: st
     return git(repo, "rev-parse", "HEAD")
 
 
-def create_repository(repo: Path) -> dict[str, str]:
+def create_repository(repo: Path) -> tuple[dict[str, str], str]:
     repo.mkdir()
     git(repo, "init", "--quiet", "--initial-branch=main")
     for key, value in {
@@ -90,11 +94,19 @@ def create_repository(repo: Path) -> dict[str, str]:
         BREAKING_BODY,
     )
     git(repo, "tag", TO_TAG)
+    git(repo, "switch", "--quiet", "--create", "range-outside", FROM_TAG)
+    outside_hash = commit_file(
+        repo,
+        "outside-scope.txt",
+        "此提交只存在于范围外分支。\n",
+        OUT_OF_SCOPE_SUBJECT,
+    )
+    git(repo, "switch", "--quiet", "main")
     return {
         "feature": feature_hash,
         "docs": docs_hash,
         "breaking": breaking_hash,
-    }
+    }, outside_hash
 
 
 def available_port() -> int:
@@ -206,7 +218,14 @@ def expect_scope_load(page, expect, expected_count: int | None, path: str) -> di
     return response.json()
 
 
-def run_browser(repo: Path, workspace: Path, base_url: str, hashes: dict[str, str]) -> None:
+def run_browser(
+    repo: Path,
+    workspace: Path,
+    base_url: str,
+    hashes: dict[str, str],
+    outside_hash: str,
+    evidence_dir: Path,
+) -> dict[str, str]:
     try:
         from playwright.sync_api import expect, sync_playwright
     except ModuleNotFoundError as error:
@@ -250,6 +269,8 @@ def run_browser(repo: Path, workspace: Path, base_url: str, hashes: dict[str, st
             entries = {entry["hash"]: entry for entry in loaded.get("entries", [])}
             if set(entries) != set(hashes.values()):
                 raise AssertionError("完整标签范围没有返回预期的三条真实 Git 提交。")
+            if outside_hash in entries:
+                raise AssertionError("标签范围错误地包含了范围外分支提交。")
             if entries[hashes["breaking"]].get("breaking_change") is not True:
                 raise AssertionError("BREAKING CHANGE 提交未标记为破坏性变更。")
             if entries[hashes["docs"]].get("hidden") is not True:
@@ -360,7 +381,7 @@ def run_browser(repo: Path, workspace: Path, base_url: str, hashes: dict[str, st
             page.locator("#restore-local-draft").click()
             expect(page.locator("#markdown-output")).to_have_value(full_scope_markdown)
 
-            commit_file(
+            new_hash = commit_file(
                 repo,
                 "src/sync.py",
                 "def sync_items():\n    return True\n",
@@ -373,6 +394,8 @@ def run_browser(repo: Path, workspace: Path, base_url: str, hashes: dict[str, st
             refresh_response = refresh_event.value
             if not refresh_response.ok:
                 raise AssertionError(f"检查新增提交失败：HTTP {refresh_response.status}。")
+            if refresh_response.json().get("head_hash") != new_hash:
+                raise AssertionError("真实 Git 刷新结果没有指向刚创建的范围内 HEAD。")
             expect(page.locator("#new-entry-list")).to_contain_text(NEW_SUBJECT)
             expect(page.locator("#to-ref")).to_have_value(refresh_response.json()["head_hash"])
             expect(page.locator("#markdown-output")).to_have_value(full_scope_markdown)
@@ -400,15 +423,46 @@ def run_browser(repo: Path, workspace: Path, base_url: str, hashes: dict[str, st
                 raise AssertionError("当前 HEAD 的 Markdown 未包含选中的新增提交。")
             if "更新中文指南" in refreshed_markdown:
                 raise AssertionError("当前 HEAD 的 Markdown 包含已隐藏的文档提交。")
+            if OUT_OF_SCOPE_SUBJECT in refreshed_markdown:
+                raise AssertionError("当前 HEAD 的 Markdown 包含范围外分支提交。")
             expect(page.locator("#markdown-output")).to_have_value(refreshed_markdown)
+
+            page.screenshot(
+                path=str(evidence_dir / "browser-commit-range.png"),
+                full_page=True,
+                animations="disabled",
+                mask=[page.locator("#repo")],
+                mask_color="#777777",
+            )
 
             with page.expect_download() as download_event:
                 page.locator("#download").click()
             download = download_event.value
             download_path = workspace / download.suggested_filename
             download.save_as(download_path)
-            if download_path.read_text(encoding="utf-8") != refreshed_markdown:
+            downloaded_markdown = download_path.read_text(encoding="utf-8")
+            if downloaded_markdown != refreshed_markdown:
                 raise AssertionError("下载文件内容与编辑器中的 Markdown 原稿不一致。")
+            exported_in_scope_titles = [
+                "升级导出配置",
+                NEW_ENTRY_TITLE,
+            ]
+            missing_exported_titles = [
+                title for title in exported_in_scope_titles if title not in downloaded_markdown
+            ]
+            if missing_exported_titles:
+                raise AssertionError(
+                    f"下载文件缺少已选择的范围内提交：{missing_exported_titles}。"
+                )
+            if DOCS_SUBJECT in downloaded_markdown:
+                raise AssertionError("下载文件包含已隐藏的范围内文档提交。")
+            if OUT_OF_SCOPE_SUBJECT in downloaded_markdown:
+                raise AssertionError("下载文件包含范围外分支提交。")
+            download_digest = hashlib.sha256(downloaded_markdown.encode("utf-8")).hexdigest()
+            (evidence_dir / "downloaded-release-notes.md").write_text(
+                downloaded_markdown,
+                encoding="utf-8",
+            )
 
             page.once("dialog", lambda dialog: dialog.accept())
             page.locator("#restore-generated-draft").click()
@@ -427,6 +481,18 @@ def run_browser(repo: Path, workspace: Path, base_url: str, hashes: dict[str, st
                     f"console.error={console_errors}; "
                     f"failed requests={failed_requests}; HTTP errors={http_errors}"
                 )
+            return {
+                "download_sha256": download_digest,
+                "initial_range_commit_shas": sorted(hashes.values()),
+                "in_scope_commit": NEW_SUBJECT,
+                "in_scope_commit_sha": new_hash,
+                "in_scope_commit_short_sha": new_hash[:12],
+                "exported_in_scope_titles": exported_in_scope_titles,
+                "excluded_hidden_in_scope_commit": DOCS_SUBJECT,
+                "out_of_scope_commit": OUT_OF_SCOPE_SUBJECT,
+                "out_of_scope_commit_sha": outside_hash,
+                "out_of_scope_commit_short_sha": outside_hash[:12],
+            }
         finally:
             context.close()
             browser.close()
@@ -441,12 +507,41 @@ def main() -> int:
     ) as temporary:
         workspace = Path(temporary)
         repo = workspace / "编辑器烟测项目"
-        hashes = create_repository(repo)
+        hashes, outside_hash = create_repository(repo)
+        EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
         server, base_url = start_server(repo, cli_environment())
         try:
-            run_browser(repo, workspace, base_url, hashes)
+            evidence = run_browser(repo, workspace, base_url, hashes, outside_hash, EVIDENCE_DIR)
         finally:
             stop_server(server)
+    evidence_log = {
+        "result": "PASS",
+        "entrypoint": "python -m release_notes_studio web",
+        "initial_git_range": f"{FROM_TAG}..{TO_TAG}",
+        "initial_range_commit_shas": evidence["initial_range_commit_shas"],
+        "refreshed_range_head_short_sha": evidence["in_scope_commit_short_sha"],
+        "in_scope_commit": evidence["in_scope_commit"],
+        "in_scope_commit_sha": evidence["in_scope_commit_sha"],
+        "in_scope_commit_short_sha": evidence["in_scope_commit_short_sha"],
+        "exported_in_scope_titles": evidence["exported_in_scope_titles"],
+        "excluded_hidden_in_scope_commit": evidence["excluded_hidden_in_scope_commit"],
+        "out_of_scope_commit": evidence["out_of_scope_commit"],
+        "out_of_scope_commit_sha": evidence["out_of_scope_commit_sha"],
+        "out_of_scope_commit_short_sha": evidence["out_of_scope_commit_short_sha"],
+        "download_matches_preview": True,
+        "download_includes_in_scope_commit": True,
+        "download_excludes_out_of_scope_commit": True,
+        "browser_errors": 0,
+        "download_sha256": evidence["download_sha256"],
+        "screenshot": "browser-commit-range.png",
+        "download": "downloaded-release-notes.md",
+    }
+    (EVIDENCE_DIR / "run-log.json").write_text(
+        json.dumps(evidence_log, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    print("提交范围编辑器浏览器烟测通过：正式网页入口、真实 Git 范围、预览与下载均已验证。")
+    print("范围内提交已下载；范围外分支提交未进入下载。浏览器异常、控制台错误和 HTTP 错误均为 0。")
     return 0
 
 
