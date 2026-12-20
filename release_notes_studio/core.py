@@ -40,6 +40,10 @@ _BREAKING_HEADER_PATTERN = re.compile(
 _BREAKING_FOOTER_PATTERN = re.compile(
     r"(?im)^[ \t]*BREAKING(?:[ \t]+|-)CHANGE[ \t]*[:：]",
 )
+_MIGRATION_LABEL_PATTERN = re.compile(
+    r"(?im)^[ \t]*(?:迁移步骤|迁移说明|migration[ \t]+steps?|migration)[ \t]*[:：][ \t]*"
+)
+_FOOTER_LABEL_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9-]*(?:[ \t]+[A-Za-z][A-Za-z0-9-]*)*[ \t]*[:：]")
 _INTERNAL_COMMIT_PREFIX = re.compile(
     r"^(?:docs?|chore|refactor|test|build|ci|style)(?:\([^)]+\))?!?\s*[:：]\s*",
     re.IGNORECASE,
@@ -74,6 +78,72 @@ def _has_breaking_change(subject: str, body: str) -> bool:
         _BREAKING_HEADER_PATTERN.match(subject.strip())
         or _BREAKING_FOOTER_PATTERN.search(body)
     )
+
+
+def _extract_labeled_text(body: str, pattern: re.Pattern[str]) -> str:
+    """Return the first explicitly labeled body section and its continuations."""
+    match = pattern.search(body)
+    if not match:
+        return ""
+
+    remainder_lines = body[match.end() :].splitlines()
+    if remainder_lines:
+        section_lines = [remainder_lines[0].strip()]
+        continuation_lines = remainder_lines[1:]
+    else:
+        section_lines = [""]
+        continuation_lines = []
+
+    for line in continuation_lines:
+        if _BREAKING_FOOTER_PATTERN.match(line) or _MIGRATION_LABEL_PATTERN.match(line):
+            break
+        if _FOOTER_LABEL_PATTERN.match(line):
+            break
+        section_lines.append(line.rstrip())
+    return "\n".join(section_lines).strip()
+
+
+def _extract_breaking_description(body: str) -> str:
+    """Return the text following an explicit Conventional Commits footer."""
+    match = _BREAKING_FOOTER_PATTERN.search(body)
+    if not match:
+        return ""
+
+    remainder = body[match.end() :]
+    lines = remainder.splitlines()
+    if not lines:
+        return ""
+    description_lines = [lines[0].strip()]
+    for line in lines[1:]:
+        if _MIGRATION_LABEL_PATTERN.match(line) or _BREAKING_FOOTER_PATTERN.match(line):
+            break
+        if _FOOTER_LABEL_PATTERN.match(line):
+            break
+        description_lines.append(line.rstrip())
+    return "\n".join(description_lines).strip()
+
+
+def _migration_steps_from_commit(commit: Mapping[str, Any], body: str) -> str:
+    migration_steps = commit.get("migration_steps")
+    if isinstance(migration_steps, str) and migration_steps.strip():
+        return migration_steps.strip()
+    return _extract_labeled_text(body, _MIGRATION_LABEL_PATTERN)
+
+
+def _render_migration_steps(migration_steps: str) -> list[str]:
+    steps = [line.strip() for line in migration_steps.splitlines() if line.strip()]
+    return [
+        step if re.match(r"^\d+[.)、]\s+", step) else f"{index}. {step}"
+        for index, step in enumerate(steps, start=1)
+    ]
+
+
+def _short_commit_hash(commit: Mapping[str, Any]) -> str:
+    short_hash = str(commit.get("short_hash") or "").strip()
+    if short_hash:
+        return short_hash
+    source_hash = str(commit.get("hash") or commit.get("source_hash") or "").strip()
+    return source_hash[:7]
 
 
 def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[str, Any]]:
@@ -165,6 +235,8 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
                 "subject": subject,
                 "body": body.strip(),
                 "breaking_change": _has_breaking_change(subject, body),
+                "breaking_description": _extract_breaking_description(body),
+                "migration_steps": _extract_labeled_text(body, _MIGRATION_LABEL_PATTERN),
                 "files": changed_files,
                 "module": "、".join(modules),
             }
@@ -468,6 +540,9 @@ def classify_commit(
         _has_breaking_change(subject, body)
         or classified.get("breaking_change") is True
     )
+    if not str(classified.get("breaking_description") or "").strip():
+        classified["breaking_description"] = _extract_breaking_description(body)
+    classified["migration_steps"] = _migration_steps_from_commit(classified, body)
 
     if isinstance(rules, Mapping):
         rule_items = ({"pattern": pattern, "category": category} for pattern, category in rules.items())
@@ -655,23 +730,26 @@ def render_markdown(
             short_hash = str(commit.get("short_hash") or source_hash[:7])
             suffix = f" (`{short_hash}`)" if short_hash else ""
             lines.append(f"- {subject}{suffix}")
+            body = str(commit.get("body", "")).strip()
             if commit.get("breaking_change") is True:
                 lines.append("  标记：破坏性变更")
+                breaking_description = str(commit.get("breaking_description") or "").strip()
+                if breaking_description and breaking_description not in body:
+                    lines.append("  破坏性变更说明：")
+                    lines.extend(f"  {line}" if line else "  " for line in breaking_description.splitlines())
             module = str(commit.get("module", "")).strip()
             if module:
                 lines.append(f"  模块：{module}")
             files = commit.get("files", ())
             if isinstance(files, Sequence) and not isinstance(files, (str, bytes)):
                 lines.extend(f"  文件：`{file_path}`" for file_path in files if file_path)
-            body = str(commit.get("body", "")).strip()
             if body:
                 lines.extend(f"  {line}" if line else "  " for line in body.splitlines())
-            migration_steps = commit.get("migration_steps")
-            if isinstance(migration_steps, str):
-                steps = [line.strip() for line in migration_steps.splitlines() if line.strip()]
-                if steps:
-                    lines.append("  迁移步骤：")
-                    lines.extend(f"  {index}. {step}" for index, step in enumerate(steps, start=1))
+            migration_steps = _migration_steps_from_commit(commit, body)
+            steps = _render_migration_steps(migration_steps)
+            if steps and migration_steps not in body:
+                lines.append("  迁移步骤：")
+                lines.extend(f"  {step}" for step in steps)
             references = render_reference_links(commit.get("references"))
             if references:
                 lines.extend(f"  {line}" if line else "  " for line in references.splitlines())
@@ -733,23 +811,27 @@ def render_audience_views(
         subject = str(commit.get("subject", "")).strip() or "（无提交说明）"
         summary = _COMMIT_PREFIX.sub("", subject).strip() or subject
         body = str(commit.get("body", "")).strip()
-        if _UPGRADE_NOTE_PATTERN.search(f"{subject}\n{body}"):
+        is_breaking_change = commit.get("breaking_change") is True
+        if not is_breaking_change and _UPGRADE_NOTE_PATTERN.search(f"{subject}\n{body}"):
             upgrade_notes.append(f"{summary}：{body}" if body else summary)
 
-        is_breaking_change = commit.get("breaking_change") is True
-        migration_steps = commit.get("migration_steps")
-        steps = (
-            [line.strip() for line in migration_steps.splitlines() if line.strip()]
-            if isinstance(migration_steps, str)
-            else []
-        )
+        breaking_description = str(commit.get("breaking_description") or "").strip()
+        steps_text = _migration_steps_from_commit(commit, body)
+        steps = _render_migration_steps(steps_text)
         if is_breaking_change:
-            structured_upgrade_notes.append(f"破坏性变更：{summary}")
+            short_hash = _short_commit_hash(commit)
+            trace_suffix = f" (`{short_hash}`)" if short_hash else ""
+            breaking_note = f"破坏性变更：{summary}{trace_suffix}"
+            if breaking_description:
+                breaking_note += f"——{breaking_description}"
+            structured_upgrade_notes.append(breaking_note)
+            if not steps:
+                structured_upgrade_notes.append(f"  待补充迁移步骤（来源提交：`{short_hash}`）。" if short_hash else "  待补充迁移步骤。")
         if steps:
-            structured_upgrade_notes.append(f"迁移步骤（{summary}）：")
-            structured_upgrade_notes.extend(
-                f"  {index}. {step}" for index, step in enumerate(steps, start=1)
-            )
+            short_hash = _short_commit_hash(commit)
+            trace_suffix = f" (`{short_hash}`)" if short_hash else ""
+            structured_upgrade_notes.append(f"迁移步骤（{summary}{trace_suffix}）：")
+            structured_upgrade_notes.extend(f"  {step}" for step in steps)
         if category == "其他变更" and not include_other and not is_breaking_change and not steps:
             continue
         if not _INTERNAL_COMMIT_PREFIX.match(subject) or is_breaking_change or steps:

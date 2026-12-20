@@ -75,7 +75,9 @@ class CommitRangeDraftCoreTest(unittest.TestCase):
         header_hash = self.commit("feat(api)!: 调整配置格式")
         footer_hash = self.commit(
             "fix: 更新配置读取",
-            "读取说明。\n\nBREAKING CHANGE: 旧配置需要迁移。",
+            "读取说明。\n\nBREAKING CHANGE: 旧配置需要迁移到 endpoint。\n\n"
+            "迁移步骤:\n1. 将配置中的 api_url 改为 endpoint。\n"
+            "2. 部署前确认 endpoint 可访问。",
         )
         ordinary_hash = self.commit("fix: 修复普通读取问题")
 
@@ -89,6 +91,51 @@ class CommitRangeDraftCoreTest(unittest.TestCase):
             [entry["breaking_change"] for entry in result["entries"]],
             [True, True, False],
         )
+        self.assertEqual(result["entries"][0]["breaking_description"], "")
+        self.assertEqual(result["entries"][0]["migration_steps"], "")
+        self.assertEqual(
+            result["entries"][1]["breaking_description"],
+            "旧配置需要迁移到 endpoint。",
+        )
+        self.assertEqual(
+            result["entries"][1]["migration_steps"],
+            "1. 将配置中的 api_url 改为 endpoint。\n2. 部署前确认 endpoint 可访问。",
+        )
+
+        markdown = render_markdown("v2.0", result["entries"], contributors=[])
+
+        self.assertIn(f"`{header_hash}`", markdown)
+        self.assertIn(f"`{footer_hash}`", markdown)
+        self.assertIn("破坏性变更说明：\n  旧配置需要迁移到 endpoint。", markdown)
+        self.assertIn("迁移步骤（提交：`" + footer_hash[:7] + "`）：", markdown)
+        self.assertIn("1. 将配置中的 api_url 改为 endpoint。", markdown)
+        self.assertIn("迁移步骤（提交：`" + header_hash[:7] + "`）：待补充迁移步骤", markdown)
+        self.assertNotIn(f"破坏性变更（提交：`{ordinary_hash[:7]}`）", markdown)
+        self.assertNotIn("待补充迁移步骤", markdown.split("修复普通读取问题", 1)[1])
+
+    def test_merged_duplicate_titles_keep_breaking_and_migration_metadata(self):
+        anchor_hash = self.commit("初始化项目")
+        step_hash = self.commit(
+            "feat(config)!: 更新配置结构",
+            "BREAKING CHANGE: 配置结构已调整。\n\n迁移步骤:\n将旧配置转换为新结构。",
+        )
+        missing_steps_hash = self.commit("feat(config)!: 更新配置结构")
+        ordinary_hash = self.commit("fix: 修复普通问题")
+        entries = read_new_commits(self.repo, anchor_hash)["entries"]
+
+        markdown = render_markdown("v2.0", entries, merge_duplicates=True, contributors=[])
+
+        self.assertEqual(markdown.count("- 更新配置结构"), 1)
+        self.assertIn(f"`{step_hash}`、`{missing_steps_hash}`", markdown)
+        self.assertIn("配置结构已调整。", markdown)
+        self.assertIn(f"迁移步骤（提交：`{step_hash[:7]}`）：", markdown)
+        self.assertIn("将旧配置转换为新结构。", markdown)
+        self.assertIn(
+            f"迁移步骤（提交：`{missing_steps_hash[:7]}`）：待补充迁移步骤",
+            markdown,
+        )
+        self.assertIn("- 修复普通问题", markdown)
+        self.assertNotIn(f"破坏性变更（提交：`{ordinary_hash[:7]}`）", markdown)
 
     def test_reads_commits_between_two_git_tag_boundaries_with_traceable_hashes(self):
         from_hash = self.commit("初始化 v1.0")

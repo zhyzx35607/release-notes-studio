@@ -90,7 +90,8 @@ class UpgradeGuideSmokeTest(unittest.TestCase):
                 "-m",
                 "api-change!: remove legacy config",
                 "-m",
-                "BREAKING CHANGE: the legacy setting is no longer supported.",
+                "BREAKING CHANGE: the legacy setting is no longer supported.\n\n"
+                "迁移步骤:\n1) 备份旧配置。\n确认新配置已写入。",
             )
             git("tag", "v2.0")
 
@@ -99,6 +100,37 @@ class UpgradeGuideSmokeTest(unittest.TestCase):
 
             self.assertTrue(any("不兼容变更" in item for item in notes))
             self.assertTrue(any("remove legacy config" in item for item in notes))
+            rendered_notes = "\n".join(notes)
+            self.assertIn("1) 备份旧配置。", rendered_notes)
+            self.assertIn("2. 确认新配置已写入。", rendered_notes)
+            self.assertNotIn("1. 1) 备份旧配置。", rendered_notes)
+
+    def test_empty_upgrade_range_has_no_generic_action_warning(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as temp_dir:
+            repo = Path(temp_dir) / "unchanged-project"
+            repo.mkdir()
+
+            def git(*args):
+                return subprocess.run(
+                    ["git", *args],
+                    cwd=repo,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+
+            git("init", "-q")
+            git("config", "user.name", "发布者")
+            git("config", "user.email", "smoke-test")
+            (repo / "app.txt").write_text("基础版本\n", encoding="utf-8")
+            git("add", "app.txt")
+            git("commit", "-qm", "建立基础版本")
+            git("tag", "v1.0")
+            git("commit", "--allow-empty", "-qm", "chore: 发布无文件改动版本")
+            git("tag", "v1.1")
+
+            guide = generate_upgrade_guide(repo, "v1.0", "v1.1")
+            self.assertEqual(guide["sections"]["升级注意事项"], [])
 
     def test_cli_generates_and_exports_guide_from_real_tags(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as temp_dir:

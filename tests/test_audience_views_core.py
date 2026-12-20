@@ -87,6 +87,34 @@ class AudienceViewsCoreTest(unittest.TestCase):
         self.assertIn("1. 备份旧配置", developer_views["developer"])
         self.assertIn("[迁移指南](<https://example.com/migrate>)", developer_views["developer"])
 
+    def test_breaking_body_is_not_repeated_and_existing_step_numbers_are_kept(self) -> None:
+        commits = [
+            {
+                "category": "修复",
+                "subject": "fix(config): 调整配置字段",
+                "hash": "9" * 40,
+                "breaking_change": True,
+                "breaking_description": "旧配置字段已改名。",
+                "body": (
+                    "BREAKING CHANGE: 旧配置字段已改名。\n\n"
+                    "迁移步骤：\n1) 备份旧配置。\n确认新配置已生效。"
+                ),
+            }
+        ]
+        views = render_audience_views(
+            "v2.0 发布说明",
+            commits,
+        )
+
+        self.assertEqual(views["user"].count("旧配置字段已改名。"), 1)
+        self.assertIn("  1) 备份旧配置。", views["user"])
+        self.assertIn("  2. 确认新配置已生效。", views["user"])
+        self.assertNotIn("1. 1) 备份旧配置。", views["user"])
+        self.assertEqual(views["developer"].count("BREAKING CHANGE: 旧配置字段已改名。"), 1)
+        self.assertEqual(views["developer"].count("1) 备份旧配置。"), 1)
+        self.assertEqual(views["developer"].count("确认新配置已生效。"), 1)
+        self.assertIn("迁移步骤：", views["developer"])
+
     def test_explicit_user_exclusion_is_respected_for_regular_items(self) -> None:
         commits = [
             {

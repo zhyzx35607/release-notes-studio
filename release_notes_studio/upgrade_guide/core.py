@@ -9,7 +9,13 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from ..core import _has_breaking_change
+from ..core import (
+    _MIGRATION_LABEL_PATTERN,
+    _extract_breaking_description,
+    _extract_labeled_text,
+    _has_breaking_change,
+    _render_migration_steps,
+)
 
 
 FEATURE = "新增功能"
@@ -74,7 +80,7 @@ def list_versions(repo_path: str | Path) -> list[dict[str, str]]:
     return versions
 
 
-def _read_commits(repo_path: str | Path, revision_range: str) -> list[dict[str, str]]:
+def _read_commits(repo_path: str | Path, revision_range: str) -> list[dict[str, Any]]:
     output = _git(repo_path, "log", "--reverse", "--format=%H%x00%s%x00%b%x1e", revision_range)
     commits = []
     for record in output.split("\x1e"):
@@ -83,7 +89,22 @@ def _read_commits(repo_path: str | Path, revision_range: str) -> list[dict[str, 
             continue
         fields = record.split("\0", 2)
         if len(fields) == 3:
-            commits.append({"hash": fields[0], "subject": fields[1].strip(), "body": fields[2].strip()})
+            subject = fields[1].strip()
+            body = fields[2].strip()
+            commits.append(
+                {
+                    "hash": fields[0],
+                    "short_hash": fields[0][:7],
+                    "subject": subject,
+                    "body": body,
+                    "breaking_change": bool(
+                        _has_breaking_change(subject, body)
+                        or re.search(r"不兼容|破坏性变更", body, re.I)
+                    ),
+                    "breaking_description": _extract_breaking_description(body),
+                    "migration_steps": _extract_labeled_text(body, _MIGRATION_LABEL_PATTERN),
+                }
+            )
     return commits
 
 
@@ -123,11 +144,12 @@ def _is_feature(commit: dict[str, str]) -> bool:
     )
 
 
-def _is_breaking(commit: dict[str, str]) -> bool:
+def _is_breaking(commit: Mapping[str, Any]) -> bool:
     subject = commit["subject"]
     body = commit["body"]
     return bool(
-        _has_breaking_change(subject, body)
+        commit.get("breaking_change") is True
+        or _has_breaking_change(subject, body)
         or re.search(r"BREAKING CHANGE|不兼容|破坏性变更", body, re.I)
     )
 
@@ -156,29 +178,41 @@ def _path_group(path: str) -> str:
     return parts[0] if len(parts) > 1 else path
 
 
-def _upgrade_notes(changes: list[tuple[str, str]], commits: list[dict[str, str]]) -> list[str]:
-    """列出已识别的不兼容变更，并提供中性的文件变更提示。"""
+def _upgrade_notes(changes: list[tuple[str, str]], commits: list[dict[str, Any]]) -> list[str]:
+    """逐项列出不兼容提交及其显式迁移步骤，并保留文件变更提示。"""
     notes: list[str] = []
-    breaking_changes = _unique(
-        [_subject(commit) for commit in commits if _is_breaking(commit)]
-    )
-    if breaking_changes:
-        descriptions = "、".join(breaking_changes)
-        notes.append(
-            f"检测到不兼容变更：{descriptions}。请维护者确认影响并补充经验证的迁移步骤。"
-        )
+    for commit in commits:
+        if not _is_breaking(commit):
+            continue
+
+        commit_hash = str(
+            commit.get("short_hash") or commit.get("hash") or commit.get("source_hash") or ""
+        ).strip()
+        trace = f"（`{commit_hash[:7]}`）" if commit_hash else ""
+        description = str(commit.get("breaking_description") or "").strip()
+        subject = _subject(commit)
+        note = f"不兼容变更{trace}：{subject}" if subject else f"不兼容变更{trace}"
+        if description and description != subject:
+            note += f"。具体说明：{description}"
+        note_lines = [note]
+
+        migration_steps = commit.get("migration_steps")
+        steps = _render_migration_steps(migration_steps) if isinstance(migration_steps, str) else []
+        if steps:
+            note_lines.append("  迁移步骤：")
+            note_lines.extend(f"  {step}" for step in steps)
+        else:
+            note_lines.append("  迁移步骤：待补充迁移步骤")
+        notes.append("\n".join(note_lines))
 
     paths = list(dict.fromkeys(path for _, path in changes))
-    if not paths:
-        notes.append("请维护者根据实际发布内容填写经确认的升级操作步骤。")
-        return notes
-
-    shown_paths = "、".join(paths[:5])
-    if len(paths) > 5:
-        shown_paths += f"等共 {len(paths)} 个文件"
-    notes.append(
-        f"版本间涉及文件变更：{shown_paths}。请维护者根据实际部署环境填写经确认的升级操作步骤。"
-    )
+    if paths:
+        shown_paths = "、".join(paths[:5])
+        if len(paths) > 5:
+            shown_paths += f"等共 {len(paths)} 个文件"
+        notes.append(
+            f"版本间涉及文件变更：{shown_paths}。请维护者确认这些变更是否需要部署或升级操作。"
+        )
     return notes
 
 
@@ -233,7 +267,7 @@ def _version_edges(
     return edges
 
 
-def _build_sections(changes: list[tuple[str, str]], commits: list[dict[str, str]]) -> dict[str, list[str]]:
+def _build_sections(changes: list[tuple[str, str]], commits: list[dict[str, Any]]) -> dict[str, list[str]]:
     features: list[str] = []
     updates: list[str] = []
     for commit in commits:
@@ -264,7 +298,7 @@ def _build_sections(changes: list[tuple[str, str]], commits: list[dict[str, str]
     return {
         FEATURE: _unique(features),
         CHANGES: _unique(updates),
-        NOTES: _unique(_upgrade_notes(changes, commits)),
+        NOTES: _upgrade_notes(changes, commits),
     }
 
 
@@ -294,9 +328,21 @@ def generate_upgrade_guide(
     else:
         commits = [
             {
-                "hash": str(commit.get("hash", "")),
+                "hash": str(commit.get("hash") or commit.get("source_hash") or "").strip(),
+                "short_hash": str(commit.get("short_hash") or "").strip(),
                 "subject": str(commit.get("subject", "")).strip(),
                 "body": str(commit.get("body", "")).strip(),
+                "breaking_change": commit.get("breaking_change") is True,
+                "breaking_description": (
+                    str(commit.get("breaking_description") or "").strip()
+                    or _extract_breaking_description(str(commit.get("body", "")))
+                ),
+                "migration_steps": (
+                    str(commit.get("migration_steps") or "").strip()
+                    or _extract_labeled_text(
+                        str(commit.get("body", "")), _MIGRATION_LABEL_PATTERN
+                    )
+                ),
             }
             for commit in selected_commits
         ]

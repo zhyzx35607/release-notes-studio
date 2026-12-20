@@ -112,6 +112,8 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
         description=(
             "读取起始版本之后、目标版本及之前的提交，分类生成 Markdown。"
             "可按一个或多个仓库目录筛选，默认覆盖整个仓库。"
+            "识别提交正文中显式标记的 BREAKING CHANGE 和迁移步骤（也接受迁移说明、Migration Steps 或 Migration）；"
+            "迁移步骤只整理提交原文，不会推断、验证或执行。"
         ),
     )
     generate.add_argument("from_ref", metavar="起始版本", help="起始 Git 标签、分支或提交（不包含）")
@@ -227,7 +229,12 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     smoke.set_defaults(handler=_run_smoke)
 
     upgrade = commands.add_parser(
-        "upgrade", help="生成两个版本之间的升级指南", description="生成新增功能、变化内容和升级注意事项。"
+        "upgrade",
+        help="生成两个版本之间的升级指南",
+        description=(
+            "根据版本范围内的提交生成新增功能、变化内容和升级注意事项。"
+            "迁移步骤只整理提交中显式标记的原文，不会推断、验证或执行。"
+        ),
     )
     upgrade.add_argument("from_ref", metavar="起始版本", help="较早的 Git 标签、分支或提交")
     upgrade.add_argument("to_ref", metavar="目标版本", help="较新的 Git 标签、分支或提交")
@@ -414,7 +421,11 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     audiences = commands.add_parser(
         "audiences",
         help="从同一版本范围生成用户版和开发者版说明",
-        description="保存、编辑、预览并导出同一版本草稿的两种受众说明。",
+        description=(
+            "保存、编辑、预览并导出同一版本草稿的两种受众说明。"
+            "识别提交正文中显式标记的 BREAKING CHANGE 和迁移步骤（也接受迁移说明、Migration Steps 或 Migration）；"
+            "迁移步骤只整理提交原文，不会推断、验证或执行。"
+        ),
     )
     audiences.add_argument("from_ref", metavar="起始版本", help="较早的 Git 标签、分支或提交")
     audiences.add_argument("to_ref", metavar="目标版本", help="较新的 Git 标签、分支或提交")

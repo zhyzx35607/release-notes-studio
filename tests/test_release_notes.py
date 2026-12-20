@@ -12,6 +12,7 @@ from release_notes_studio.core import (
     classify_commits,
     collect_commits,
     filter_commits_by_type,
+    render_audience_views,
     render_markdown,
 )
 
@@ -83,10 +84,17 @@ class ReleaseNotesFlowTests(unittest.TestCase):
         )
         self.commit(
             "fix: 更新配置读取",
-            "读取说明。\n\nBREAKING CHANGE: 旧配置需要迁移。",
+            "读取说明。\n\nBREAKING CHANGE: 旧配置需要迁移到 endpoint。\n\n"
+            "迁移步骤:\n1. 将配置中的 `api_url` 改为 `endpoint`。\n"
+            "2. 部署前确认 endpoint 可访问。",
         )
         (self.repo / "README.md").write_text(
-            "下一版本内容\n调整 API 配置格式\n迁移旧版配置读取\n修复普通读取问题\n",
+            "下一版本内容\n调整 API 配置格式\n迁移旧版配置读取\n移除旧配置兼容\n",
+            encoding="utf-8",
+        )
+        self.commit("feat: 移除旧配置兼容", "BREAKING CHANGE: 旧配置不再受支持。")
+        (self.repo / "README.md").write_text(
+            "下一版本内容\n调整 API 配置格式\n迁移旧版配置读取\n移除旧配置兼容\n修复普通读取问题\n",
             encoding="utf-8",
         )
         self.commit("fix: 修复普通读取问题")
@@ -95,14 +103,31 @@ class ReleaseNotesFlowTests(unittest.TestCase):
         commits = collect_commits(self.repo, "v2.1", "v3.0")
         self.assertEqual(
             [commit["breaking_change"] for commit in commits],
-            [True, True, False],
+            [True, True, True, False],
         )
+        self.assertEqual(commits[0]["breaking_description"], "")
+        self.assertEqual(commits[0]["migration_steps"], "")
+        self.assertEqual(commits[1]["breaking_description"], "旧配置需要迁移到 endpoint。")
+        self.assertEqual(
+            commits[1]["migration_steps"],
+            "1. 将配置中的 `api_url` 改为 `endpoint`。\n2. 部署前确认 endpoint 可访问。",
+        )
+        self.assertEqual(commits[2]["breaking_description"], "旧配置不再受支持。")
+        self.assertEqual(commits[2]["migration_steps"], "")
+        self.assertFalse(commits[3]["breaking_change"])
 
         classified = classify_commits(commits)
         self.assertEqual(
             [commit["breaking_change"] for commit in classified],
-            [True, True, False],
+            [True, True, True, False],
         )
+        views = render_audience_views("v3.0 发布说明", classified)
+        self.assertIn("破坏性变更：调整配置格式", views["user"])
+        self.assertIn("旧配置需要迁移到 endpoint。", views["user"])
+        self.assertIn("将配置中的 `api_url` 改为 `endpoint`。", views["user"])
+        self.assertIn("待补充迁移步骤", views["user"])
+        self.assertIn("- 修复普通读取问题", views["user"])
+        self.assertNotIn("破坏性变更：修复普通读取问题", views["user"])
 
         manually_marked = classify_commits(
             [{"subject": "fix: 需要人工标记", "breaking_change": True}]
