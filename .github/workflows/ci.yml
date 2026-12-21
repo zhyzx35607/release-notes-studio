@@ -45,6 +45,7 @@ jobs:
         with:
           name: 离线HTML验收产物
           path: .tmp/release-offline-html-*/
+          include-hidden-files: true
           if-no-files-found: error
       - name: 实跑 Release 发布条目选择
         run: python scripts/smoke_selected_release_entries.py
