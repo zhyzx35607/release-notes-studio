@@ -656,6 +656,7 @@ mkdir -p .tmp
 python3 -m venv .tmp/ci-local-venv
 . .tmp/ci-local-venv/bin/activate
 export TMPDIR="$PWD/.tmp"
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers"
 
 python -m pip install .
 python -m compileall -q release_notes_studio tests
@@ -689,9 +690,12 @@ python scripts/smoke_github_release_body.py
 python scripts/smoke_github_release_draft.py
 python scripts/smoke_release_note_templates.py
 python scripts/smoke_release_bundle_export.py
+python scripts/smoke_offline_release_html.py
 ```
 
 `python scripts/smoke_release_web_download_recovery.py` 是单独的网页下载验收脚本，当前 `.github/workflows/ci.yml` 没有把它列为 CI 步骤。Round 2 的本地复验命令和输出记录在 `evidence/round-2-release-web-download/ci-local-replay/`，它是本地复验记录，不是 GitHub Actions 运行日志。
+
+`python scripts/smoke_offline_release_html.py` 通过正式网页 API 上传图片并导出 ZIP，移动解压目录后再以 `file://` 打开 `preview.html`。Playwright context 在浏览前显式断网，并断言没有 HTTP(S) 请求；现有 API/ZIP 单测不覆盖浏览器断网和迁移后的 HTML 渲染，因此该端到端烟测随 CI 的 Chromium 准备步骤运行。运行日志、退出码、导出 HTML、ZIP、浏览器截图与 JSON 元数据会保存在 `$TMPDIR/offline-release-html-*`。
 
 下面的浏览器验收会创建临时 Git 标签范围、启动正式网页入口，并实际下载和读取发布说明。它会将截图、下载文件、服务日志、完整运行日志、元数据和退出码保留在 `$TMPDIR/release-web-download-recovery-*` 目录中。先安装 Playwright Python 包并准备 Chromium，再运行：
 

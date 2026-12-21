@@ -1,5 +1,14 @@
 # Release 草稿验证记录
 
+## 2026-12-21 第三轮：离线 HTML 导出 CI 与断网复核
+
+- 本轮可确认的失败复现基线提交为 `a04076117248707d1a79389bc36130bda5f437b7`（即本轮开工 HEAD）；它是本地烟测失败所处的提交，不冒充 GitHub Actions 的失败运行 SHA。该提交新增的离线 HTML 烟测尚未加入 `.github/workflows/ci.yml`，因此当时不能称为该工作流中的失败步骤。历史 Actions 运行链接、运行 SHA 和远端首个异常仍无法由现有凭据核实，沿用本文件 Round 2 的查询限制记录。
+- 本地失败复现命令：`python scripts/smoke_offline_release_html.py`。在失败运行的 Playwright 环境中，正式网页 API 已成功上传两张图片并返回 ZIP，ZIP 已解压和移动；第一个有效异常发生在 `playwright.chromium.launch()`：Playwright 要求 `/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome`，该可执行文件不存在。原始日志保存在 `evidence/round-3-offline-html/baseline-failure.log`。证据将根因定位为 Playwright 安装与运行时使用的浏览器目录不一致；现有记录不足以再归因具体的 `HOME` 设置。问题不在 ZIP 生成、HTML 导出或相对图片路径。
+- 原失败运行的 `exit-code.txt` 后续成功写入 `1`，所以该日志没有发生“退出码证据保存失败”，不能把后者当成原始首错。本轮脚本现在在主日志中标记“首个有效异常”，并单独标记后续 `exit-code.txt` 写入异常；新增回归测试同时注入验收异常和退出码保存异常，确认两者均报告且前者不被覆盖。
+- 修复差异：`.github/workflows/ci.yml` 固定 `PLAYWRIGHT_BROWSERS_PATH` 到仓库 `.tmp/playwright-browsers`，安装与执行共享该路径；同一工作流的 Chromium 安装之后新增 `python scripts/smoke_offline_release_html.py`。浏览器烟测在打开 `file://` 之前执行 `context.set_offline(True)`，记录并断言断网期间 HTTP(S) 请求数为 0。README 的 CI 本地复现环境和命令清单同步更新。既有 `tests/test_illustrated_bundle_smoke.py` 只校验 API/ZIP 内容，不启动浏览器、不迁移后渲染页面，也不模拟断网；新 smoke 补上这条用户“收到文件即可阅读”的端到端边界。
+- 正式入口复核产物、实际导出的 `preview.html` 与 ZIP、Playwright 实际截图、断网日志、元数据和退出码保存在 `evidence/round-3-offline-html/`。该目录只用于展示本地候选代码的真实页面结果，不代表历史 Actions 日志。
+- 本轮按更新后的 `.github/workflows/ci.yml` `run` 步骤顺序本地复验，记录命令序列与逐条结果于 `evidence/round-3-offline-html/ci-local-replay/`；提交前另做脱敏/密钥扫描和 diff 检查。只有命令结果全部为 0 才记录全绿。
+
 ## 2026-12-20 第二轮：网页预览与下载失败步骤追溯
 
 - 核对对象为候选提交 `dc3d1ec7eaa58ed4174ee4e13b6d286aaa959894`（`feat(standalone_products): [CI全绿修复与深度重规划] 修通真实 Git 到网页预览和下载的失败步骤`）。完整文件清单是 `README.md`（修改）和 `scripts/smoke_release_web_download_recovery.py`（新增）；该提交没有修改 `.github/workflows/ci.yml`，也没有把烟测接入 CI。README 只记录手动安装/运行方式；脚本创建临时真实 Git 标签范围，经正式网页入口生成预览并下载校验。可核验的不一致原因仅限于：提交标题称“修通失败步骤”，实际交付没有改变 CI 执行路径，也没有附目标运行记录或失败日志，因此工作记录的修复结论超出提交内容所能证明的范围；不能推断作者动机或历史故障根因。

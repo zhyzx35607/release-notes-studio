@@ -266,6 +266,7 @@ def run_browser(preview_path: Path, evidence: Path) -> dict[str, object]:
     console_errors: list[str] = []
     failed_requests: list[str] = []
     http_errors: list[str] = []
+    network_requests: list[str] = []
     screenshot_path = evidence / "artifacts" / "offline-release-preview.png"
     file_url = preview_path.as_uri()
     executable = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
@@ -282,6 +283,7 @@ def run_browser(preview_path: Path, evidence: Path) -> dict[str, object]:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(**launch_options, headless=True)
             context = browser.new_context(viewport={"width": 1400, "height": 1000}, locale="zh-CN")
+            context.set_offline(True)
             page = context.new_page()
             page.set_default_timeout(20_000)
             page.on("pageerror", lambda error: page_errors.append(str(error)))
@@ -289,6 +291,12 @@ def run_browser(preview_path: Path, evidence: Path) -> dict[str, object]:
                 "console",
                 lambda message: console_errors.append(message.text)
                 if message.type == "error"
+                else None,
+            )
+            page.on(
+                "request",
+                lambda request: network_requests.append(request.url)
+                if urllib.parse.urlsplit(request.url).scheme in {"http", "https"}
                 else None,
             )
             page.on(
@@ -332,15 +340,25 @@ def run_browser(preview_path: Path, evidence: Path) -> dict[str, object]:
                 ):
                     raise AssertionError(f"离线预览图片未加载：{image_dimensions!r}")
                 page.screenshot(path=str(screenshot_path), full_page=True)
-                if page_errors or console_errors or failed_requests or http_errors:
+                if (
+                    page_errors
+                    or console_errors
+                    or failed_requests
+                    or http_errors
+                    or network_requests
+                ):
                     raise AssertionError(
                         f"pageerror={page_errors}; console.error={console_errors}; "
-                        f"failed requests={failed_requests}; HTTP errors={http_errors}"
+                        f"failed requests={failed_requests}; HTTP errors={http_errors}; "
+                        f"HTTP(S) requests while offline={network_requests}"
                     )
-                print(f"file:// 离线预览浏览器验收通过：{file_url}")
+                print(f"显式断网（Playwright context.set_offline=True）后 file:// 预览验收通过：{file_url}")
+                print(f"断网期间 HTTP(S) 请求数：{len(network_requests)}")
                 print(f"浏览器验收截图：{screenshot_path}")
                 return {
                     "file_url": file_url,
+                    "offline_mode": True,
+                    "network_requests": network_requests,
                     "title": title,
                     "headings": headings,
                     "captions": captions,
@@ -423,6 +441,7 @@ def main() -> int:
     log_path = evidence / "run.log"
     exit_path = evidence / "exit-code.txt"
     exit_code = 0
+    primary_exception: str | None = None
     with log_path.open("w", encoding="utf-8") as log_file:
         output = Tee(sys.stdout, log_file)
         with redirect_stdout(output), redirect_stderr(output):
@@ -432,12 +451,28 @@ def main() -> int:
                 verify(evidence)
                 print("真实网页 API 到迁移后 file:// 离线 HTML 验收通过。")
             except Exception:
-                traceback.print_exc()
+                primary_exception = traceback.format_exc()
                 exit_code = 1
+                print("首个有效异常（离线 HTML 验收步骤）：")
+                print(primary_exception, end="")
             print(f"退出码：{exit_code}")
-    exit_path.write_text(f"{exit_code}\n", encoding="utf-8")
+            try:
+                exit_path.write_text(f"{exit_code}\n", encoding="utf-8")
+            except Exception:
+                save_exception = traceback.format_exc()
+                stage = "后续" if primary_exception else "最终"
+                print(
+                    f"{stage}证据保存失败（exit-code.txt）；"
+                    "不会覆盖首个有效异常。",
+                    file=sys.stderr,
+                )
+                print(save_exception, file=sys.stderr, end="")
+                exit_code = 1
     print(f"完整验收日志：{log_path}")
-    print(f"验收退出码：{exit_path}")
+    if exit_path.exists():
+        print(f"验收退出码：{exit_path}")
+    else:
+        print("验收退出码文件未能保存；请查看完整验收日志和进程退出码。")
     return exit_code
 
 
