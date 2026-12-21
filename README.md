@@ -190,6 +190,19 @@ release-notes-studio draft-range v1.2.0 v1.3.0 --repo . \
 
 完整哈希可以用 `git log --format=%H 起始引用..目标引用` 查看。输出文件已经存在时不会覆盖。这个命令只写草稿，不创建 Git 提交，也不移动标签。
 
+### 合并历史范围预览与导出
+
+`draft-range --preview` 按 Git 的可达范围读取提交，因此会包含范围内的普通提交、分支提交和合并提交。起始引用不包含，目标引用包含，目标引用之后的提交会被排除；预览 JSON 中的合并提交保留完整哈希、合并标记和原始正文。确认范围后，去掉 `--preview` 即可通过同一正式 CLI 导出 Markdown：
+
+```bash
+release-notes-studio draft-range v1.0.0 v1.1.0 --repo . --preview
+release-notes-studio draft-range v1.0.0 v1.1.0 --repo . \
+  --title "项目 v1.1.0 发布说明" \
+  --output drafts/release-v1.1.0.md
+```
+
+仓库中的 `scripts/smoke_release_merge_range.py` 会真实创建 `--no-ff` 合并历史，调用上述正式入口，核对主线提交、分支提交、合并提交、范围边界、完整哈希和导出内容。建议在依赖同步完成后运行 `uv run python scripts/smoke_release_merge_range.py --artifact-dir "$TMPDIR/merge-range-artifacts"`；日志、预览 JSON、Markdown 和核验结果会保留在指定目录。依赖同步、构建隔离或安装失败属于环境准备问题；只有依赖就绪后正式 CLI 或该烟测断言失败，才属于产品实现问题。
+
 ### 核对草稿中未覆盖的提交
 
 编辑或整理 Markdown 草稿后，可以检查 Git 范围内还有哪些提交没有体现在草稿中。该模式只读取草稿，不会改写文件。
@@ -711,6 +724,8 @@ PLAYWRIGHT_CHROMIUM_EXECUTABLE="/path/to/chrome" \
 显式指定的文件必须真实存在且可执行；脚本找不到浏览器时会直接失败，不会跳过断网浏览器验收。
 
 下面的浏览器验收会创建临时 Git 标签范围、启动正式网页入口，并实际下载和读取发布说明。它会将截图、下载文件、服务日志、完整运行日志、元数据和退出码保留在 `$TMPDIR/release-web-download-recovery-*` 目录中。先安装 Playwright Python 包并准备 Chromium，再运行：
+
+`scripts/smoke_release_web_download_recovery.py` 在临时 Git 仓库的 `v1.0..v1.1` 标签范围中验证两条范围内提交和一条范围外提交，通过正式网页入口生成预览并实际下载 Markdown，再核对下载内容与预览一致。Round 2 的本地验收日志、退出码、截图和下载文件保存在 `evidence/round-2-release-web-download/real-git-web-preview-download/`。依赖同步或 PyPI 安装失败属于环境准备失败；只有依赖就绪后烟测命令自身失败，才属于产品烟测失败。`evidence/round-2-release-web-download/ci-local-replay/` 中的本地命令复跑记录显示系统 Python 安装先被 PEP 668 拒绝，改用虚拟环境后复跑通过。
 
 ```bash
 python -m pip install playwright
