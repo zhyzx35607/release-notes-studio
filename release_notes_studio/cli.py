@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 from datetime import date
+from importlib import resources
 from pathlib import Path
 from typing import Sequence
 
@@ -238,6 +239,15 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     )
     smoke.add_argument("--repo", type=Path, default=Path.cwd(), help="临时示例仓库的存放目录（验证后自动清理）")
     smoke.set_defaults(handler=_run_smoke)
+
+    demo = commands.add_parser(
+        "demo", help="创建保留的首次发布演示仓库并导出 Markdown",
+        description=(
+            "创建保留的首次发布演示仓库，在系统临时目录创建带有真实 Git 标签范围的演示仓库，"
+            "并保留仓库和 Markdown 文件。"
+        ),
+    )
+    demo.set_defaults(handler=_run_demo)
 
     upgrade = commands.add_parser(
         "upgrade",
@@ -980,6 +990,179 @@ def _run_smoke(args: argparse.Namespace) -> int:
             if "初始化示例仓库" in markdown or "后续版本内容" in markdown:
                 raise ValueError("冒烟验证失败：导出了版本范围以外的提交")
         print("冒烟验证通过：已验证真实 Git 标签范围、新增功能、修复、维护及 Markdown 文件导出；临时仓库已清理。")
+        return 0
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        detail = exc.stderr.strip() if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else str(exc)
+        print(f"错误：{detail}", file=sys.stderr)
+        return 2
+
+
+def _load_demo_fixture() -> tuple[str, str, str, list[dict[str, object]]]:
+    """读取首次发布演示使用的提交历史资源。"""
+    try:
+        fixture_resource = resources.files("release_notes_studio.first_release").joinpath(
+            "history.json"
+        )
+        fixture_text = fixture_resource.read_text(encoding="utf-8")
+    except ModuleNotFoundError:
+        fixture_path = Path(__file__).resolve().parents[1] / "examples" / "first_release" / "history.json"
+        fixture_text = fixture_path.read_text(encoding="utf-8")
+
+    fixture = json.loads(fixture_text)
+    if not isinstance(fixture, dict):
+        raise ValueError("演示数据顶层必须是 JSON 对象")
+
+    title = fixture.get("title")
+    from_ref = fixture.get("from_ref")
+    to_ref = fixture.get("to_ref")
+    commits_value = fixture.get("commits")
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError("演示数据缺少非空标题")
+    if not isinstance(from_ref, str) or not from_ref.strip():
+        raise ValueError("演示数据缺少非空起始版本")
+    if not isinstance(to_ref, str) or not to_ref.strip():
+        raise ValueError("演示数据缺少非空目标版本")
+    if not isinstance(commits_value, list) or not commits_value:
+        raise ValueError("演示数据中的提交列表必须是非空数组")
+
+    commits: list[dict[str, object]] = []
+    for index, value in enumerate(commits_value, start=1):
+        if not isinstance(value, dict):
+            raise ValueError(f"演示数据中的第 {index} 条提交必须是对象")
+        subject = value.get("subject")
+        path = value.get("path")
+        content = value.get("content")
+        if not isinstance(subject, str) or not subject.strip():
+            raise ValueError(f"演示数据中的第 {index} 条提交缺少非空主题")
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError(f"演示数据中的第 {index} 条提交缺少非空文件路径")
+        relative_path = Path(path)
+        if relative_path.is_absolute() or ".." in relative_path.parts:
+            raise ValueError(f"演示数据中的第 {index} 条提交文件路径必须位于仓库内")
+        if not isinstance(content, str):
+            raise ValueError(f"演示数据中的第 {index} 条提交缺少文本内容")
+        tag = value.get("tag")
+        if tag is not None and (not isinstance(tag, str) or not tag.strip()):
+            raise ValueError(f"演示数据中的第 {index} 条提交标签必须是非空字符串")
+        commits.append(value)
+
+    from_indices = [index for index, commit in enumerate(commits) if commit.get("tag") == from_ref]
+    to_indices = [index for index, commit in enumerate(commits) if commit.get("tag") == to_ref]
+    if len(from_indices) != 1 or len(to_indices) != 1 or from_indices[0] >= to_indices[0]:
+        raise ValueError("演示数据必须按顺序包含唯一的起始和目标版本标签")
+    if to_indices[0] == len(commits) - 1:
+        raise ValueError("演示数据必须包含目标版本之后的提交")
+    return title, from_ref, to_ref, commits
+
+
+def _demo_git_environment() -> dict[str, str]:
+    """为演示仓库清除外部 Git 配置和仓库定位变量。"""
+    environment = os.environ.copy()
+    for key in tuple(environment):
+        if key.startswith("GIT_CONFIG_"):
+            environment.pop(key, None)
+    for key in (
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+    ):
+        environment.pop(key, None)
+    environment.update(
+        {
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_SYSTEM": os.devnull,
+            "GIT_TERMINAL_PROMPT": "0",
+        }
+    )
+    return environment
+
+
+def _run_demo(args: argparse.Namespace) -> int:
+    """创建并保留首次发布演示仓库，然后走正式 generate 入口导出 Markdown。"""
+    try:
+        title, from_ref, to_ref, commits = _load_demo_fixture()
+        demo_directory = Path(tempfile.mkdtemp(prefix="release-notes-demo-")).resolve()
+        repository = demo_directory / "repository"
+        repository.mkdir()
+        hooks_directory = repository / ".hooks"
+        hooks_directory.mkdir()
+        git_environment = _demo_git_environment()
+
+        def git(*arguments: str) -> None:
+            subprocess.run(
+                ["git", *arguments],
+                cwd=repository,
+                env=git_environment,
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+
+        git("init", "--quiet", "--template=")
+        git("config", "--local", "user.name", "Release Notes Studio 演示")
+        git("config", "--local", "user.email", "release-notes-demo@example.invalid")
+        git("config", "--local", "commit.gpgSign", "false")
+        git("config", "--local", "tag.gpgSign", "false")
+        git("config", "--local", "core.hooksPath", str(hooks_directory))
+
+        for commit in commits:
+            path = str(commit["path"])
+            destination = repository / path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(str(commit["content"]), encoding="utf-8")
+            git("add", "--", path)
+            git("commit", "--quiet", "-m", str(commit["subject"]))
+            tag = commit.get("tag")
+            if tag:
+                git("tag", str(tag))
+
+        output = demo_directory / f"发布说明-{to_ref}.md"
+        generation = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "release_notes_studio",
+                "generate",
+                from_ref,
+                to_ref,
+                "--repo",
+                str(repository),
+                "--title",
+                title,
+                "-o",
+                str(output),
+            ],
+            env=git_environment,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if generation.returncode:
+            detail = generation.stderr.strip() or generation.stdout.strip()
+            if not detail:
+                detail = f"生成命令退出码为 {generation.returncode}"
+            raise ValueError(f"演示生成失败：{detail}")
+        if not output.is_file():
+            raise ValueError("演示生成失败：未找到 Markdown 文件")
+        if generation.stdout.strip():
+            print(generation.stdout.strip())
+
+        print(f"演示目录：{demo_directory}")
+        print(f"示例仓库：{repository}")
+        print(f"版本范围：{from_ref}..{to_ref}")
+        print(f"Markdown 文件：{output}")
+        print("演示目录已保留，便于查看示例仓库和生成的 Markdown。")
+        print("下一步：在真实仓库运行：")
+        print(
+            f"release-notes-studio generate {from_ref} {to_ref} "
+            f"--repo /path/to/repository --output RELEASE-{to_ref}.md"
+        )
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         detail = exc.stderr.strip() if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else str(exc)
