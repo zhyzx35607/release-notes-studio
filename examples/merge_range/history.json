@@ -1,0 +1,72 @@
+{
+  "title": "合并历史版本范围示例",
+  "from_ref": "v1.0.0",
+  "to_ref": "v1.1.0",
+  "commits": [
+    {
+      "id": "base",
+      "parents": [],
+      "branch": "main",
+      "subject": "初始化合并历史示例",
+      "path": "README.md",
+      "content": "合并范围示例。\n",
+      "tag": "v1.0.0",
+      "included": false
+    },
+    {
+      "id": "main_feature",
+      "parents": ["base"],
+      "branch": "main",
+      "subject": "feat: 新增范围预览",
+      "path": "src/preview.py",
+      "content": "def preview_range():\n    return []\n",
+      "included": true
+    },
+    {
+      "id": "report_export",
+      "parents": ["main_feature"],
+      "branch": "feature/report",
+      "subject": "feat: 增加报表导出",
+      "path": "src/report.py",
+      "content": "def export_report():\n    return \"report.md\"\n",
+      "included": true
+    },
+    {
+      "id": "report_title_fix",
+      "parents": ["report_export"],
+      "branch": "feature/report",
+      "subject": "fix: 修复中文标题处理",
+      "path": "src/report.py",
+      "content": "def normalize_title(title):\n    return title.strip()\n",
+      "included": true
+    },
+    {
+      "id": "main_compatibility",
+      "parents": ["main_feature"],
+      "branch": "main",
+      "subject": "fix: 保持主线兼容",
+      "path": "src/compatibility.py",
+      "content": "COMPATIBLE = True\n",
+      "included": true
+    },
+    {
+      "id": "merge_report",
+      "parents": ["main_compatibility", "report_title_fix"],
+      "branch": "main",
+      "subject": "feat: 合并并行报表能力",
+      "body": "来源：feature/report 分支\n此合并提交包含报表导出和中文标题修复。",
+      "tag": "v1.1.0",
+      "included": true
+    },
+    {
+      "id": "next_release",
+      "parents": ["merge_report"],
+      "branch": "main",
+      "subject": "feat: v1.2 范围外更新",
+      "path": "src/next.py",
+      "content": "NEXT_VERSION = \"v1.2.0\"\n",
+      "tag": "v1.2.0",
+      "included": false
+    }
+  ]
+}

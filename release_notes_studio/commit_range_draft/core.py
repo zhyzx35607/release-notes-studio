@@ -281,6 +281,7 @@ def read_draft(
     title: str | None = None,
     rules: Sequence[Mapping[str, str]] | Mapping[str, str] | None = None,
     paths: Sequence[str] | str | None = None,
+    commits: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """读取两个 Git 标签（或兼容 Git 引用）之间的真实提交并构造草稿条目。
 
@@ -290,9 +291,10 @@ def read_draft(
         raise ValueError("发布说明标题不能为空。")
 
     selected_paths = _normalize_paths(paths)
-    commits = classify_commits(collect_commits(repo, from_ref, to_ref), rules)
-    all_entries = _normalize_entries(commits)
-    entries = _select_entries_by_paths(commits, all_entries, selected_paths)
+    source_commits = collect_commits(repo, from_ref, to_ref) if commits is None else list(commits)
+    classified_commits = classify_commits(source_commits, rules)
+    all_entries = _normalize_entries(classified_commits)
+    entries = _select_entries_by_paths(classified_commits, all_entries, selected_paths)
 
     return {
         "from_ref": from_ref,

@@ -208,7 +208,7 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
             "--reverse",
             "--no-show-signature",
             "--encoding=UTF-8",
-            "--format=%H%x00%an%x00%ae%x00%aI%x00%s%x00%b",
+            "--format=%H%x00%P%x00%an%x00%ae%x00%aI%x00%s%x00%b",
             range_spec,
             "--",
         ],
@@ -220,10 +220,13 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
 
     fields = result.stdout.decode("utf-8", errors="replace").split("\0")
     commits: list[dict[str, Any]] = []
-    for index in range(0, len(fields) - 1, 6):
-        commit_hash, author, author_email, date, subject, body = fields[index : index + 6]
+    for index in range(0, len(fields) - 1, 7):
+        commit_hash, parent_hash_text, author, author_email, date, subject, body = fields[
+            index : index + 7
+        ]
         if not commit_hash:
             continue
+        parent_hashes = [parent for parent in parent_hash_text.split() if parent]
         changed_files_result = subprocess.run(
             [
                 "git",
@@ -249,6 +252,8 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
             {
                 "hash": commit_hash,
                 "short_hash": commit_hash[:7],
+                "parent_hashes": parent_hashes,
+                "is_merge": len(parent_hashes) > 1,
                 "author": author,
                 "author_email": author_email,
                 "date": date,

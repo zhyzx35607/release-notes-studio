@@ -171,6 +171,11 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
         help="只读检查 Markdown 草稿中未匹配的范围提交，并以 JSON 输出",
     )
     draft_range.add_argument(
+        "--preview",
+        action="store_true",
+        help="只读预览 Git 范围及提交明细，并以 JSON 输出",
+    )
+    draft_range.add_argument(
         "--draft-file",
         type=Path,
         help="要检查的 Markdown 草稿文件（与 --preview-unmatched 一起使用）",
@@ -747,10 +752,17 @@ def _run_commit_summary(args: argparse.Namespace) -> int:
 
 
 def _run_draft_range(args: argparse.Namespace) -> int:
-    from .commit_range_draft import apply_edits, read_draft, render_markdown
+    from .commit_range_draft import (
+        apply_edits,
+        read_draft,
+        render_markdown,
+        resolve_commit_hash,
+    )
 
     try:
         if args.preview_unmatched:
+            if args.preview:
+                raise ValueError("--preview 不能与 --preview-unmatched 一起使用。")
             if args.draft_file is None:
                 raise ValueError("使用 --preview-unmatched 时必须提供 --draft-file。")
             if any((args.title, args.rules, args.entry, args.category, args.hide, args.merge_duplicates, args.output)):
@@ -764,6 +776,11 @@ def _run_draft_range(args: argparse.Namespace) -> int:
             )
             print(json.dumps({"unmatched_commits": unmatched_commits}, ensure_ascii=False, indent=2))
             return 0
+        if args.preview:
+            if args.draft_file is not None:
+                raise ValueError("--draft-file 只能与 --preview-unmatched 一起使用。")
+            if any((args.entry, args.category, args.hide, args.merge_duplicates, args.output)):
+                raise ValueError("只读范围预览不能与草稿编辑或输出文件选项一起使用。")
         if args.draft_file is not None:
             raise ValueError("--draft-file 只能与 --preview-unmatched 一起使用。")
 
@@ -791,13 +808,52 @@ def _run_draft_range(args: argparse.Namespace) -> int:
                 raise ValueError("隐藏条目的提交哈希不能为空")
             edits_by_hash.setdefault(commit_hash, {})["hidden"] = True
 
+        raw_commits = collect_commits(args.repo, args.from_ref, args.to_ref)
         draft = read_draft(
             args.repo,
             args.from_ref,
             args.to_ref,
             title=args.title,
             rules=rules,
+            commits=raw_commits,
         )
+        if args.preview:
+            entries_by_hash = {
+                str(entry["hash"]): entry for entry in draft["entries"]
+            }
+            preview_commits = []
+            for commit in raw_commits:
+                commit_hash = str(commit["hash"])
+                entry = entries_by_hash.get(commit_hash, {})
+                parent_hashes = commit.get("parent_hashes")
+                is_merge = commit.get("is_merge")
+                if not isinstance(is_merge, bool):
+                    is_merge = isinstance(parent_hashes, Sequence) and len(parent_hashes) > 1
+                preview_commits.append(
+                    {
+                        "hash": commit_hash,
+                        "short_hash": str(commit.get("short_hash") or commit_hash[:7]),
+                        "subject": str(commit.get("subject", "")),
+                        "title": str(entry.get("title", commit.get("subject", ""))),
+                        "body": str(commit.get("body", "")),
+                        "is_merge": is_merge,
+                    }
+                )
+            print(
+                json.dumps(
+                    {
+                        "from_ref": args.from_ref,
+                        "from_hash": resolve_commit_hash(args.repo, args.from_ref),
+                        "to_ref": args.to_ref,
+                        "to_hash": resolve_commit_hash(args.repo, args.to_ref),
+                        "title": draft["title"],
+                        "commits": preview_commits,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 0
         original_entries = draft["entries"]
         edited_entries = [
             {**entry, **edits_by_hash.get(str(entry["hash"]), {})}

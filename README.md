@@ -1,4 +1,4 @@
-# Release Notes Studio
+# Release Notes Studio：本地发布说明工具
 
 Release Notes Studio 从本地 Git 历史生成中文发布说明、升级指南和 CHANGELOG。它提供命令行工具与本地网页工作台，适合在发布前核对版本范围、筛选提交、编辑条目，并导出可审阅的 Markdown。
 
@@ -37,15 +37,18 @@ release-notes-studio demo
 
 ### 在真实仓库生成发布说明
 
-把命令中的仓库路径、起始和目标引用、以及输出文件替换成实际值。
+先在本地真实仓库预览范围，再生成 Markdown。将仓库路径、起始和目标引用替换成实际值。`compare` 会列出提交主题、作者、日期和变更文件，便于确认范围。`generate` 不指定输出文件时会在终端预览，指定 `--output` 后写入 Markdown。
 
 ```bash
+release-notes-studio compare v1.2.0 v1.3.0 \
+  --repo "/path/to/your/repository"
+
 release-notes-studio generate v1.2.0 v1.3.0 \
   --repo "/path/to/your/repository" \
   --output RELEASE-v1.3.0.md
 ```
 
-命令读取 `v1.2.0..v1.3.0`，起始引用为开区间端点，目标引用为闭区间端点。相对输出路径以运行命令的当前目录为准。
+命令读取 `v1.2.0..v1.3.0`，起始引用为开区间端点，目标引用为闭区间端点。相对输出路径以运行命令的当前目录为准。预览和生成内容来自本地 Git 提交信息。发布或分享前，请检查提交主题、作者名和文件路径中是否含客户标识、内部项目名、个人信息或其他不宜公开的内容，并在最终 Markdown 中按需改写或删除。本文的项目名、路径、版本和提交文案均为通用示例，不代表真实客户或个人信息。
 
 ## 功能亮点
 
@@ -161,6 +164,14 @@ release-notes-studio commit-summary v1.2.0 v1.3.0 --repo .
 ## `draft-range` 逐条编辑范围草稿
 
 `draft-range` 生成带有逐条提交信息的草稿，可以按完整提交哈希修改标题、分类或隐藏条目。`tag-range` 是同一命令的别名。
+
+正式生成前，可以先用 `--preview` 只读核对实际范围。输出为 JSON，包含解析后的起止提交哈希、每条提交的完整哈希和标题，以及 `is_merge` 合并提交标记；该预览与随后生成 Markdown 使用同一份范围结果。
+
+```bash
+release-notes-studio draft-range v1.2.0 v1.3.0 --repo . --preview
+```
+
+预览中的 `from_hash` 对应起始版本（不纳入范围），`to_hash` 对应目标版本（纳入范围）。`is_merge: true` 表示该提交有多个父提交，维护者可以据此确认并行分支的合并记录是否完整。
 
 ```bash
 release-notes-studio draft-range v1.2.0 v1.3.0 --repo . \
@@ -697,7 +708,7 @@ python scripts/smoke_offline_release_html.py
 
 ```bash
 export TMPDIR="$PWD/.tmp"
-export PLAYWRIGHT_BROWSERS_PATH="/root/.cache/ms-playwright"
+export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
 python scripts/smoke_offline_release_html.py
 ```
 
