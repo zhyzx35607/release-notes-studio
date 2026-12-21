@@ -281,6 +281,10 @@ release-notes-studio web --repo . --host 127.0.0.1 --port 8080
 5. 保存草稿，之后可以用同一范围重新打开并继续编辑。
 6. 点击“下载当前 Markdown”，保存并审阅当前原稿文件。
 
+### 导出离线图文包
+
+在网页工作台生成或编辑当前 Markdown 后，点击“下载 ZIP 图文包”。网页按钮通过 `/api/illustrated/export` 生成该 ZIP。下载的 ZIP 根目录包含按标题安全化命名的 Markdown 文件、`preview.html` 和 `images/` 目录。`images/` 中会收录正文 Markdown 引用的图片。需要加入图片时，先在网页工作台上传截图并将其插入正文，再导出图文包。解压后直接打开根目录的 `preview.html`，即可在离线环境中预览，正文中的相对图片路径仍然有效。
+
 网页只服务于本机，不需要单独部署后端或配置外部 API。工作台保存的完整 Release 草稿与命令行 JSON 草稿使用同一种格式，可以在两种入口之间继续处理。
 
 ## 生成完整 Release 草稿
@@ -642,6 +646,52 @@ python -m release_notes_studio smoke --repo .
 ```
 
 仓库中的 `scripts/` 文件按功能提供更小的验证场景，例如范围读取、分类、草稿编辑、素材包导出和 GitHub API 流程。它们会在临时目录中创建测试仓库。网页自动化脚本需要单独安装 Playwright 和浏览器，普通命令行功能不需要这些依赖。
+
+### 按 CI 工作流在本地复现
+
+可以在仓库根目录按 `.github/workflows/ci.yml` 中的 `run` 步骤顺序执行以下命令。工作流为临时文件使用仓库内的 `.tmp` 目录；本地复现时先设置同样的环境变量。系统 Python 若因 PEP 668 拒绝 `python -m pip install .`，先创建并启用仓库内虚拟环境，再执行这些命令。
+
+```bash
+mkdir -p .tmp
+python3 -m venv .tmp/ci-local-venv
+. .tmp/ci-local-venv/bin/activate
+export TMPDIR="$PWD/.tmp"
+
+python -m pip install .
+python -m compileall -q release_notes_studio tests
+python -m unittest discover -s tests -v
+python scripts/smoke_current_head_ci_recovery.py
+release-notes overview --help
+release-notes-studio smoke --repo .
+
+python -m pip install playwright
+python -m playwright install --with-deps chromium
+python scripts/smoke_selected_release_entries.py
+python scripts/smoke_release_source_review.py
+python scripts/smoke_component_release_notes.py
+python scripts/smoke_path_scoped_release_notes.py
+python scripts/smoke_editorial_draft.py
+python scripts/smoke_release_tag_draft.py
+python scripts/smoke_git_release_draft.py
+python scripts/smoke_changelog_file.py
+python scripts/smoke_changelog_breaking_changes.py
+python scripts/smoke_breaking_migration_guide.py
+python scripts/smoke_release_note_categories.py
+python scripts/smoke_change_categories.py
+python scripts/smoke_release_contributors.py
+python scripts/smoke_release_draft_edit.py
+python scripts/smoke_release_draft_diff.py
+python scripts/smoke_release_readiness.py
+python scripts/smoke_audience_editions.py
+python scripts/smoke_audience_release_notes.py
+python scripts/smoke_release_audience_versions.py
+python scripts/smoke_github_release_body.py
+python scripts/smoke_github_release_draft.py
+python scripts/smoke_release_note_templates.py
+python scripts/smoke_release_bundle_export.py
+```
+
+`python scripts/smoke_release_web_download_recovery.py` 是单独的网页下载验收脚本，当前 `.github/workflows/ci.yml` 没有把它列为 CI 步骤。Round 2 的本地复验命令和输出记录在 `evidence/round-2-release-web-download/ci-local-replay/`，它是本地复验记录，不是 GitHub Actions 运行日志。
 
 下面的浏览器验收会创建临时 Git 标签范围、启动正式网页入口，并实际下载和读取发布说明。它会将截图、下载文件、服务日志、完整运行日志、元数据和退出码保留在 `$TMPDIR/release-web-download-recovery-*` 目录中。先安装 Playwright Python 包并准备 Chromium，再运行：
 
