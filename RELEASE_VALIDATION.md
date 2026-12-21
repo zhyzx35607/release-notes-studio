@@ -9,6 +9,13 @@
 - 正式入口复核产物、实际导出的 `preview.html` 与 ZIP、Playwright 实际截图、断网日志、元数据和退出码保存在 `evidence/round-3-offline-html/`。该目录只用于展示本地候选代码的真实页面结果，不代表历史 Actions 日志。
 - 本轮按更新后的 `.github/workflows/ci.yml` `run` 步骤顺序本地复验，记录命令序列与逐条结果于 `evidence/round-3-offline-html/ci-local-replay/`；提交前另做脱敏/密钥扫描和 diff 检查。只有命令结果全部为 0 才记录全绿。
 
+## 2026-12-21 第四轮：修复浏览器路径失配并完成真实离线验收
+
+- 基线失败提交仍为 `a04076117248707d1a79389bc36130bda5f437b7`；复现命令为 `python scripts/smoke_offline_release_html.py`。正式网页入口已经完成图片上传、ZIP 导出、解压和目录移动，首个有效异常是 Playwright 启动浏览器时引用了不存在的默认可执行文件，后续产物保存失败不能替代这个首错。
+- 修复集中在 `scripts/smoke_offline_release_html.py`：显式校验 `PLAYWRIGHT_CHROMIUM_EXECUTABLE`，优先使用有效的 Playwright 默认路径，否则从 `PLAYWRIGHT_BROWSERS_PATH` 及默认缓存根目录发现可执行的 Chromium；找不到时明确失败。原有断网、中文内容、章节、图片尺寸、页面错误、控制台错误、失败请求和 HTTP(S) 请求断言全部保留。
+- 回归测试覆盖显式路径优先、缓存发现、缺失浏览器报错以及显式无效路径不回退。真实 smoke 通过正式网页 API 上传图片并导出 ZIP，停止服务后移动发布包，再以断网的 `file://` 页面核对中文标题、章节、图片说明、图片尺寸和零 HTTP(S) 请求；截图、ZIP、HTML、JSON 元数据、运行日志与退出码保存在 `evidence/round-4-offline-html/` 下的运行目录中。
+- 本轮验证结果只描述当前候选提交的本地复现，不冒充历史 GitHub Actions 运行结果。最终提交仍需使用完整提交 SHA 查询 `gh run list`，若无权限取得运行记录则如实保留该限制。
+
 ## 2026-12-20 第二轮：网页预览与下载失败步骤追溯
 
 - 核对对象为候选提交 `dc3d1ec7eaa58ed4174ee4e13b6d286aaa959894`（`feat(standalone_products): [CI全绿修复与深度重规划] 修通真实 Git 到网页预览和下载的失败步骤`）。完整文件清单是 `README.md`（修改）和 `scripts/smoke_release_web_download_recovery.py`（新增）；该提交没有修改 `.github/workflows/ci.yml`，也没有把烟测接入 CI。README 只记录手动安装/运行方式；脚本创建临时真实 Git 标签范围，经正式网页入口生成预览并下载校验。可核验的不一致原因仅限于：提交标题称“修通失败步骤”，实际交付没有改变 CI 执行路径，也没有附目标运行记录或失败日志，因此工作记录的修复结论超出提交内容所能证明的范围；不能推断作者动机或历史故障根因。

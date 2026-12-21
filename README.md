@@ -697,6 +697,23 @@ python scripts/smoke_offline_release_html.py
 
 `python scripts/smoke_offline_release_html.py` 通过正式网页 API 上传图片并导出 ZIP，移动解压目录后再以 `file://` 打开 `preview.html`。Playwright context 在浏览前显式断网，并断言没有 HTTP(S) 请求；现有 API/ZIP 单测不覆盖浏览器断网和迁移后的 HTML 渲染，因此该端到端烟测随 CI 的 Chromium 准备步骤运行。运行日志、退出码、导出 HTML、ZIP、浏览器截图与 JSON 元数据会保存在 `$TMPDIR/offline-release-html-*`。
 
+浏览器验收会优先使用 Playwright 报告的可执行文件；如果该路径失效，脚本会在 `PLAYWRIGHT_BROWSERS_PATH` 指定的缓存中查找可执行的 Chromium。需要固定浏览器文件时，可显式设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE`。例如：
+
+```bash
+export TMPDIR="$PWD/.tmp"
+export PLAYWRIGHT_BROWSERS_PATH="/root/.cache/ms-playwright"
+python scripts/smoke_offline_release_html.py
+```
+
+如果使用自定义 Chromium，也可以这样运行：
+
+```bash
+PLAYWRIGHT_CHROMIUM_EXECUTABLE="/path/to/chrome" \
+  python scripts/smoke_offline_release_html.py
+```
+
+显式指定的文件必须真实存在且可执行；脚本找不到浏览器时会直接失败，不会跳过断网浏览器验收。
+
 下面的浏览器验收会创建临时 Git 标签范围、启动正式网页入口，并实际下载和读取发布说明。它会将截图、下载文件、服务日志、完整运行日志、元数据和退出码保留在 `$TMPDIR/release-web-download-recovery-*` 目录中。先安装 Playwright Python 包并准备 Chromium，再运行：
 
 ```bash

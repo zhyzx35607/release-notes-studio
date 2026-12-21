@@ -252,6 +252,100 @@ def unpack_and_move(archive_path: Path, evidence: Path) -> dict[str, Path | str]
     }
 
 
+def _is_executable_file(path: Path) -> bool:
+    try:
+        return path.is_file() and bool(path.stat().st_mode & 0o111) and os.access(path, os.X_OK)
+    except OSError:
+        return False
+
+
+def _browser_cache_roots(default_path: Path | None) -> list[Path]:
+    roots: list[Path] = []
+    configured_roots = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    if configured_roots and configured_roots != "0":
+        roots.extend(
+            Path(value).expanduser()
+            for value in configured_roots.split(os.pathsep)
+            if value
+        )
+    if default_path is not None:
+        for parent in default_path.parents:
+            if re.fullmatch(r"chromium(?:_headless_shell)?-\d+", parent.name):
+                roots.append(parent.parent)
+    unique_roots: list[Path] = []
+    seen: set[str] = set()
+    for root in roots:
+        key = str(root)
+        if key not in seen:
+            seen.add(key)
+            unique_roots.append(root)
+    return unique_roots
+
+
+def _discovered_browser_candidates(roots: list[Path]) -> list[Path]:
+    candidates: list[Path] = []
+    patterns = (
+        "chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell",
+        "chromium-*/chrome-linux64/chrome",
+    )
+    for root in roots:
+        for pattern in patterns:
+            try:
+                candidates.extend(
+                    path for path in root.glob(pattern) if _is_executable_file(path)
+                )
+            except OSError:
+                continue
+    unique_candidates = sorted({str(path): path for path in candidates}.values(), key=str)
+
+    def sort_key(path: Path) -> tuple[int, int, str]:
+        version_directory = path.parents[1].name
+        match = re.search(r"-(\d+)$", version_directory)
+        version = int(match.group(1)) if match else -1
+        kind = 0 if path.name == "chrome-headless-shell" else 1
+        return kind, -version, str(path)
+
+    return sorted(unique_candidates, key=sort_key)
+
+
+def resolve_chromium_executable(playwright: object) -> Path:
+    """Resolve a usable Chromium binary without silently skipping browser checks."""
+
+    configured = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
+    if configured:
+        explicit_path = Path(configured).expanduser()
+        if not _is_executable_file(explicit_path):
+            raise RuntimeError(
+                "PLAYWRIGHT_CHROMIUM_EXECUTABLE 已设置但不是可执行文件："
+                f"{explicit_path}"
+            )
+        return explicit_path
+
+    default_value = getattr(getattr(playwright, "chromium", None), "executable_path", "")
+    default_path = Path(str(default_value)).expanduser() if default_value else None
+    if default_path is not None and _is_executable_file(default_path):
+        return default_path
+
+    roots = _browser_cache_roots(default_path)
+    candidates = _discovered_browser_candidates(roots)
+    if candidates:
+        return candidates[0]
+
+    checked_sources: list[str] = []
+    configured_roots = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    if configured_roots:
+        checked_sources.append(f"PLAYWRIGHT_BROWSERS_PATH={configured_roots}")
+    if default_path is not None:
+        checked_sources.append(f"Playwright 默认路径={default_path}")
+    if roots:
+        checked_sources.append("缓存目录=" + ", ".join(str(root) for root in roots))
+    source_text = "；".join(checked_sources) or "未发现可用的 Playwright 浏览器目录"
+    raise RuntimeError(
+        "未找到可执行的 Chromium，无法进行浏览器离线验收。已检查："
+        f"{source_text}。请安装 Chromium，或设置 PLAYWRIGHT_CHROMIUM_EXECUTABLE。"
+    )
+
+
 def run_browser(preview_path: Path, evidence: Path) -> dict[str, object]:
     """Open the moved preview as a local file and inspect its rendered DOM."""
 
@@ -269,10 +363,6 @@ def run_browser(preview_path: Path, evidence: Path) -> dict[str, object]:
     network_requests: list[str] = []
     screenshot_path = evidence / "artifacts" / "offline-release-preview.png"
     file_url = preview_path.as_uri()
-    executable = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
-    launch_options = {"executable_path": executable} if executable else {
-        "channel": "chromium-headless-shell"
-    }
     # Playwright's temporary Chrome profile includes TMPDIR in its Unix socket
     # path.  A CI workspace can have a very long TMPDIR, which exceeds Chrome's
     # socket limit, so use the conventional short system temporary directory
@@ -281,39 +371,48 @@ def run_browser(preview_path: Path, evidence: Path) -> dict[str, object]:
     os.environ["TMPDIR"] = "/tmp"
     try:
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(**launch_options, headless=True)
-            context = browser.new_context(viewport={"width": 1400, "height": 1000}, locale="zh-CN")
-            context.set_offline(True)
-            page = context.new_page()
-            page.set_default_timeout(20_000)
-            page.on("pageerror", lambda error: page_errors.append(str(error)))
-            page.on(
-                "console",
-                lambda message: console_errors.append(message.text)
-                if message.type == "error"
-                else None,
-            )
-            page.on(
-                "request",
-                lambda request: network_requests.append(request.url)
-                if urllib.parse.urlsplit(request.url).scheme in {"http", "https"}
-                else None,
-            )
-            page.on(
-                "requestfailed",
-                lambda request: failed_requests.append(
-                    f"{request.url}: {request.failure}"
-                ),
-            )
-            page.on(
-                "response",
-                lambda response: http_errors.append(
-                    f"HTTP {response.status} {response.url}"
-                )
-                if response.status >= 400
-                else None,
-            )
+            browser = None
+            context = None
+            primary_exception: BaseException | None = None
             try:
+                executable = resolve_chromium_executable(playwright)
+                browser = playwright.chromium.launch(
+                    executable_path=str(executable),
+                    headless=True,
+                )
+                context = browser.new_context(
+                    viewport={"width": 1400, "height": 1000}, locale="zh-CN"
+                )
+                context.set_offline(True)
+                page = context.new_page()
+                page.set_default_timeout(20_000)
+                page.on("pageerror", lambda error: page_errors.append(str(error)))
+                page.on(
+                    "console",
+                    lambda message: console_errors.append(message.text)
+                    if message.type == "error"
+                    else None,
+                )
+                page.on(
+                    "request",
+                    lambda request: network_requests.append(request.url)
+                    if urllib.parse.urlsplit(request.url).scheme in {"http", "https"}
+                    else None,
+                )
+                page.on(
+                    "requestfailed",
+                    lambda request: failed_requests.append(
+                        f"{request.url}: {request.failure}"
+                    ),
+                )
+                page.on(
+                    "response",
+                    lambda response: http_errors.append(
+                        f"HTTP {response.status} {response.url}"
+                    )
+                    if response.status >= 400
+                    else None,
+                )
                 response = page.goto(file_url, wait_until="networkidle")
                 if response is not None and response.status >= 400:
                     http_errors.append(f"HTTP {response.status} {response.url}")
@@ -369,9 +468,29 @@ def run_browser(preview_path: Path, evidence: Path) -> dict[str, object]:
                     "failed_requests": failed_requests,
                     "http_errors": http_errors,
                 }
+            except BaseException as error:
+                primary_exception = error
+                raise
             finally:
-                context.close()
-                browser.close()
+                cleanup_errors: list[BaseException] = []
+                if context is not None:
+                    try:
+                        context.close()
+                    except BaseException as error:
+                        cleanup_errors.append(error)
+                if browser is not None:
+                    try:
+                        browser.close()
+                    except BaseException as error:
+                        cleanup_errors.append(error)
+                if cleanup_errors:
+                    if primary_exception is None:
+                        raise cleanup_errors[0]
+                    print(
+                        "浏览器清理失败，但保留首个验收异常："
+                        + "; ".join(str(error) for error in cleanup_errors),
+                        file=sys.stderr,
+                    )
     finally:
         if old_tmpdir is None:
             os.environ.pop("TMPDIR", None)

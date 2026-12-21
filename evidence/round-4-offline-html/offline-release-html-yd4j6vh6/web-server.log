@@ -1,0 +1,4 @@
+127.0.0.1 - - [21/Dec/2026 12:47:52] "POST /api/illustrated/assets HTTP/1.1" 201 -
+127.0.0.1 - - [21/Dec/2026 12:47:52] "POST /api/illustrated/assets HTTP/1.1" 201 -
+127.0.0.1 - - [21/Dec/2026 12:47:52] "POST /api/illustrated/draft HTTP/1.1" 200 -
+127.0.0.1 - - [21/Dec/2026 12:47:52] "POST /api/illustrated/export HTTP/1.1" 200 -

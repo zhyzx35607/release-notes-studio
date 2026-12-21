@@ -1,0 +1,50 @@
+{
+  "command": "python scripts/smoke_offline_release_html.py",
+  "title": "离线图文发布验收项目 2.0",
+  "repository": "/data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/temporary-root/项目仓库",
+  "cache": "/data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/temporary-root/cache",
+  "server_log": "/data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/web-server.log",
+  "archive": "/data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/artifacts/offline-release-bundle.zip",
+  "archive_sha256": "3c4d795987c13a7ae229c3d0b3e89dc19793df9419e91f07c0542b3ab67ade82",
+  "source_markdown": "/data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/artifacts/offline-release-source.md",
+  "moved_directory": "/data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/migrated-release-bundle",
+  "markdown": "/data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/migrated-release-bundle/离线图文发布验收项目-2.0.md",
+  "markdown_sha256": "a2bd493e2f31ff16f392db98e6443a3d174063ef14029e21dbd51efbe9c1a481",
+  "preview": "/data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/migrated-release-bundle/preview.html",
+  "preview_sha256": "7bc0960b9540e74394630eb8b6d30197f70e657a2bf7287565711daaffc690a4",
+  "image_references": [
+    "images/190327cdb8e9426c8b6dcf3eb44a3dd2.png",
+    "images/054f3a4adfda4bd08876e44eb079bd9d.png"
+  ],
+  "browser": {
+    "file_url": "file:///data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/migrated-release-bundle/preview.html",
+    "offline_mode": true,
+    "network_requests": [],
+    "title": "离线图文发布验收项目 2.0",
+    "headings": [
+      "离线图文发布验收项目 2.0",
+      "离线预览"
+    ],
+    "captions": [
+      "功能截图说明",
+      "迁移后的截图说明"
+    ],
+    "image_dimensions": [
+      {
+        "src": "file:///data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/migrated-release-bundle/images/190327cdb8e9426c8b6dcf3eb44a3dd2.png",
+        "naturalWidth": 1,
+        "naturalHeight": 1
+      },
+      {
+        "src": "file:///data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/migrated-release-bundle/images/054f3a4adfda4bd08876e44eb079bd9d.png",
+        "naturalWidth": 1,
+        "naturalHeight": 1
+      }
+    ],
+    "screenshot": "/data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/artifacts/offline-release-preview.png",
+    "page_errors": [],
+    "console_errors": [],
+    "failed_requests": [],
+    "http_errors": []
+  }
+}
