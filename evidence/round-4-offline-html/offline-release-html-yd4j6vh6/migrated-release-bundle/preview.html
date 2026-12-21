@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>离线图文发布验收项目 2.0</title>
+  <style>
+    body { max-width: 860px; margin: 40px auto; padding: 0 20px; color: #24312b; font: 16px/1.75 system-ui, sans-serif; }
+    h1, h2, h3 { line-height: 1.3; }
+    figure { margin: 18px 0 24px; }
+    img { display: block; max-width: 100%; height: auto; border: 1px solid #d8e0da; border-radius: 8px; }
+    figcaption { margin-top: 7px; color: #53645a; font-size: 14px; }
+    .inline-image { display: inline-flex; max-width: min(100%, 420px); flex-direction: column; margin: 0 4px; vertical-align: middle; }
+    .inline-image img { display: inline-block; max-height: 240px; vertical-align: middle; }
+    .inline-image span { color: #53645a; font-size: 12px; line-height: 1.4; }
+    li + li { margin-top: 5px; }
+  </style>
+</head>
+<body>
+  <main id="content"></main>
+  <script>
+    const markdown = "# 离线图文发布验收项目 2.0\n\n## 离线预览\n\n![功能截图说明](images/190327cdb8e9426c8b6dcf3eb44a3dd2.png)\n\n![迁移后的截图说明](images/054f3a4adfda4bd08876e44eb079bd9d.png)\n\n这个发布包可以复制到另一台机器后直接打开。\n";
+    const root = document.querySelector('#content');
+    const imagePattern = /!\[((?:\\.|[^\]])*)\]\((?:\.\/)?(images\/[A-Za-z0-9._-]+)\)/;
+    const blockImagePattern = new RegExp(`^${imagePattern.source}$`);
+    let paragraph = [];
+    let list = null;
+    function flushParagraph() {
+      if (!paragraph.length) return;
+      const node = document.createElement('p');
+      appendInlineContent(node, paragraph.join(' '));
+      root.append(node);
+      paragraph = [];
+    }
+    function appendInlineContent(node, text) {
+      const pattern = new RegExp(imagePattern.source, 'g');
+      let position = 0;
+      for (const match of text.matchAll(pattern)) {
+        node.append(document.createTextNode(text.slice(position, match.index)));
+        const inlineImage = document.createElement('span');
+        inlineImage.className = 'inline-image';
+        const img = document.createElement('img');
+        img.src = match[2];
+        img.alt = match[1].replace(/\\([\\[\]\\])/g, '$1');
+        inlineImage.append(img);
+        if (img.alt) {
+          const caption = document.createElement('span');
+          caption.textContent = img.alt;
+          inlineImage.append(caption);
+        }
+        node.append(inlineImage);
+        position = match.index + match[0].length;
+      }
+      node.append(document.createTextNode(text.slice(position)));
+    }
+    function flushList() {
+      if (list) root.append(list);
+      list = null;
+    }
+    for (const line of markdown.split(/\r?\n/)) {
+      const image = line.match(blockImagePattern);
+      if (image) {
+        flushParagraph();
+        flushList();
+        const figure = document.createElement('figure');
+        const img = document.createElement('img');
+        img.src = image[2];
+        img.alt = image[1].replace(/\\([\\[\]\\])/g, '$1');
+        figure.append(img);
+        if (img.alt) {
+          const caption = document.createElement('figcaption');
+          caption.textContent = img.alt;
+          figure.append(caption);
+        }
+        root.append(figure);
+        continue;
+      }
+      const heading = line.match(/^(#{1,3})\s+(.+)$/);
+      if (heading) {
+        flushParagraph();
+        flushList();
+        const node = document.createElement(`h${heading[1].length}`);
+        node.textContent = heading[2];
+        root.append(node);
+      } else if (/^\s*[-*+]\s+/.test(line)) {
+        flushParagraph();
+        if (!list) list = document.createElement('ul');
+        const item = document.createElement('li');
+        item.textContent = line.replace(/^\s*[-*+]\s+/, '');
+        list.append(item);
+      } else if (!line.trim()) {
+        flushParagraph();
+        flushList();
+      } else {
+        flushList();
+        paragraph.push(line);
+      }
+    }
+    flushParagraph();
+    flushList();
+  </script>
+</body>
+</html>

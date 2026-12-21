@@ -12,6 +12,7 @@ jobs:
     timeout-minutes: 30
     env:
       TMPDIR: ${{ github.workspace }}/.tmp
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
     permissions:
       contents: read
     steps:
@@ -83,3 +84,5 @@ jobs:
         run: python scripts/smoke_release_note_templates.py
       - name: 实跑发布素材包导出与空草稿提示
         run: python scripts/smoke_release_bundle_export.py
+      - name: 实跑离线图文 HTML 正式导出与断网浏览器验收
+        run: python scripts/smoke_offline_release_html.py

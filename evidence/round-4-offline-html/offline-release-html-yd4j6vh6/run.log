@@ -1,0 +1,13 @@
+证据目录：/data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6
+验收入口：python scripts/smoke_offline_release_html.py
+启动正式网页入口：/usr/local/bin/python -m release_notes_studio web --repo /data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/temporary-root/项目仓库 --host 127.0.0.1 --port 60011
+正式网页入口可访问：http://127.0.0.1:60011/
+已通过 API 上传 2 张图片并导出 ZIP（2511 字节）。
+正式网页服务已停止，下面的预览验收只使用 file://。
+ZIP 已解压并移动到：/data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/migrated-release-bundle
+显式断网（Playwright context.set_offline=True）后 file:// 预览验收通过：file:///data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/migrated-release-bundle/preview.html
+断网期间 HTTP(S) 请求数：0
+浏览器验收截图：/data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/artifacts/offline-release-preview.png
+验收元数据：/data/factory-workspaces/auto-20261220-release-offline-html-ci-causal-repair/evidence/round-4-offline-html/offline-release-html-yd4j6vh6/verification.json
+真实网页 API 到迁移后 file:// 离线 HTML 验收通过。
+退出码：0
