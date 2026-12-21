@@ -1,0 +1,12 @@
+cwd=/tmp/release-notes-first-run-artifacts.lQxbw3/outside-cwd
+python=/tmp/release-notes-first-run-artifacts.lQxbw3/venv/bin/python
+package=/tmp/release-notes-first-run-artifacts.lQxbw3/venv/lib/python3.12/site-packages/release_notes_studio/__init__.py
+resource_ok=first_release/README.md bytes=1157
+resource_ok=first_release/history.json bytes=979
+resource_ok=static/index.html bytes=206041
+resource_ok=static/commit_range_draft.html bytes=54746
+resource_ok=static/overview.html bytes=16318
+resource_ok=static/timeline.html bytes=30766
+history_json_type=dict
+history_entries=4
+installed wheel resources: PASS
