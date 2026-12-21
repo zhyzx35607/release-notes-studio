@@ -1,4 +1,4 @@
-# Release Notes Studio：本地发布说明工具
+# Release Notes Studio：本地中文发布说明工具
 
 Release Notes Studio 从本地 Git 历史生成中文发布说明、升级指南和 CHANGELOG。它提供命令行工具与本地网页工作台，适合在发布前核对版本范围、筛选提交、编辑条目，并导出可审阅的 Markdown。
 
@@ -37,18 +37,18 @@ release-notes-studio demo
 
 ### 在真实仓库生成发布说明
 
-先在本地真实仓库预览范围，再生成 Markdown。将仓库路径、起始和目标引用替换成实际值。`compare` 会列出提交主题、作者、日期和变更文件，便于确认范围。`generate` 不指定输出文件时会在终端预览，指定 `--output` 后写入 Markdown。
+先在本地真实仓库预览范围，再用相同的起止引用生成 Markdown。将仓库路径、起始和目标引用替换成实际值。`draft-range --preview` 会输出解析后的起止提交、每条提交的完整哈希和标题，并以 `is_merge` 标记合并提交；确认后，第二条命令按同一版本范围写出草稿。两条命令都只读取本地 Git 历史，不调用外部模型或 GitHub 服务。
 
 ```bash
-release-notes-studio compare v1.2.0 v1.3.0 \
-  --repo "/path/to/your/repository"
+release-notes-studio draft-range v1.2.0 v1.3.0 \
+  --repo "/path/to/your/repository" --preview
 
-release-notes-studio generate v1.2.0 v1.3.0 \
+release-notes-studio draft-range v1.2.0 v1.3.0 \
   --repo "/path/to/your/repository" \
-  --output RELEASE-v1.3.0.md
+  --output drafts/发布说明-v1.3.0.md
 ```
 
-命令读取 `v1.2.0..v1.3.0`，起始引用为开区间端点，目标引用为闭区间端点。相对输出路径以运行命令的当前目录为准。预览和生成内容来自本地 Git 提交信息。发布或分享前，请检查提交主题、作者名和文件路径中是否含客户标识、内部项目名、个人信息或其他不宜公开的内容，并在最终 Markdown 中按需改写或删除。本文的项目名、路径、版本和提交文案均为通用示例，不代表真实客户或个人信息。
+命令读取 `v1.2.0..v1.3.0`，起始引用为开区间端点，目标引用为闭区间端点。相对输出路径以运行命令的当前目录为准。预览和生成内容来自本地 Git 提交信息。发布或分享前，请检查提交主题、合并提交正文、作者名和文件路径中是否含客户标识、内部项目名、个人信息或其他不宜公开的内容，并在最终 Markdown 中按需改写或删除。本文的项目名、路径、版本和提交文案均为通用示例，不代表真实客户或个人信息。
 
 ## 功能亮点
 

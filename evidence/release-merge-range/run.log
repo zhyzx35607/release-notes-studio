@@ -1,0 +1,194 @@
+$ (cd $WORKSPACE && ["/usr/local/bin/python", "-m", "venv", "--system-site-packages", "--without-pip", "$SMOKE_TMP/venv"])
+退出码：0
+
+$ (cd $WORKSPACE && ["/usr/local/bin/python", "-m", "pip", "--python", "$SMOKE_TMP/venv/bin/python", "install", "--no-deps", "--no-build-isolation", "$WORKSPACE"])
+退出码：0
+标准输出：
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Processing $WORKSPACE
+  Preparing metadata (pyproject.toml): started
+  Preparing metadata (pyproject.toml): finished with status 'done'
+Building wheels for collected packages: release-notes-studio
+  Building wheel for release-notes-studio (pyproject.toml): started
+  Building wheel for release-notes-studio (pyproject.toml): finished with status 'done'
+  Created wheel for release-notes-studio: filename=release_notes_studio-0.1.0-py3-none-any.whl size=213245 sha256=efd9adcef75a7f6982f4c3b96bed0a65257dff4d8f848ebdb8180f1ea6c5f6b1
+  Stored in directory: $WORKSPACE/.tmp/pip-cache/wheels/f5/a7/d7/08044a984a7366a57cc1362df262b1b2bb775cc41b1f5e94ea
+Successfully built release-notes-studio
+Installing collected packages: release-notes-studio
+  Attempting uninstall: release-notes-studio
+    Found existing installation: release-notes-studio 0.1.0
+    Not uninstalling release-notes-studio at /usr/local/lib/python3.12/dist-packages, outside environment $SMOKE_TMP/venv
+    Can't uninstall 'release-notes-studio'. No files were found to uninstall.
+Successfully installed release-notes-studio-0.1.0
+
+$ (cd $SMOKE_TMP/repository && ["git", "init", "-q"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "branch", "-M", "main"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "config", "user.name", "合并范围冒烟验证"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "config", "user.email", "$EMAIL"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "config", "commit.gpgsign", "false"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "config", "tag.gpgsign", "false"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "add", "--", "README.md"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "初始化合并历史示例"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
+退出码：0
+标准输出：
+ff39b4ff96c8bfb1ca65927271c04a4b94c608ea
+
+$ (cd $SMOKE_TMP/repository && ["git", "tag", "v1.0.0"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "add", "--", "src/preview.py"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "feat: 新增范围预览"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
+退出码：0
+标准输出：
+d12b3b52ec1cc51b4481c5e9cf3facfcbfe6db28
+
+$ (cd $SMOKE_TMP/repository && ["git", "switch", "-q", "-c", "feature/report"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "add", "--", "src/report.py"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "feat: 增加报表导出"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
+退出码：0
+标准输出：
+aa8af13f6d6c8425b5e8fed1f0bc7963ab9cd78a
+
+$ (cd $SMOKE_TMP/repository && ["git", "add", "--", "src/report.py"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "fix: 修复中文标题处理"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
+退出码：0
+标准输出：
+6b810e5b6aca39ec5362da3ac102ceafeea0b395
+
+$ (cd $SMOKE_TMP/repository && ["git", "switch", "-q", "main"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "add", "--", "src/compatibility.py"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "fix: 保持主线兼容"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
+退出码：0
+标准输出：
+45bfb0214a98bd72ed81faafcd55be86e37452e9
+
+$ (cd $SMOKE_TMP/repository && ["git", "merge", "--no-ff", "-m", "feat: 合并并行报表能力", "-m", "来源：feature/report 分支\n此合并提交包含报表导出和中文标题修复。", "feature/report"])
+退出码：0
+标准输出：
+Merge made by the 'ort' strategy.
+ src/report.py | 2 ++
+ 1 file changed, 2 insertions(+)
+ create mode 100644 src/report.py
+
+$ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
+退出码：0
+标准输出：
+8a6fee055ea0afc0c1fb8b7424e1c8be2b09b206
+
+$ (cd $SMOKE_TMP/repository && ["git", "tag", "v1.1.0"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "add", "--", "src/next.py"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "feat: v1.2 范围外更新"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
+退出码：0
+标准输出：
+96f16c984bdc50f588dbbbb57e59d2beb189499c
+
+$ (cd $SMOKE_TMP/repository && ["git", "tag", "v1.2.0"])
+退出码：0
+
+$ (cd $WORKSPACE && ["$SMOKE_TMP/venv/bin/release-notes-studio", "draft-range", "v1.0.0", "v1.1.0", "--repo", "$SMOKE_TMP/repository", "--preview"])
+退出码：0
+标准输出：
+{
+  "from_ref": "v1.0.0",
+  "from_hash": "ff39b4ff96c8bfb1ca65927271c04a4b94c608ea",
+  "to_ref": "v1.1.0",
+  "to_hash": "8a6fee055ea0afc0c1fb8b7424e1c8be2b09b206",
+  "title": "v1.1.0 发布说明",
+  "commits": [
+    {
+      "hash": "aa8af13f6d6c8425b5e8fed1f0bc7963ab9cd78a",
+      "short_hash": "aa8af13",
+      "subject": "feat: 增加报表导出",
+      "title": "增加报表导出",
+      "body": "",
+      "is_merge": false
+    },
+    {
+      "hash": "d12b3b52ec1cc51b4481c5e9cf3facfcbfe6db28",
+      "short_hash": "d12b3b5",
+      "subject": "feat: 新增范围预览",
+      "title": "新增范围预览",
+      "body": "",
+      "is_merge": false
+    },
+    {
+      "hash": "6b810e5b6aca39ec5362da3ac102ceafeea0b395",
+      "short_hash": "6b810e5",
+      "subject": "fix: 修复中文标题处理",
+      "title": "修复中文标题处理",
+      "body": "",
+      "is_merge": false
+    },
+    {
+      "hash": "45bfb0214a98bd72ed81faafcd55be86e37452e9",
+      "short_hash": "45bfb02",
+      "subject": "fix: 保持主线兼容",
+      "title": "保持主线兼容",
+      "body": "",
+      "is_merge": false
+    },
+    {
+      "hash": "8a6fee055ea0afc0c1fb8b7424e1c8be2b09b206",
+      "short_hash": "8a6fee0",
+      "subject": "feat: 合并并行报表能力",
+      "title": "合并并行报表能力",
+      "body": "来源：feature/report 分支\n此合并提交包含报表导出和中文标题修复。",
+      "is_merge": true
+    }
+  ]
+}
+
+$ (cd $WORKSPACE && ["$SMOKE_TMP/venv/bin/release-notes-studio", "draft-range", "v1.0.0", "v1.1.0", "--repo", "$SMOKE_TMP/repository", "--output", "$SMOKE_TMP/发布说明-v1.1.0.md"])
+退出码：0
+标准输出：
+发布说明草稿已导出：$SMOKE_TMP/发布说明-v1.1.0.md（读取 5 条提交）
+
+验证结果：通过；预览与 Markdown 的提交集合完整且无重复。

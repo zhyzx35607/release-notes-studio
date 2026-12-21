@@ -1,0 +1,49 @@
+{
+  "from_ref": "v1.0.0",
+  "from_hash": "ff39b4ff96c8bfb1ca65927271c04a4b94c608ea",
+  "to_ref": "v1.1.0",
+  "to_hash": "8a6fee055ea0afc0c1fb8b7424e1c8be2b09b206",
+  "title": "v1.1.0 发布说明",
+  "commits": [
+    {
+      "hash": "aa8af13f6d6c8425b5e8fed1f0bc7963ab9cd78a",
+      "short_hash": "aa8af13",
+      "subject": "feat: 增加报表导出",
+      "title": "增加报表导出",
+      "body": "",
+      "is_merge": false
+    },
+    {
+      "hash": "d12b3b52ec1cc51b4481c5e9cf3facfcbfe6db28",
+      "short_hash": "d12b3b5",
+      "subject": "feat: 新增范围预览",
+      "title": "新增范围预览",
+      "body": "",
+      "is_merge": false
+    },
+    {
+      "hash": "6b810e5b6aca39ec5362da3ac102ceafeea0b395",
+      "short_hash": "6b810e5",
+      "subject": "fix: 修复中文标题处理",
+      "title": "修复中文标题处理",
+      "body": "",
+      "is_merge": false
+    },
+    {
+      "hash": "45bfb0214a98bd72ed81faafcd55be86e37452e9",
+      "short_hash": "45bfb02",
+      "subject": "fix: 保持主线兼容",
+      "title": "保持主线兼容",
+      "body": "",
+      "is_merge": false
+    },
+    {
+      "hash": "8a6fee055ea0afc0c1fb8b7424e1c8be2b09b206",
+      "short_hash": "8a6fee0",
+      "subject": "feat: 合并并行报表能力",
+      "title": "合并并行报表能力",
+      "body": "来源：feature/report 分支\n此合并提交包含报表导出和中文标题修复。",
+      "is_merge": true
+    }
+  ]
+}

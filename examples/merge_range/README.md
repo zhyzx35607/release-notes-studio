@@ -8,6 +8,12 @@
 python scripts/smoke_release_merge_range.py
 ```
 
+需要保留脱敏后的实跑日志、预览 JSON、生成的 Markdown 和提交范围核验结果时，可指定产物目录：
+
+```bash
+python scripts/smoke_release_merge_range.py --artifact-dir evidence/release-merge-range
+```
+
 在包含此类合并历史的 Git 仓库目录中，也可以直接运行预览和草稿生成命令。
 
 ```bash
