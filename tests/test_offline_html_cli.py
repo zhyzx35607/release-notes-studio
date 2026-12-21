@@ -156,6 +156,30 @@ class OfflineHtmlCliTest(unittest.TestCase):
                 render_offline_html(document["markdowns"]["developer"]).encode("utf-8"),
             )
 
+    def test_saved_html_rejects_empty_markdown_without_overwriting_output(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            draft_path = directory / "空正文草稿.json"
+            document = self._write_saved_draft(draft_path)
+            output_path = directory / "已有发布说明.html"
+            original_output = "人工保留的内容\r\n".encode("utf-8")
+            output_path.write_bytes(original_output)
+
+            for markdown in ("", " \t\r\n"):
+                with self.subTest(markdown=markdown):
+                    document["markdowns"]["developer"] = markdown
+                    draft_path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+
+                    result = self._run_cli(
+                        "release-export", str(draft_path), "--format", "html", "-o",
+                        str(output_path),
+                    )
+
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(result.stdout, b"")
+                    self.assertIn("正文不能为空", result.stderr.decode("utf-8"))
+                    self.assertEqual(output_path.read_bytes(), original_output)
+
     def test_real_git_range_exports_the_same_markdown_through_shared_html_renderer(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             directory = Path(temporary_directory)

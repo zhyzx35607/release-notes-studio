@@ -1516,7 +1516,12 @@ def _run_release_export(args: argparse.Namespace) -> int:
         audience = args.audience or document["audience"]
         markdown = document["markdowns"][audience]
         title = document.get("fields", {}).get("title") or None
-        content = render_offline_html(markdown, title=title) if args.format == "html" else markdown
+        if args.format == "html":
+            if not markdown.strip():
+                raise ValueError("Release 草稿正文不能为空，无法导出离线 HTML。")
+            content = render_offline_html(markdown, title=title)
+        else:
+            content = markdown
         if args.output:
             with args.output.open("w", encoding="utf-8", newline="") as output:
                 output.write(content)
