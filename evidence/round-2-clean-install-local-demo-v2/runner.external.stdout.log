@@ -1,0 +1,3 @@
+完整安装与运行日志保存在 /tmp/release-notes-first-run-evidence.u9BKJR/release-notes-first-run-4jnkugw8/smoke.log
+首次安装演示冒烟验证通过，已验证 sdist、wheel、安装资源、演示与第二仓库的范围导出。
+完整安装与运行日志及生成的 Markdown 正文保存在 /tmp/release-notes-first-run-evidence.u9BKJR/release-notes-first-run-4jnkugw8/smoke.log

@@ -1,0 +1,940 @@
+diff --git a/README.md b/README.md
+index 31abd42..b3183c1 100644
+--- a/README.md
++++ b/README.md
+@@ -2,70 +2,60 @@
+ 
+ Release Notes Studio 从本地 Git 历史生成中文发布说明、升级指南和 CHANGELOG。它提供命令行工具与本地网页工作台，适合在发布前核对版本范围、筛选提交、编辑条目，并导出可审阅的 Markdown。
+ 
+-项目运行时没有第三方 Python 依赖。普通的本地生成、编辑和导出只需要 Python 与 Git，不需要账号或外部服务。可选的 GitHub Release 发布功能使用已有的 GitHub 凭据调用 GitHub API。
++安装完成后，`demo` 和普通的本地生成、编辑、导出可在离线环境运行，只需要本机 Python 与 Git，不需要账号或外部服务。项目没有第三方 Python 运行时依赖。可选的 GitHub Release 发布功能需要网络连接，并使用已有的 GitHub 凭据调用 GitHub API。
+ 
+-## 功能亮点
+-
+-- 读取标签、分支或提交之间的 Git 范围，按提交主题自动分为新增功能、修复、性能优化、维护和其他变更。
+-- 使用 `--path` 和 `--type` 筛选目录与分类，保留提交哈希、作者和变更文件，方便回溯来源。
+-- 在 `generate`、`draft-range` 和 `compare` 之间选择快速导出、逐条编辑或范围预览。
+-- 通过本地网页审阅提交和变更文件，筛选发布条目，编辑普通读者版与维护者版。
+-- 保存完整 Release 草稿 JSON，之后可以脱离 Git 继续编辑、检查、比较和导出。
+-- 生成升级指南、CHANGELOG、组件版本总览和包含 `metadata.json` 的发布素材包。
+-- 将已经确认的 Markdown 正文创建为 GitHub Release 草稿，或在明确指定 `--publish` 后正式发布。
++## 快速开始
+ 
+-## 环境要求和安装
++### 安装
+ 
+-需要以下环境。
+-
+-- Python 3.10 或更高版本
+-- Git 2.x 或更高版本
+-- 可选的 GitHub 凭据，用于 `publish`
+-
+-在源码目录中安装。
++需要 Python 3.10 或更高版本以及 Git 2.x 或更高版本。在源码目录运行以下命令，虚拟环境会建在系统临时目录中。
+ 
+ ```bash
+-python3 -m venv .venv
+-. .venv/bin/activate
++release_notes_venv="$(mktemp -d "${TMPDIR:-/tmp}/release-notes-studio-venv-XXXXXX")"
++python3 -m venv "$release_notes_venv"
++. "$release_notes_venv/bin/activate"
+ python -m pip install .
+ ```
+ 
+-安装后有两个等价的命令行入口。
+-
+-```bash
+-release-notes-studio --help
+-release-notes --help
+-```
++### 一键演示
+ 
+-也可以不安装入口，直接运行模块。
++安装完成后运行以下命令。可以从任意目录启动演示。
+ 
+ ```bash
+-python -m release_notes_studio --help
++release-notes-studio demo
+ ```
+ 
+-项目没有运行时依赖，安装过程不会替换 Git 或 Python 的其他组件。源码安装只读取当前工作区，生成的文件由你指定路径保存。
++演示在系统临时目录（可用 `TMPDIR` 指定）下创建 `release-notes-demo-*`。命令会打印输入仓库的路径、版本范围和生成文件的路径，并给出下一步用于真实仓库的命令。
++
++| 项目 | 演示使用的值 |
++| --- | --- |
++| 输入仓库 | `release-notes-demo-*/repository` |
++| 版本范围 | `v1.0.0..v1.1.0` |
++| 输出文件 | `release-notes-demo-*/发布说明-v1.1.0.md` |
+ 
+-## 最短流程
++命令退出后会保留示例仓库和 Markdown。按终端打印的路径打开生成文件，可以看到从示例提交提取的新增功能、修复和维护条目。[示例提交和核对命令](examples/first_release/README.md)
+ 
+-### 生成一份 Markdown
++### 在真实仓库生成发布说明
+ 
+-下面的命令读取 `v1.2.0..v1.3.0`，并把结果写入文件。
++把命令中的仓库路径、起始和目标引用、以及输出文件替换成实际值。
+ 
+ ```bash
+-release-notes-studio generate v1.2.0 v1.3.0 --repo . \
+-  --title "示例项目 v1.3.0 发布说明" \
++release-notes-studio generate v1.2.0 v1.3.0 \
++  --repo "/path/to/your/repository" \
+   --output RELEASE-v1.3.0.md
+ ```
+ 
+-### 运行内置冒烟检查
+-
+-`smoke` 会创建临时 Git 仓库，实际运行生成和 Markdown 导出，然后自动清理临时文件。
++命令读取 `v1.2.0..v1.3.0`，起始引用为开区间端点，目标引用为闭区间端点。相对输出路径以运行命令的当前目录为准。
+ 
+-```bash
+-release-notes-studio smoke --repo .
+-```
++## 功能亮点
+ 
+-它适合确认当前安装可以读取 Git 范围和写出发布说明。项目中的 `scripts/` 目录还提供更细分的本地冒烟脚本，日常使用不需要安装额外服务。
++- 读取标签、分支或提交之间的 Git 范围，按提交主题自动分为新增功能、修复、性能优化、维护和其他变更。
++- 使用 `--path` 和 `--type` 筛选目录与分类，保留提交哈希、作者和变更文件，方便回溯来源。
++- 在 `generate`、`draft-range` 和 `compare` 之间选择快速导出、逐条编辑或范围预览。
++- 通过本地网页审阅提交和变更文件，筛选发布条目，编辑普通读者版与维护者版。
++- 保存完整 Release 草稿 JSON，之后可以脱离 Git 继续编辑、检查、比较和导出。
++- 生成升级指南、CHANGELOG、组件版本总览和包含 `metadata.json` 的发布素材包。
++- 将已经确认的 Markdown 正文创建为 GitHub Release 草稿，或在明确指定 `--publish` 后正式发布。
+ 
+ ## Git 范围和自动分类
+ 
+@@ -645,6 +635,12 @@ python -m pytest -q
+ python -m release_notes_studio smoke --repo .
+ ```
+ 
++在源码仓库根目录运行以下脚本，验证从干净的虚拟环境安装、在仓库外执行 `demo` 和检查生成文件的完整流程。
++
++```bash
++python3 scripts/smoke_release_first_run.py
++```
++
+ 仓库中的 `scripts/` 文件按功能提供更小的验证场景，例如范围读取、分类、草稿编辑、素材包导出和 GitHub API 流程。它们会在临时目录中创建测试仓库。网页自动化脚本需要单独安装 Playwright 和浏览器，普通命令行功能不需要这些依赖。
+ 
+ ### 按 CI 工作流在本地复现
+diff --git a/examples/first_release/README.md b/examples/first_release/README.md
+new file mode 100644
+index 0000000..af1d1e2
+--- /dev/null
++++ b/examples/first_release/README.md
+@@ -0,0 +1,27 @@
++# 首次生成发布说明
++
++安装后，运行以下命令。命令按示例历史创建临时 Git 仓库，然后通过 `generate` 将 `v1.0.0..v1.1.0` 导出为 `发布说明-v1.1.0.md`。临时仓库和 Markdown 会保留，命令会打印两者的路径。[示例历史](history.json)
++
++```bash
++release-notes-studio demo
++```
++
++将 `demo_dir` 设为命令打印的演示目录，即可查看完整提交历史、标签范围和生成的 Markdown。
++
++```bash
++demo_dir='/tmp/release-notes-demo-…'
++demo_repo="$demo_dir/repository"
++git -C "$demo_repo" log --graph --decorate --oneline --all
++git -C "$demo_repo" log --reverse --format=%s v1.0.0..v1.1.0
++cat "$demo_dir/发布说明-v1.1.0.md"
++```
++
++| 提交位置 | 提交主题 | 导出结果 |
++| --- | --- | --- |
++| `v1.0.0` | 初始化示例仓库 | 范围外 |
++| 标签之间 | `feat: 新增提交筛选` | 新增功能 |
++| 标签之间 | `fix: 支持含空格的路径` | 修复 |
++| `v1.1.0` | `docs: 完善使用说明` | 维护 |
++| `v1.1.0` 之后 | `feat: 后续版本内容` | 范围外 |
++
++修复条目会保留变更文件路径 `docs/发布说明 草稿.md`，可用它核对中文字符和空格。
+diff --git a/examples/first_release/__init__.py b/examples/first_release/__init__.py
+new file mode 100644
+index 0000000..2f68793
+--- /dev/null
++++ b/examples/first_release/__init__.py
+@@ -0,0 +1 @@
++"""Git history fixture for the local release demo."""
+diff --git a/examples/first_release/history.json b/examples/first_release/history.json
+new file mode 100644
+index 0000000..e0bb8ce
+--- /dev/null
++++ b/examples/first_release/history.json
+@@ -0,0 +1,34 @@
++{
++  "title": "示例项目 v1.1.0 发布说明",
++  "from_ref": "v1.0.0",
++  "to_ref": "v1.1.0",
++  "commits": [
++    {
++      "subject": "初始化示例仓库",
++      "path": "README.md",
++      "content": "# 示例项目\n",
++      "tag": "v1.0.0"
++    },
++    {
++      "subject": "feat: 新增提交筛选",
++      "path": "src/filter.py",
++      "content": "def filter_commits(commits, prefix):\n    return [commit for commit in commits if commit.startswith(prefix)]\n"
++    },
++    {
++      "subject": "fix: 支持含空格的路径",
++      "path": "docs/发布说明 草稿.md",
++      "content": "导出时保留含空格的文件路径。\n"
++    },
++    {
++      "subject": "docs: 完善使用说明",
++      "path": "docs/README.md",
++      "content": "使用标签指定发布说明的起始版本和目标版本。\n",
++      "tag": "v1.1.0"
++    },
++    {
++      "subject": "feat: 后续版本内容",
++      "path": "src/next.py",
++      "content": "NEXT_VERSION = \"v1.2.0\"\n"
++    }
++  ]
++}
+diff --git a/pyproject.toml b/pyproject.toml
+index 50f04f8..aa1eec6 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -15,8 +15,10 @@ dependencies = []
+ release-notes = "release_notes_studio.cli:main"
+ release-notes-studio = "release_notes_studio.cli:main"
+ 
+-[tool.setuptools.packages.find]
+-include = ["release_notes_studio*"]
++[tool.setuptools.package-dir]
++release_notes_studio = "release_notes_studio"
++"release_notes_studio.first_release" = "examples/first_release"
+ 
+ [tool.setuptools.package-data]
+ release_notes_studio = ["static/*.html"]
++"release_notes_studio.first_release" = ["history.json", "README.md"]
+diff --git a/release_notes_studio/cli.py b/release_notes_studio/cli.py
+index 93ffffd..3f4621c 100644
+--- a/release_notes_studio/cli.py
++++ b/release_notes_studio/cli.py
+@@ -13,6 +13,7 @@ import subprocess
+ import sys
+ import tempfile
+ from datetime import date
++from importlib import resources
+ from pathlib import Path
+ from typing import Sequence
+ 
+@@ -239,6 +240,15 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
+     smoke.add_argument("--repo", type=Path, default=Path.cwd(), help="临时示例仓库的存放目录（验证后自动清理）")
+     smoke.set_defaults(handler=_run_smoke)
+ 
++    demo = commands.add_parser(
++        "demo", help="创建保留的首次发布演示仓库并导出 Markdown",
++        description=(
++            "创建保留的首次发布演示仓库，在系统临时目录创建带有真实 Git 标签范围的演示仓库，"
++            "并保留仓库和 Markdown 文件。"
++        ),
++    )
++    demo.set_defaults(handler=_run_demo)
++
+     upgrade = commands.add_parser(
+         "upgrade",
+         help="生成两个版本之间的升级指南",
+@@ -987,6 +997,179 @@ def _run_smoke(args: argparse.Namespace) -> int:
+         return 2
+ 
+ 
++def _load_demo_fixture() -> tuple[str, str, str, list[dict[str, object]]]:
++    """读取首次发布演示使用的提交历史资源。"""
++    try:
++        fixture_resource = resources.files("release_notes_studio.first_release").joinpath(
++            "history.json"
++        )
++        fixture_text = fixture_resource.read_text(encoding="utf-8")
++    except ModuleNotFoundError:
++        fixture_path = Path(__file__).resolve().parents[1] / "examples" / "first_release" / "history.json"
++        fixture_text = fixture_path.read_text(encoding="utf-8")
++
++    fixture = json.loads(fixture_text)
++    if not isinstance(fixture, dict):
++        raise ValueError("演示数据顶层必须是 JSON 对象")
++
++    title = fixture.get("title")
++    from_ref = fixture.get("from_ref")
++    to_ref = fixture.get("to_ref")
++    commits_value = fixture.get("commits")
++    if not isinstance(title, str) or not title.strip():
++        raise ValueError("演示数据缺少非空标题")
++    if not isinstance(from_ref, str) or not from_ref.strip():
++        raise ValueError("演示数据缺少非空起始版本")
++    if not isinstance(to_ref, str) or not to_ref.strip():
++        raise ValueError("演示数据缺少非空目标版本")
++    if not isinstance(commits_value, list) or not commits_value:
++        raise ValueError("演示数据中的提交列表必须是非空数组")
++
++    commits: list[dict[str, object]] = []
++    for index, value in enumerate(commits_value, start=1):
++        if not isinstance(value, dict):
++            raise ValueError(f"演示数据中的第 {index} 条提交必须是对象")
++        subject = value.get("subject")
++        path = value.get("path")
++        content = value.get("content")
++        if not isinstance(subject, str) or not subject.strip():
++            raise ValueError(f"演示数据中的第 {index} 条提交缺少非空主题")
++        if not isinstance(path, str) or not path.strip():
++            raise ValueError(f"演示数据中的第 {index} 条提交缺少非空文件路径")
++        relative_path = Path(path)
++        if relative_path.is_absolute() or ".." in relative_path.parts:
++            raise ValueError(f"演示数据中的第 {index} 条提交文件路径必须位于仓库内")
++        if not isinstance(content, str):
++            raise ValueError(f"演示数据中的第 {index} 条提交缺少文本内容")
++        tag = value.get("tag")
++        if tag is not None and (not isinstance(tag, str) or not tag.strip()):
++            raise ValueError(f"演示数据中的第 {index} 条提交标签必须是非空字符串")
++        commits.append(value)
++
++    from_indices = [index for index, commit in enumerate(commits) if commit.get("tag") == from_ref]
++    to_indices = [index for index, commit in enumerate(commits) if commit.get("tag") == to_ref]
++    if len(from_indices) != 1 or len(to_indices) != 1 or from_indices[0] >= to_indices[0]:
++        raise ValueError("演示数据必须按顺序包含唯一的起始和目标版本标签")
++    if to_indices[0] == len(commits) - 1:
++        raise ValueError("演示数据必须包含目标版本之后的提交")
++    return title, from_ref, to_ref, commits
++
++
++def _demo_git_environment() -> dict[str, str]:
++    """为演示仓库清除外部 Git 配置和仓库定位变量。"""
++    environment = os.environ.copy()
++    for key in tuple(environment):
++        if key.startswith("GIT_CONFIG_"):
++            environment.pop(key, None)
++    for key in (
++        "GIT_DIR",
++        "GIT_WORK_TREE",
++        "GIT_INDEX_FILE",
++        "GIT_OBJECT_DIRECTORY",
++        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
++        "GIT_COMMON_DIR",
++    ):
++        environment.pop(key, None)
++    environment.update(
++        {
++            "GIT_CONFIG_NOSYSTEM": "1",
++            "GIT_CONFIG_GLOBAL": os.devnull,
++            "GIT_CONFIG_SYSTEM": os.devnull,
++            "GIT_TERMINAL_PROMPT": "0",
++        }
++    )
++    return environment
++
++
++def _run_demo(args: argparse.Namespace) -> int:
++    """创建并保留首次发布演示仓库，然后走正式 generate 入口导出 Markdown。"""
++    try:
++        title, from_ref, to_ref, commits = _load_demo_fixture()
++        demo_directory = Path(tempfile.mkdtemp(prefix="release-notes-demo-")).resolve()
++        repository = demo_directory / "repository"
++        repository.mkdir()
++        hooks_directory = repository / ".hooks"
++        hooks_directory.mkdir()
++        git_environment = _demo_git_environment()
++
++        def git(*arguments: str) -> None:
++            subprocess.run(
++                ["git", *arguments],
++                cwd=repository,
++                env=git_environment,
++                check=True,
++                stdout=subprocess.PIPE,
++                stderr=subprocess.PIPE,
++                text=True,
++            )
++
++        git("init", "--quiet", "--template=")
++        git("config", "--local", "user.name", "Release Notes Studio 演示")
++        git("config", "--local", "user.email", "release-notes-demo@example.invalid")
++        git("config", "--local", "commit.gpgSign", "false")
++        git("config", "--local", "tag.gpgSign", "false")
++        git("config", "--local", "core.hooksPath", str(hooks_directory))
++
++        for commit in commits:
++            path = str(commit["path"])
++            destination = repository / path
++            destination.parent.mkdir(parents=True, exist_ok=True)
++            destination.write_text(str(commit["content"]), encoding="utf-8")
++            git("add", "--", path)
++            git("commit", "--quiet", "-m", str(commit["subject"]))
++            tag = commit.get("tag")
++            if tag:
++                git("tag", str(tag))
++
++        output = demo_directory / f"发布说明-{to_ref}.md"
++        generation = subprocess.run(
++            [
++                sys.executable,
++                "-m",
++                "release_notes_studio",
++                "generate",
++                from_ref,
++                to_ref,
++                "--repo",
++                str(repository),
++                "--title",
++                title,
++                "-o",
++                str(output),
++            ],
++            env=git_environment,
++            check=False,
++            stdout=subprocess.PIPE,
++            stderr=subprocess.PIPE,
++            text=True,
++        )
++        if generation.returncode:
++            detail = generation.stderr.strip() or generation.stdout.strip()
++            if not detail:
++                detail = f"生成命令退出码为 {generation.returncode}"
++            raise ValueError(f"演示生成失败：{detail}")
++        if not output.is_file():
++            raise ValueError("演示生成失败：未找到 Markdown 文件")
++        if generation.stdout.strip():
++            print(generation.stdout.strip())
++
++        print(f"演示目录：{demo_directory}")
++        print(f"示例仓库：{repository}")
++        print(f"版本范围：{from_ref}..{to_ref}")
++        print(f"Markdown 文件：{output}")
++        print("演示目录已保留，便于查看示例仓库和生成的 Markdown。")
++        print("下一步：在真实仓库运行：")
++        print(
++            f"release-notes-studio generate {from_ref} {to_ref} "
++            f"--repo /path/to/repository --output RELEASE-{to_ref}.md"
++        )
++        return 0
++    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
++        detail = exc.stderr.strip() if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else str(exc)
++        print(f"错误：{detail}", file=sys.stderr)
++        return 2
++
++
+ def _run_upgrade(args: argparse.Namespace) -> int:
+     try:
+         editor_command: list[str] = []
+diff --git a/scripts/smoke_release_first_run.py b/scripts/smoke_release_first_run.py
+new file mode 100644
+index 0000000..d66c4ec
+--- /dev/null
++++ b/scripts/smoke_release_first_run.py
+@@ -0,0 +1,357 @@
++#!/usr/bin/env python3
++"""从源码构建安装产物，验证安装后的首次演示与真实 Git 范围导出。"""
++
++from __future__ import annotations
++
++import json
++import os
++from pathlib import Path
++import shlex
++import shutil
++import subprocess
++import sys
++import tarfile
++import tempfile
++from typing import TextIO
++import zipfile
++
++
++ROOT = Path(__file__).resolve().parents[1]
++HISTORY_RESOURCE = "release_notes_studio/first_release/history.json"
++
++
++class CommandRunner:
++    def __init__(self, environment: dict[str, str], log: TextIO) -> None:
++        self.environment = environment
++        self.log = log
++
++    def run(self, command: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
++        self.log.write(f"\n工作目录 {cwd}\n$ {shlex.join(command)}\n")
++        self.log.flush()
++        result = subprocess.run(
++            command,
++            cwd=cwd,
++            env=self.environment,
++            check=False,
++            capture_output=True,
++            text=True,
++            encoding="utf-8",
++            errors="replace",
++        )
++        for label, output in (("stdout", result.stdout), ("stderr", result.stderr)):
++            self.log.write(f"[{label}]\n{output}")
++            if output and not output.endswith("\n"):
++                self.log.write("\n")
++        self.log.write(f"[exit code] {result.returncode}\n")
++        self.log.flush()
++        if result.returncode:
++            raise RuntimeError(
++                f"命令退出码为 {result.returncode}，请查看完整日志。\n"
++                f"工作目录 {cwd}\n命令 {shlex.join(command)}"
++            )
++        return result
++
++    def git(self, repo: Path, *arguments: str) -> str:
++        return self.run(["git", *arguments], cwd=repo).stdout.strip()
++
++
++def clean_environment(workspace: Path) -> dict[str, str]:
++    environment = {
++        key: value
++        for key, value in os.environ.items()
++        if not key.startswith("GIT_")
++        and key not in {
++            "PYTHONHOME", "PYTHONPATH", "PYTHONUSERBASE", "VIRTUAL_ENV",
++            "__PYVENV_LAUNCHER__", "PIP_TARGET", "PIP_PREFIX", "PIP_ROOT", "PIP_USER",
++        }
++    }
++    temporary = workspace / "temporary files"
++    temporary.mkdir()
++    environment.update(
++        {
++            "TMPDIR": str(temporary),
++            "TMP": str(temporary),
++            "TEMP": str(temporary),
++            "PYTHONNOUSERSITE": "1",
++            "PYTHONDONTWRITEBYTECODE": "1",
++            "PYTHONUTF8": "1",
++            "PIP_CONFIG_FILE": os.devnull,
++            "PIP_CACHE_DIR": str(workspace / "cache" / "pip"),
++            "UV_CACHE_DIR": str(workspace / "cache" / "uv"),
++            "PIP_DISABLE_PIP_VERSION_CHECK": "1",
++            "PIP_NO_INPUT": "1",
++            "PIP_PROGRESS_BAR": "off",
++            "PIP_NO_COLOR": "1",
++            "NO_COLOR": "1",
++            "GIT_CONFIG_GLOBAL": os.devnull,
++            "GIT_CONFIG_NOSYSTEM": "1",
++            "GIT_TERMINAL_PROMPT": "0",
++        }
++    )
++    return environment
++
++
++def copy_clean_source(destination: Path, runner: CommandRunner) -> None:
++    files = runner.run(
++        [
++            "git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
++            "pyproject.toml", "README.md", "LICENSE", "release_notes_studio/",
++            "examples/first_release/",
++        ],
++        cwd=ROOT,
++    ).stdout.split("\0")
++    destination.mkdir()
++    for relative_path in files:
++        if not relative_path:
++            continue
++        source = ROOT / relative_path
++        if not source.is_file():
++            continue
++        target = destination / relative_path
++        target.parent.mkdir(parents=True, exist_ok=True)
++        shutil.copy2(source, target, follow_symlinks=False)
++
++
++def venv_python(venv: Path) -> Path:
++    return venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
++
++
++def verify_artifacts(source: Path, artifacts: Path) -> tuple[Path, dict, list[str]]:
++    wheels = list(artifacts.glob("*.whl"))
++    sdists = list(artifacts.glob("*.tar.gz"))
++    if len(wheels) != 1 or len(sdists) != 1:
++        raise AssertionError("构建结果必须各包含一个 sdist 与 wheel。")
++
++    fixture = json.loads((source / "examples/first_release/history.json").read_text(encoding="utf-8"))
++    resources = [
++        HISTORY_RESOURCE,
++        *sorted(
++            path.relative_to(source).as_posix()
++            for path in (source / "release_notes_studio/static").glob("*.html")
++        ),
++    ]
++    with zipfile.ZipFile(wheels[0]) as wheel:
++        for resource in resources:
++            if resource not in wheel.namelist():
++                raise AssertionError(f"wheel 缺少运行资源 {resource}")
++        if json.loads(wheel.read(HISTORY_RESOURCE)) != fixture:
++            raise AssertionError("wheel 内的演示资源与源码示例不同。")
++
++    sdist_resources = {
++        HISTORY_RESOURCE: "examples/first_release/history.json",
++        **{
++            resource: resource
++            for resource in resources
++            if resource != HISTORY_RESOURCE
++        },
++    }
++    with tarfile.open(sdists[0]) as sdist:
++        names = sdist.getnames()
++        for resource, archive_path in sdist_resources.items():
++            matches = [name for name in names if name.endswith(f"/{archive_path}")]
++            if len(matches) != 1:
++                raise AssertionError(f"sdist 缺少唯一的运行资源 {resource}")
++            if resource == HISTORY_RESOURCE:
++                resource_file = sdist.extractfile(matches[0])
++                if resource_file is None or json.load(resource_file) != fixture:
++                    raise AssertionError("sdist 内的演示资源与源码示例不同。")
++    return wheels[0], fixture, resources
++
++
++def output_path(stdout: str, label: str) -> Path:
++    prefix = f"{label}："
++    matches = [line[len(prefix):].strip() for line in stdout.splitlines() if line.startswith(prefix)]
++    if len(matches) != 1 or not Path(matches[0]).is_absolute():
++        raise AssertionError(f"demo 没有返回唯一的绝对路径 {label}")
++    return Path(matches[0]).resolve()
++
++
++def verify_range(
++    runner: CommandRunner,
++    *,
++    repo: Path,
++    output: Path,
++    from_ref: str,
++    to_ref: str,
++    title: str,
++    expected_history: list[str],
++    expected_range: list[str],
++) -> None:
++    if Path(runner.git(repo, "rev-parse", "--show-toplevel")).resolve() != repo.resolve():
++        raise AssertionError("生成结果没有对应的独立 Git 仓库。")
++    history = [
++        tuple(line.split("\t", 1))
++        for line in runner.git(repo, "log", "--reverse", "--format=%H%x09%s", "HEAD").splitlines()
++    ]
++    commits = [
++        tuple(line.split("\t", 1))
++        for line in runner.git(
++            repo, "log", "--reverse", "--format=%H%x09%s", f"{from_ref}..{to_ref}"
++        ).splitlines()
++    ]
++    if [subject for _, subject in history] != expected_history:
++        raise AssertionError("实际 Git 历史与预期提交不同。")
++    if [subject for _, subject in commits] != expected_range:
++        raise AssertionError("实际 Git 标签范围与预期提交不同。")
++
++    markdown = output.read_text(encoding="utf-8")
++    runner.log.write(f"\n生成的 Markdown {output}\n{markdown}\n")
++    runner.log.flush()
++    if not markdown.startswith(f"# {title}\n"):
++        raise AssertionError("生成的 Markdown 缺少预期标题。")
++    for commit_hash, subject in commits:
++        if subject not in markdown or f"`{commit_hash[:7]}`" not in markdown:
++            raise AssertionError(f"Markdown 缺少范围内提交及其真实哈希 {subject!r}")
++    included_hashes = {commit_hash for commit_hash, _ in commits}
++    for commit_hash, subject in history:
++        if commit_hash not in included_hashes:
++            if subject in markdown or f"`{commit_hash[:7]}`" in markdown:
++                raise AssertionError(f"Markdown 包含范围外提交 {subject!r}")
++
++
++def create_second_repository(repo: Path, runner: CommandRunner) -> list[str]:
++    repo.mkdir()
++    runner.git(repo, "init", "-q")
++    runner.git(repo, "config", "user.name", "首次运行冒烟验证")
++    runner.git(repo, "config", "user.email", "first-run-smoke@example.invalid")
++    runner.git(repo, "config", "commit.gpgsign", "false")
++    runner.git(repo, "config", "tag.gpgsign", "false")
++    history = [
++        ("chore: 第二仓库的起始提交", "README.md", "第二个临时项目\n", "v2.0.0"),
++        ("feat: 导出第二个仓库的发布说明", "src/export.py", "EXPORT = True\n", None),
++        ("fix: 修复第二个仓库的中文路径", "docs/发布 说明.md", "路径修复\n", "v2.1.0"),
++        ("feat: 第二仓库的后续版本", "src/next.py", "NEXT = True\n", None),
++    ]
++    for subject, filename, content, tag in history:
++        destination = repo / filename
++        destination.parent.mkdir(parents=True, exist_ok=True)
++        destination.write_text(content, encoding="utf-8")
++        runner.git(repo, "add", "--", filename)
++        runner.git(repo, "commit", "-q", "-m", subject)
++        if tag:
++            runner.git(repo, "tag", tag)
++    return [subject for subject, _, _, _ in history]
++
++
++def smoke_test(workspace: Path, log: TextIO) -> None:
++    environment = clean_environment(workspace)
++    runner = CommandRunner(environment, log)
++    source = workspace / "clean source"
++    outside = workspace / "outside source"
++    outside.mkdir()
++    copy_clean_source(source, runner)
++
++    artifacts = workspace / "artifacts"
++    runner.run(
++        [sys.executable, "-m", "build", "--no-isolation", "--outdir", str(artifacts), str(source)],
++        cwd=outside,
++    )
++    wheel, fixture, resources = verify_artifacts(source, artifacts)
++
++    runtime = workspace / "runtime environment"
++    runner.run([sys.executable, "-m", "venv", str(runtime)], cwd=outside)
++    python = venv_python(runtime)
++    runner.run([str(python), "-m", "pip", "install", str(wheel)], cwd=outside)
++    environment = environment.copy()
++    environment["VIRTUAL_ENV"] = str(runtime)
++    environment["PATH"] = os.pathsep.join((str(python.parent), environment.get("PATH", "")))
++    runner = CommandRunner(environment, log)
++    executable = shutil.which("release-notes-studio", path=str(python.parent))
++    if executable is None:
++        raise AssertionError("安装产物没有创建 release-notes-studio 命令入口。")
++
++    probe = runner.run(
++        [
++            str(python), "-I", "-c",
++            "import importlib.resources as resources\n"
++            "import json\n"
++            "from pathlib import Path\n"
++            "import sys\n"
++            "import release_notes_studio\n"
++            "root = resources.files('release_notes_studio')\n"
++            "print(json.dumps({\n"
++            "    'package_file': str(Path(release_notes_studio.__file__).resolve()),\n"
++            "    'history': json.loads(root.joinpath('first_release/history.json').read_text(encoding='utf-8')),\n"
++            "    'resources': {name: root.joinpath(name.removeprefix('release_notes_studio/')).is_file()\n"
++            "                  for name in json.loads(sys.argv[1])},\n"
++            "}, ensure_ascii=False))\n",
++            json.dumps(resources),
++        ],
++        cwd=outside,
++    )
++    installed = json.loads(probe.stdout)
++    package_file = Path(installed["package_file"]).resolve()
++    if not package_file.is_relative_to(runtime.resolve()):
++        raise AssertionError("运行环境没有使用刚安装的包。")
++    if package_file.is_relative_to(source.resolve()) or package_file.is_relative_to(ROOT.resolve()):
++        raise AssertionError("运行环境仍从源码 snapshot 或当前仓库加载包。")
++    if installed["history"] != fixture or not all(installed["resources"].values()):
++        raise AssertionError("安装后的运行资源不完整或与源码示例不同。")
++
++    demo = runner.run([executable, "demo"], cwd=outside)
++    demo_root = output_path(demo.stdout, "演示目录")
++    demo_repo = output_path(demo.stdout, "示例仓库")
++    demo_output = output_path(demo.stdout, "Markdown 文件")
++    if not demo_root.is_relative_to(Path(environment["TMPDIR"]).resolve()):
++        raise AssertionError("demo 没有使用隔离的临时目录。")
++    if not demo_repo.is_relative_to(demo_root) or not demo_output.is_relative_to(demo_root):
++        raise AssertionError("demo 返回的仓库或 Markdown 文件位于演示目录之外。")
++    from_ref, to_ref = fixture["from_ref"], fixture["to_ref"]
++    if f"版本范围：{from_ref}..{to_ref}" not in demo.stdout.splitlines():
++        raise AssertionError("demo 没有打印可复用的 Git 版本范围。")
++    tags = {commit.get("tag"): index for index, commit in enumerate(fixture["commits"])}
++    subjects = [commit["subject"] for commit in fixture["commits"]]
++    verify_range(
++        runner,
++        repo=demo_repo,
++        output=demo_output,
++        from_ref=from_ref,
++        to_ref=to_ref,
++        title=fixture["title"],
++        expected_history=subjects,
++        expected_range=subjects[tags[from_ref] + 1:tags[to_ref] + 1],
++    )
++
++    second_repo = workspace / "second repository"
++    second_history = create_second_repository(second_repo, runner)
++    second_output = outside / "第二个仓库发布说明.md"
++    title = "第二个项目 v2.1.0 发布说明"
++    runner.run(
++        [
++            executable, "generate", "v2.0.0", "v2.1.0", "--repo", str(second_repo),
++            "--title", title, "--output", str(second_output),
++        ],
++        cwd=outside,
++    )
++    verify_range(
++        runner,
++        repo=second_repo,
++        output=second_output,
++        from_ref="v2.0.0",
++        to_ref="v2.1.0",
++        title=title,
++        expected_history=second_history,
++        expected_range=second_history[1:3],
++    )
++
++
++def main() -> int:
++    temporary_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir())).resolve()
++    temporary_root.mkdir(parents=True, exist_ok=True)
++    log_directory = Path(tempfile.mkdtemp(prefix="release-notes-first-run-", dir=temporary_root))
++    log_path = log_directory / "smoke.log"
++    print(f"完整安装与运行日志保存在 {log_path}", flush=True)
++    try:
++        with log_path.open("w", encoding="utf-8") as log:
++            with tempfile.TemporaryDirectory(prefix="work-", dir=log_directory) as temporary:
++                smoke_test(Path(temporary).resolve(), log)
++    except (AssertionError, OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
++        print(f"首次安装演示冒烟验证失败，{error}\n完整日志保存在 {log_path}", file=sys.stderr)
++        return 1
++    print("首次安装演示冒烟验证通过，已验证 sdist、wheel、安装资源、演示与第二仓库的范围导出。")
++    print(f"完整安装与运行日志及生成的 Markdown 正文保存在 {log_path}")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tests/test_first_run_demo.py b/tests/test_first_run_demo.py
+new file mode 100644
+index 0000000..9a2618f
+--- /dev/null
++++ b/tests/test_first_run_demo.py
+@@ -0,0 +1,147 @@
++"""验证首次发布 demo 命令创建并保留真实 Git 仓库。"""
++
++from __future__ import annotations
++
++import os
++from pathlib import Path
++import subprocess
++import sys
++import tempfile
++import unittest
++
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++class FirstRunDemoTest(unittest.TestCase):
++    def _environment(self, temporary_directory: Path) -> dict[str, str]:
++        environment = os.environ.copy()
++        environment["PYTHONPATH"] = os.pathsep.join(
++            (str(ROOT), environment.get("PYTHONPATH", ""))
++        ).rstrip(os.pathsep)
++        environment["TMPDIR"] = str(temporary_directory)
++        environment["GIT_CONFIG_GLOBAL"] = os.devnull
++        environment["GIT_CONFIG_NOSYSTEM"] = "1"
++        return environment
++
++    @staticmethod
++    def _path_from_output(output: str, label: str) -> Path:
++        prefix = f"{label}："
++        values = [line[len(prefix):].strip() for line in output.splitlines() if line.startswith(prefix)]
++        if len(values) != 1:
++            raise AssertionError(f"缺少唯一的 {label} 输出")
++        path = Path(values[0])
++        if not path.is_absolute():
++            raise AssertionError(f"{label} 不是绝对路径")
++        return path
++
++    def test_help_and_unknown_argument_use_chinese_messages(self) -> None:
++        environment = self._environment(Path(tempfile.gettempdir()))
++        help_result = subprocess.run(
++            [sys.executable, "-m", "release_notes_studio", "demo", "--help"],
++            cwd=ROOT,
++            env=environment,
++            capture_output=True,
++            text=True,
++        )
++        self.assertEqual(help_result.returncode, 0, help_result.stderr)
++        self.assertIn("创建保留的首次发布演示仓库", help_result.stdout)
++        failed = subprocess.run(
++            [sys.executable, "-m", "release_notes_studio", "demo", "多余参数"],
++            cwd=ROOT,
++            env=environment,
++            capture_output=True,
++            text=True,
++        )
++        self.assertEqual(failed.returncode, 2)
++        self.assertIn("错误：无法识别的参数", failed.stderr)
++
++    def test_demo_keeps_repository_and_exports_only_tag_range(self) -> None:
++        with tempfile.TemporaryDirectory(prefix="first-run-demo-test-") as temporary:
++            temporary_directory = Path(temporary)
++            outside = temporary_directory / "outside"
++            outside.mkdir()
++            environment = self._environment(temporary_directory)
++            result = subprocess.run(
++                [sys.executable, "-m", "release_notes_studio", "demo"],
++                cwd=outside,
++                env=environment,
++                capture_output=True,
++                text=True,
++            )
++            self.assertEqual(result.returncode, 0, result.stderr)
++            demo_directory = self._path_from_output(result.stdout, "演示目录")
++            repository = self._path_from_output(result.stdout, "示例仓库")
++            output = self._path_from_output(result.stdout, "Markdown 文件")
++            self.assertTrue(demo_directory.is_dir())
++            self.assertTrue(repository.is_dir())
++            self.assertTrue(output.is_file())
++            self.assertTrue(repository.is_relative_to(demo_directory))
++            self.assertTrue(output.is_relative_to(demo_directory))
++            self.assertTrue(demo_directory.is_relative_to(temporary_directory))
++            self.assertIn("版本范围：v1.0.0..v1.1.0", result.stdout)
++            self.assertIn("release-notes-studio generate v1.0.0 v1.1.0", result.stdout)
++
++            git_environment = environment.copy()
++            git_environment["GIT_CONFIG_GLOBAL"] = os.devnull
++            history = subprocess.run(
++                ["git", "-C", str(repository), "log", "--reverse", "--format=%s", "HEAD"],
++                env=git_environment,
++                check=True,
++                capture_output=True,
++                text=True,
++            ).stdout.splitlines()
++            self.assertEqual(
++                history,
++                [
++                    "初始化示例仓库",
++                    "feat: 新增提交筛选",
++                    "fix: 支持含空格的路径",
++                    "docs: 完善使用说明",
++                    "feat: 后续版本内容",
++                ],
++            )
++            ranged = subprocess.run(
++                [
++                    "git", "-C", str(repository), "log", "--reverse", "--format=%s",
++                    "v1.0.0..v1.1.0",
++                ],
++                env=git_environment,
++                check=True,
++                capture_output=True,
++                text=True,
++            ).stdout.splitlines()
++            self.assertEqual(
++                ranged,
++                ["feat: 新增提交筛选", "fix: 支持含空格的路径", "docs: 完善使用说明"],
++            )
++            markdown = output.read_text(encoding="utf-8")
++            for subject in ranged:
++                self.assertIn(subject, markdown)
++            self.assertNotIn("初始化示例仓库", markdown)
++            self.assertNotIn("feat: 后续版本内容", markdown)
++            self.assertEqual(
++                subprocess.run(
++                    ["git", "-C", str(repository), "config", "--local", "--get", "commit.gpgsign"],
++                    env=git_environment,
++                    check=True,
++                    capture_output=True,
++                    text=True,
++                ).stdout.strip(),
++                "false",
++            )
++            self.assertEqual(
++                subprocess.run(
++                    ["git", "-C", str(repository), "config", "--local", "--get", "tag.gpgsign"],
++                    env=git_environment,
++                    check=True,
++                    capture_output=True,
++                    text=True,
++                ).stdout.strip(),
++                "false",
++            )
++            self.assertEqual(Path.cwd(), ROOT)
++
++
++if __name__ == "__main__":
++    unittest.main()

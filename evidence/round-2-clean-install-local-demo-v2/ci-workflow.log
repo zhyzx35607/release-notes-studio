@@ -1,0 +1,308 @@
+
+===== COMMAND: python -m pip install . =====
+error: externally-managed-environment
+
+× This environment is externally managed
+╰─> To install Python packages system-wide, try apt install
+    python3-xyz, where xyz is the package you are trying to
+    install.
+    
+    If you wish to install a non-Debian-packaged Python package,
+    create a virtual environment using python3 -m venv path/to/venv.
+    Then use path/to/venv/bin/python and path/to/venv/bin/pip. Make
+    sure you have python3-full installed.
+    
+    If you wish to install a non-Debian packaged Python application,
+    it may be easiest to use pipx install xyz, which will manage a
+    virtual environment for you. Make sure you have pipx installed.
+    
+    See /usr/share/doc/python3.12/README.venv for more information.
+
+note: If you believe this is a mistake, please contact your Python installation or OS distribution provider. You can override this, at the risk of breaking your Python installation or OS, by passing --break-system-packages.
+hint: See PEP 668 for the detailed specification.
+[exit code] 1
+
+===== LOCAL CI ENVIRONMENT ADAPTER =====
+Initial host-python `python -m pip install .` exited 1 because Debian PEP 668 marks the system interpreter externally managed.
+GitHub Actions setup-python supplies an isolated writable Python; reproduce that with a workspace-local venv, then invoke the workflow command lines unchanged.
+Python 3.12.3
+pip 24.0 from /data/factory-workspaces/auto-20261222-release-clean-install-local-demo/.tmp/ci-local-venv/lib/python3.12/site-packages/pip (python 3.12)
+
+===== COMMAND: python -m pip install . =====
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Processing /data/factory-workspaces/auto-20261222-release-clean-install-local-demo
+  Installing build dependencies: started
+  Installing build dependencies: finished with status 'done'
+  Getting requirements to build wheel: started
+  Getting requirements to build wheel: finished with status 'done'
+  Preparing metadata (pyproject.toml): started
+  Preparing metadata (pyproject.toml): finished with status 'done'
+Building wheels for collected packages: release-notes-studio
+  Building wheel for release-notes-studio (pyproject.toml): started
+  Building wheel for release-notes-studio (pyproject.toml): finished with status 'done'
+  Created wheel for release-notes-studio: filename=release_notes_studio-0.1.0-py3-none-any.whl size=212262 sha256=7b7248c94d2fcef56f8987db4f111a90074f72dd0bd32caccfe9190558df850a
+  Stored in directory: /data/goal-cache/pip/wheels/8b/89/50/5a3524a3305269ab7870077dbf05ac427eb320d7c887d1e634
+Successfully built release-notes-studio
+Installing collected packages: release-notes-studio
+Successfully installed release-notes-studio-0.1.0
+[exit code] 0
+
+===== COMMAND: python -m compileall -q release_notes_studio tests =====
+[exit code] 0
+
+===== COMMAND: python -m unittest discover -s tests -v =====
+test_web_exports_offline_widget_for_real_release_range (test_announcement_widget_smoke.AnnouncementWidgetSmokeTest.test_web_exports_offline_widget_for_real_release_range) ... ok
+test_generate_variants_renders_distinct_audiences (test_audience_variants_core.AudienceVariantsCoreTest.test_generate_variants_renders_distinct_audiences) ... ok
+test_merge_preserves_intentionally_blank_edits (test_audience_variants_core.AudienceVariantsCoreTest.test_merge_preserves_intentionally_blank_edits) ... ok
+test_merge_preserves_legacy_edits_without_a_baseline (test_audience_variants_core.AudienceVariantsCoreTest.test_merge_preserves_legacy_edits_without_a_baseline) ... ok
+test_merge_refreshes_unedited_variants_and_preserves_edits (test_audience_variants_core.AudienceVariantsCoreTest.test_merge_refreshes_unedited_variants_and_preserves_edits) ... ok
+test_cli_generates_edits_preserves_previews_and_exports_both_variants (test_audience_variants_smoke.AudienceVariantsSmokeTest.test_cli_generates_edits_preserves_previews_and_exports_both_variants) ... ok
+test_breaking_body_is_not_repeated_and_existing_step_numbers_are_kept (test_audience_views_core.AudienceViewsCoreTest.test_breaking_body_is_not_repeated_and_existing_step_numbers_are_kept) ... ok
+test_breaking_body_keeps_unstructured_upgrade_notes (test_audience_views_core.AudienceViewsCoreTest.test_breaking_body_keeps_unstructured_upgrade_notes) ... ok
+test_developer_view_marks_empty_included_categories (test_audience_views_core.AudienceViewsCoreTest.test_developer_view_marks_empty_included_categories) ... ok
+test_explicit_user_exclusion_is_respected_for_regular_items (test_audience_views_core.AudienceViewsCoreTest.test_explicit_user_exclusion_is_respected_for_regular_items) ... ok
+test_none_preserves_existing_unfiltered_user_view (test_audience_views_core.AudienceViewsCoreTest.test_none_preserves_existing_unfiltered_user_view) ... ok
+test_performance_and_maintenance_categories_map_to_audience_sections (test_audience_views_core.AudienceViewsCoreTest.test_performance_and_maintenance_categories_map_to_audience_sections) ... ok
+test_structured_editorial_fields_render_for_both_audiences (test_audience_views_core.AudienceViewsCoreTest.test_structured_editorial_fields_render_for_both_audiences) ... ok
+test_user_selection_filters_regular_items_only (test_audience_views_core.AudienceViewsCoreTest.test_user_selection_filters_regular_items_only) ... ok
+test_web_exports_both_views_from_real_commit_range (test_audience_views_smoke.AudienceViewsSmokeTest.test_web_exports_both_views_from_real_commit_range) ... ok
+test_web_reviews_real_files_and_adds_uncovered_commit_to_draft (test_changed_files_smoke.ChangedFilesSmokeTest.test_web_reviews_real_files_and_adds_uncovered_commit_to_draft) ... ok
+test_cli_converts_two_drafts_and_writes_standard_changelog (test_changelog_export_smoke.ChangelogExportSmokeTest.test_cli_converts_two_drafts_and_writes_standard_changelog) ... ok
+test_cli_sorts_unreleased_and_numeric_versions_without_modifying_drafts (test_changelog_export_smoke.ChangelogExportSmokeTest.test_cli_sorts_unreleased_and_numeric_versions_without_modifying_drafts) ... ok
+test_indented_metadata_after_bullet_is_not_exported_as_an_item (test_changelog_export_smoke.ChangelogExportSmokeTest.test_indented_metadata_after_bullet_is_not_exported_as_an_item) ... ok
+test_absolute_paths_are_rejected (test_changelog_path_scope.ChangelogPathScopeTests.test_absolute_paths_are_rejected) ... ok
+test_commit_matching_multiple_directories_is_returned_once (test_changelog_path_scope.ChangelogPathScopeTests.test_commit_matching_multiple_directories_is_returned_once) ... ok
+test_directory_match_respects_path_boundary (test_changelog_path_scope.ChangelogPathScopeTests.test_directory_match_respects_path_boundary) ... ok
+test_empty_directory_path_is_rejected (test_changelog_path_scope.ChangelogPathScopeTests.test_empty_directory_path_is_rejected) ... ok
+test_empty_path_filter_keeps_all_commits (test_changelog_path_scope.ChangelogPathScopeTests.test_empty_path_filter_keeps_all_commits) ... ok
+test_filter_keeps_source_and_breaking_change_metadata (test_changelog_path_scope.ChangelogPathScopeTests.test_filter_keeps_source_and_breaking_change_metadata) ... ok
+test_matches_commits_in_any_selected_directory (test_changelog_path_scope.ChangelogPathScopeTests.test_matches_commits_in_any_selected_directory) ... ok
+test_matches_directory_paths_containing_spaces (test_changelog_path_scope.ChangelogPathScopeTests.test_matches_directory_paths_containing_spaces) ... ok
+test_no_matching_commits_returns_an_empty_list (test_changelog_path_scope.ChangelogPathScopeTests.test_no_matching_commits_returns_an_empty_list) ... ok
+test_non_text_paths_are_rejected (test_changelog_path_scope.ChangelogPathScopeTests.test_non_text_paths_are_rejected) ... ok
+test_normalizes_relative_path_segments_and_trailing_slashes (test_changelog_path_scope.ChangelogPathScopeTests.test_normalizes_relative_path_segments_and_trailing_slashes) ... ok
+test_parent_directory_segments_are_rejected (test_changelog_path_scope.ChangelogPathScopeTests.test_parent_directory_segments_are_rejected) ... ok
+test_root_scope_does_not_skip_validation_of_later_paths (test_changelog_path_scope.ChangelogPathScopeTests.test_root_scope_does_not_skip_validation_of_later_paths) ... ok
+test_single_path_string_is_treated_as_one_directory (test_changelog_path_scope.ChangelogPathScopeTests.test_single_path_string_is_treated_as_one_directory) ... ok
+test_cli_previews_then_writes_generated_release_and_keeps_history (test_changelog_smoke.ChangelogSmokeTests.test_cli_previews_then_writes_generated_release_and_keeps_history) ... ok
+test_version_replacement_updates_ordered_body_and_writes_file (test_changelog_smoke.ChangelogSmokeTests.test_version_replacement_updates_ordered_body_and_writes_file) ... ok
+test_selected_real_commits_generate_release_without_excluded_change (test_commit_picker_smoke.CommitPickerSmokeTest.test_selected_real_commits_generate_release_without_excluded_change) ... ok
+test_cli_applies_edits_merges_duplicates_and_rejects_unknown_hashes (test_commit_range_draft.CommitRangeDraftSmokeTest.test_cli_applies_edits_merges_duplicates_and_rejects_unknown_hashes) ... ok
+test_apply_edits_accepts_legacy_entries_without_breaking_change_fields (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_apply_edits_accepts_legacy_entries_without_breaking_change_fields) ... ok
+test_apply_edits_preserves_breaking_change_fields_and_original_order (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_apply_edits_preserves_breaking_change_fields_and_original_order) ... ok
+test_apply_edits_rejects_invalid_breaking_change_field_types (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_apply_edits_rejects_invalid_breaking_change_field_types) ... ok
+test_conventional_labels_render_in_stable_category_order (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_conventional_labels_render_in_stable_category_order) ... ok
+test_exact_revert_relationship_is_exposed_without_hiding_either_entry (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_exact_revert_relationship_is_exposed_without_hiding_either_entry) ... ok
+test_merged_duplicate_titles_keep_breaking_and_migration_metadata (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_merged_duplicate_titles_keep_breaking_and_migration_metadata) ... ok
+test_missing_or_diverged_anchor_requires_range_reselection (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_missing_or_diverged_anchor_requires_range_reselection) ... ok
+test_normalizes_header_and_footer_breaking_markers (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_normalizes_header_and_footer_breaking_markers) ... ok
+test_read_draft_deduplicates_authors_and_renders_hidden_contributors (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_read_draft_deduplicates_authors_and_renders_hidden_contributors) ... ok
+test_read_unmatched_commits_requires_markdown_text (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_read_unmatched_commits_requires_markdown_text) ... ok
+test_read_unmatched_commits_returns_empty_for_an_empty_range (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_read_unmatched_commits_returns_empty_for_an_empty_range) ... ok
+test_reads_and_normalizes_commits_after_exact_hash_anchor (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_reads_and_normalizes_commits_after_exact_hash_anchor) ... ok
+test_reads_commits_between_two_git_tag_boundaries_with_traceable_hashes (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_reads_commits_between_two_git_tag_boundaries_with_traceable_hashes) ... ok
+test_reads_unmatched_commits_keeps_hidden_entries_uncovered_and_empty_text (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_reads_unmatched_commits_keeps_hidden_entries_uncovered_and_empty_text) ... ok
+test_reads_unmatched_commits_using_hashes_and_conventional_subject_lines (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_reads_unmatched_commits_using_hashes_and_conventional_subject_lines) ... ok
+test_render_markdown_normalizes_explicit_contributors_and_omits_empty_section (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_render_markdown_normalizes_explicit_contributors_and_omits_empty_section) ... ok
+test_revert_chain_requires_manual_review_for_each_revert (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_revert_chain_requires_manual_review_for_each_revert) ... ok
+test_revert_of_existing_draft_revert_requires_chain_review (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_revert_of_existing_draft_revert_requires_chain_review) ... ok
+test_revert_subject_without_one_full_hash_target_requires_manual_review (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_revert_subject_without_one_full_hash_target_requires_manual_review) ... ok
+test_revert_target_in_existing_draft_before_anchor_is_in_range (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_revert_target_in_existing_draft_before_anchor_is_in_range) ... ok
+test_revert_target_outside_range_is_not_confirmable (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_revert_target_outside_range_is_not_confirmable) ... ok
+test_same_head_returns_no_new_entries (test_commit_range_draft_core.CommitRangeDraftCoreTest.test_same_head_returns_no_new_entries) ... ok
+test_git_range_module_and_cli_merge_duplicates_and_hide_internal_commit (test_commit_range_draft_smoke.CommitRangeDraftSmokeTest.test_git_range_module_and_cli_merge_duplicates_and_hide_internal_commit) ... ok
+test_load_preview_export_and_refresh_accept_path_unions (test_commit_range_path_scope_web.CommitRangePathScopeWebTest.test_load_preview_export_and_refresh_accept_path_unions) ... ok
+test_load_refresh_and_reject_stale_anchors_without_changing_client_draft (test_commit_range_refresh_web.CommitRangeRefreshWebTest.test_load_refresh_and_reject_stale_anchors_without_changing_client_draft) ... ok
+test_json_draft_preserves_custom_entry_and_source_bytes (test_component_overview_smoke.ComponentOverviewSmokeTest.test_json_draft_preserves_custom_entry_and_source_bytes)
+JSON 草稿也能直接进入 CLI 总览，且来源文件保持不变。 ... ok
+test_web_and_cli_export_the_same_reordered_saved_drafts (test_component_overview_smoke.ComponentOverviewSmokeTest.test_web_and_cli_export_the_same_reordered_saved_drafts) ... ok
+test_cli_exports_credits_only_for_authors_in_release_range (test_contributor_credits_smoke.ContributorCreditsSmokeTest.test_cli_exports_credits_only_for_authors_in_release_range) ... ok
+test_web_selects_real_authors_and_previews_acknowledgements (test_contributor_credits_web_smoke.ContributorCreditsWebSmokeTest.test_web_selects_real_authors_and_previews_acknowledgements) ... ok
+test_demo_keeps_repository_and_exports_only_tag_range (test_first_run_demo.FirstRunDemoTest.test_demo_keeps_repository_and_exports_only_tag_range) ... ok
+test_help_and_unknown_argument_use_chinese_messages (test_first_run_demo.FirstRunDemoTest.test_help_and_unknown_argument_use_chinese_messages) ... ok
+test_api_smoke_readback_checks_repository_and_tag (test_github_release_publish_smoke.GitHubReleasePublishSmokeTest.test_api_smoke_readback_checks_repository_and_tag) ... ok
+test_cleans_up_release_when_create_response_is_interrupted (test_github_release_publish_smoke.GitHubReleasePublishSmokeTest.test_cleans_up_release_when_create_response_is_interrupted) ... ok
+test_creates_draft_from_local_tag_and_returns_release_url (test_github_release_publish_smoke.GitHubReleasePublishSmokeTest.test_creates_draft_from_local_tag_and_returns_release_url) ... ok
+test_does_not_delete_release_when_readback_does_not_match (test_github_release_publish_smoke.GitHubReleasePublishSmokeTest.test_does_not_delete_release_when_readback_does_not_match) ... ok
+test_rejects_remote_tag_that_points_to_a_different_commit (test_github_release_publish_smoke.GitHubReleasePublishSmokeTest.test_rejects_remote_tag_that_points_to_a_different_commit) ... ok
+test_web_rejects_non_boolean_draft_without_creating_release (test_github_release_publish_smoke.GitHubReleasePublishSmokeTest.test_web_rejects_non_boolean_draft_without_creating_release) ... 127.0.0.1 - - [21/Dec/2026 14:45:08] "POST /api/releases HTTP/1.1" 403 -
+127.0.0.1 - - [21/Dec/2026 14:45:08] "POST /api/releases HTTP/1.1" 400 -
+127.0.0.1 - - [21/Dec/2026 14:45:08] "POST /api/releases HTTP/1.1" 201 -
+ok
+test_web_entry_persists_two_images_and_exports_movable_bundle (test_illustrated_bundle_smoke.IllustratedBundleSmokeTest.test_web_entry_persists_two_images_and_exports_movable_bundle) ... ok
+test_exit_evidence_failure_does_not_hide_first_validation_exception (test_offline_release_html_smoke.OfflineReleaseHtmlSmokeTest.test_exit_evidence_failure_does_not_hide_first_validation_exception) ... ok
+test_resolve_chromium_executable_discovers_browser_cache (test_offline_release_html_smoke.OfflineReleaseHtmlSmokeTest.test_resolve_chromium_executable_discovers_browser_cache) ... ok
+test_resolve_chromium_executable_does_not_fallback_from_invalid_explicit_path (test_offline_release_html_smoke.OfflineReleaseHtmlSmokeTest.test_resolve_chromium_executable_does_not_fallback_from_invalid_explicit_path) ... ok
+test_resolve_chromium_executable_prefers_explicit_executable (test_offline_release_html_smoke.OfflineReleaseHtmlSmokeTest.test_resolve_chromium_executable_prefers_explicit_executable) ... ok
+test_resolve_chromium_executable_reports_missing_browser (test_offline_release_html_smoke.OfflineReleaseHtmlSmokeTest.test_resolve_chromium_executable_reports_missing_browser) ... ok
+test_run_browser_preserves_validation_error_when_context_cleanup_fails (test_offline_release_html_smoke.OfflineReleaseHtmlSmokeTest.test_run_browser_preserves_validation_error_when_context_cleanup_fails) ... 浏览器清理失败，但保留首个验收异常：模拟 context.close 失败
+ok
+test_run_browser_raises_cleanup_failure_after_successful_validation (test_offline_release_html_smoke.OfflineReleaseHtmlSmokeTest.test_run_browser_raises_cleanup_failure_after_successful_validation) ... ok
+test_run_browser_reports_all_cleanup_failures_without_replacing_validation_error (test_offline_release_html_smoke.OfflineReleaseHtmlSmokeTest.test_run_browser_reports_all_cleanup_failures_without_replacing_validation_error) ... ok
+test_空选择不会回退为整个版本范围 (test_preview_empty_selection.EmptyPreviewSelectionTest.test_空选择不会回退为整个版本范围) ... 127.0.0.1 - - [21/Dec/2026 14:45:10] "POST /api/preview HTTP/1.1" 200 -
+ok
+test_publish_uses_reviewed_title_and_body_for_local_tag (test_publish_cli_smoke.PublishCliSmokeTest.test_publish_uses_reviewed_title_and_body_for_local_tag) ... ok
+test_http_url_rejects_whitespace_in_hostname (test_reference_links_smoke.ReferenceLinksSmokeTest.test_http_url_rejects_whitespace_in_hostname) ... ok
+test_http_url_requires_a_hostname (test_reference_links_smoke.ReferenceLinksSmokeTest.test_http_url_requires_a_hostname) ... ok
+test_https_url_with_hostname_is_accepted (test_reference_links_smoke.ReferenceLinksSmokeTest.test_https_url_with_hostname_is_accepted) ... ok
+test_null_title_is_not_coerced_to_text (test_reference_links_smoke.ReferenceLinksSmokeTest.test_null_title_is_not_coerced_to_text) ... ok
+test_directory_selects_prerelease_json_and_exports_exact_body (test_release_body_cli.ReleaseBodyCliTest.test_directory_selects_prerelease_json_and_exports_exact_body) ... ok
+test_missing_version_and_source_overwrite_fail_without_changes (test_release_body_cli.ReleaseBodyCliTest.test_missing_version_and_source_overwrite_fail_without_changes) ... ok
+test_saved_json_api_returns_tag_title_and_selected_markdown (test_release_body_cli.ReleaseBodyCliTest.test_saved_json_api_returns_tag_title_and_selected_markdown) ... ok
+test_single_markdown_file_exports_original_bytes (test_release_body_cli.ReleaseBodyCliTest.test_single_markdown_file_exports_original_bytes) ... ok
+test_web_checks_git_draft_and_exports_clean_markdown (test_release_checklist_smoke.ReleaseChecklistSmokeTest.test_web_checks_git_draft_and_exports_clean_markdown) ... ok
+test_empty_range_reports_no_commits (test_release_commit_categories_cli.ReleaseCommitCategoriesCliTest.test_empty_range_reports_no_commits) ... ok
+test_generate_exports_type_scope_and_selected_changes (test_release_commit_categories_cli.ReleaseCommitCategoriesCliTest.test_generate_exports_type_scope_and_selected_changes) ... ok
+test_generate_filters_by_multiple_directories_and_defaults_to_full_repository (test_release_commit_categories_cli.ReleaseCommitCategoriesCliTest.test_generate_filters_by_multiple_directories_and_defaults_to_full_repository) ... ok
+test_generate_filters_by_repeated_types_and_shows_scope (test_release_commit_categories_cli.ReleaseCommitCategoriesCliTest.test_generate_filters_by_repeated_types_and_shows_scope) ... ok
+test_generate_help_documents_repeated_directory_filter_in_chinese (test_release_commit_categories_cli.ReleaseCommitCategoriesCliTest.test_generate_help_documents_repeated_directory_filter_in_chinese) ... ok
+test_generate_keeps_breaking_changes_at_top_when_filtered_and_exports_them (test_release_commit_categories_cli.ReleaseCommitCategoriesCliTest.test_generate_keeps_breaking_changes_at_top_when_filtered_and_exports_them) ... ok
+test_generate_reports_no_match_for_selected_type (test_release_commit_categories_cli.ReleaseCommitCategoriesCliTest.test_generate_reports_no_match_for_selected_type) ... ok
+test_generate_shows_no_breaking_change_notice_before_categories (test_release_commit_categories_cli.ReleaseCommitCategoriesCliTest.test_generate_shows_no_breaking_change_notice_before_categories) ... ok
+test_generate_type_filter_uses_conventional_type_with_custom_rules (test_release_commit_categories_cli.ReleaseCommitCategoriesCliTest.test_generate_type_filter_uses_conventional_type_with_custom_rules) ... ok
+test_invalid_range_reports_error_without_summary (test_release_commit_categories_cli.ReleaseCommitCategoriesCliTest.test_invalid_range_reports_error_without_summary) ... ok
+test_summary_groups_categories_and_shows_readable_subjects_and_short_hashes (test_release_commit_categories_cli.ReleaseCommitCategoriesCliTest.test_summary_groups_categories_and_shows_readable_subjects_and_short_hashes) ... ok
+test_preview_rejects_draft_generation_options (test_release_commit_review_cli.ReleaseCommitReviewCliTest.test_preview_rejects_draft_generation_options) ... ok
+test_preview_reports_only_unmatched_commits_and_preserves_draft (test_release_commit_review_cli.ReleaseCommitReviewCliTest.test_preview_reports_only_unmatched_commits_and_preserves_draft) ... ok
+test_preview_requires_draft_file_and_draft_file_requires_preview (test_release_commit_review_cli.ReleaseCommitReviewCliTest.test_preview_requires_draft_file_and_draft_file_requires_preview) ... ok
+test_audience_option_selects_user_markdown_for_stdout_preview (test_release_draft_diff.ReleaseDraftDiffCliTest.test_audience_option_selects_user_markdown_for_stdout_preview) ... ok
+test_default_audience_exports_readable_markdown_without_changing_drafts (test_release_draft_diff.ReleaseDraftDiffCliTest.test_default_audience_exports_readable_markdown_without_changing_drafts) ... ok
+test_directory_and_version_arguments_select_saved_drafts (test_release_draft_diff.ReleaseDraftDiffCliTest.test_directory_and_version_arguments_select_saved_drafts) ... ok
+test_identical_bodies_show_chinese_no_difference_hint (test_release_draft_diff.ReleaseDraftDiffCliTest.test_identical_bodies_show_chinese_no_difference_hint) ... ok
+test_missing_draft_fails_with_chinese_error (test_release_draft_diff.ReleaseDraftDiffCliTest.test_missing_draft_fails_with_chinese_error) ... ok
+test_same_line_content_change_is_reported_as_modified (test_release_draft_diff.ReleaseDraftDiffCliTest.test_same_line_content_change_is_reported_as_modified) ... ok
+test_saved_draft_diff_selects_audience_and_preserves_source_files (test_release_draft_diff_web.ReleaseDraftDiffWebTest.test_saved_draft_diff_selects_audience_and_preserves_source_files) ... ok
+test_editor_invocation_uses_tmpdir_and_preserves_exact_markdown (test_release_draft_edit_cli.ReleaseDraftEditCliTest.test_editor_invocation_uses_tmpdir_and_preserves_exact_markdown) ... ok
+test_invalid_saved_data_reports_chinese_error (test_release_draft_edit_cli.ReleaseDraftEditCliTest.test_invalid_saved_data_reports_chinese_error) ... ok
+test_markdown_file_selects_audience_and_export_is_byte_for_byte (test_release_draft_edit_cli.ReleaseDraftEditCliTest.test_markdown_file_selects_audience_and_export_is_byte_for_byte) ... ok
+test_release_draft_output_initializes_both_audiences (test_release_draft_edit_cli.ReleaseDraftEditCliTest.test_release_draft_output_initializes_both_audiences) ... ok
+test_edit_save_and_export_without_git (test_release_draft_edit_smoke.ReleaseDraftEditSmokeTest.test_edit_save_and_export_without_git) ... ok
+test_release_draft_filters_multiple_directories_and_reports_empty_scope (test_release_draft_path_scope_web.ReleaseDraftPathScopeWebTest.test_release_draft_filters_multiple_directories_and_reports_empty_scope) ... ok
+test_cli_exports_readable_release_from_multiple_commits (test_release_draft_smoke.ReleaseDraftSmokeTest.test_cli_exports_readable_release_from_multiple_commits) ... ok
+test_marked_release_item_exports_migration_steps_without_losing_source_content (test_release_draft_smoke.ReleaseDraftSmokeTest.test_marked_release_item_exports_migration_steps_without_losing_source_content) ... ok
+test_unmarked_release_item_keeps_migration_and_legacy_draft_still_renders (test_release_draft_smoke.ReleaseDraftSmokeTest.test_unmarked_release_item_keeps_migration_and_legacy_draft_still_renders) ... ok
+test_atomically_replaces_from_a_temporary_file_in_target_directory (test_release_draft_storage.ReleaseDraftStorageTest.test_atomically_replaces_from_a_temporary_file_in_target_directory) ... ok
+test_fields_may_be_missing_or_empty_without_normalization (test_release_draft_storage.ReleaseDraftStorageTest.test_fields_may_be_missing_or_empty_without_normalization) ... ok
+test_fields_require_string_keys (test_release_draft_storage.ReleaseDraftStorageTest.test_fields_require_string_keys) ... ok
+test_flush_failure_preserves_existing_file_and_removes_temporary_file (test_release_draft_storage.ReleaseDraftStorageTest.test_flush_failure_preserves_existing_file_and_removes_temporary_file) ... ok
+test_invalid_save_preserves_existing_file_without_creating_temporary_files (test_release_draft_storage.ReleaseDraftStorageTest.test_invalid_save_preserves_existing_file_without_creating_temporary_files) ... ok
+test_rejects_invalid_json_and_invalid_utf8 (test_release_draft_storage.ReleaseDraftStorageTest.test_rejects_invalid_json_and_invalid_utf8) ... ok
+test_rejects_malformed_documents_on_save_and_load (test_release_draft_storage.ReleaseDraftStorageTest.test_rejects_malformed_documents_on_save_and_load) ... ok
+test_replace_failure_preserves_existing_file_and_removes_temporary_file (test_release_draft_storage.ReleaseDraftStorageTest.test_replace_failure_preserves_existing_file_and_removes_temporary_file) ... ok
+test_round_trip_preserves_both_markdowns_baselines_and_fields (test_release_draft_storage.ReleaseDraftStorageTest.test_round_trip_preserves_both_markdowns_baselines_and_fields) ... ok
+test_save_creates_missing_parent_directories (test_release_draft_storage.ReleaseDraftStorageTest.test_save_creates_missing_parent_directories) ... ok
+test_unencodable_document_has_chinese_error_and_creates_no_files (test_release_draft_storage.ReleaseDraftStorageTest.test_unencodable_document_has_chinese_error_and_creates_no_files) ... ok
+test_web_exports_selected_commits_as_complete_release_markdown (test_release_draft_web_smoke.ReleaseDraftWebSmokeTest.test_web_exports_selected_commits_as_complete_release_markdown) ... ok
+test_explicit_title_overrides_template_and_default_without_template_is_unchanged (test_release_note_template_cli.ReleaseNoteTemplateCliTest.test_explicit_title_overrides_template_and_default_without_template_is_unchanged) ... ok
+test_save_list_and_template_reorders_release_title_and_category_blocks (test_release_note_template_cli.ReleaseNoteTemplateCliTest.test_save_list_and_template_reorders_release_title_and_category_blocks) ... ok
+test_classification_preserves_original_type_when_custom_rules_override_category (test_release_notes.CommitTypeFilterTests.test_classification_preserves_original_type_when_custom_rules_override_category) ... ok
+test_filters_by_selected_types_preserving_input_order (test_release_notes.CommitTypeFilterTests.test_filters_by_selected_types_preserving_input_order) ... ok
+test_rejects_unknown_type_keys (test_release_notes.CommitTypeFilterTests.test_rejects_unknown_type_keys) ... ok
+test_type_keys_map_to_existing_categories (test_release_notes.CommitTypeFilterTests.test_type_keys_map_to_existing_categories) ... ok
+test_classifies_conventional_labels_and_renders_categories_in_stable_order (test_release_notes.ReleaseNotesFlowTests.test_classifies_conventional_labels_and_renders_categories_in_stable_order) ... ok
+test_classifies_custom_rules_and_exports_selected_categories (test_release_notes.ReleaseNotesFlowTests.test_classifies_custom_rules_and_exports_selected_categories) ... ok
+test_collects_only_range_commits_and_parses_metadata (test_release_notes.ReleaseNotesFlowTests.test_collects_only_range_commits_and_parses_metadata) ... ok
+test_detects_header_and_footer_breaking_markers (test_release_notes.ReleaseNotesFlowTests.test_detects_header_and_footer_breaking_markers) ... ok
+test_complete_categorized_draft_passes (test_release_readiness.ReleaseReadinessTest.test_complete_categorized_draft_passes) ... ok
+test_complete_custom_category_without_change_section_passes (test_release_readiness.ReleaseReadinessTest.test_complete_custom_category_without_change_section_passes) ... ok
+test_empty_categorized_section_points_to_its_markdown_line (test_release_readiness.ReleaseReadinessTest.test_empty_categorized_section_points_to_its_markdown_line) ... ok
+test_empty_custom_category_without_change_section_is_reported (test_release_readiness.ReleaseReadinessTest.test_empty_custom_category_without_change_section_is_reported) ... ok
+test_get_success_and_http_404 (test_release_readiness.ReleaseReadinessTest.test_get_success_and_http_404) ... ok
+test_missing_categorized_changes_points_to_markdown_insertion_line (test_release_readiness.ReleaseReadinessTest.test_missing_categorized_changes_points_to_markdown_insertion_line) ... ok
+test_missing_source_metadata_points_to_body_line (test_release_readiness.ReleaseReadinessTest.test_missing_source_metadata_points_to_body_line) ... ok
+test_missing_target_version_is_reported (test_release_readiness.ReleaseReadinessTest.test_missing_target_version_is_reported) ... ok
+test_placeholder_target_version_is_reported (test_release_readiness.ReleaseReadinessTest.test_placeholder_target_version_is_reported) ... ok
+test_source_hash_mismatch_is_reported_at_markdown_line (test_release_readiness.ReleaseReadinessTest.test_source_hash_mismatch_is_reported_at_markdown_line) ... ok
+test_unresolved_placeholders_report_exact_markdown_lines (test_release_readiness.ReleaseReadinessTest.test_unresolved_placeholders_report_exact_markdown_lines) ... ok
+test_saved_guide_is_reloaded_and_included_in_release_export (test_release_upgrade_guide_smoke.ReleaseUpgradeGuideSmokeTest.test_saved_guide_is_reloaded_and_included_in_release_export) ... ok
+test_save_load_restart_and_validate_release_drafts (test_saved_release_draft_web.SavedReleaseDraftWebTest.test_save_load_restart_and_validate_release_drafts) ... ok
+test_generate_review_edit_and_export (test_studio_e2e.StudioEndToEndTest.test_generate_review_edit_and_export) ... ok
+test_compares_two_real_tags_and_generates_draft (test_tag_compare_smoke.TagCompareSmokeTest.test_compares_two_real_tags_and_generates_draft) ... ok
+test_empty_range_can_be_previewed_but_not_generated_as_a_draft (test_tag_compare_smoke.TagCompareSmokeTest.test_empty_range_can_be_previewed_but_not_generated_as_a_draft) ... ok
+test_draft_range_output_file_matches_preview_and_can_be_edited (test_tag_range_cli.TagRangeCliTest.test_draft_range_output_file_matches_preview_and_can_be_edited) ... ok
+test_draft_range_output_file_reports_invalid_destination_in_chinese (test_tag_range_cli.TagRangeCliTest.test_draft_range_output_file_reports_invalid_destination_in_chinese) ... ok
+test_empty_draft_range_output_file_shows_hint_without_creating_file (test_tag_range_cli.TagRangeCliTest.test_empty_draft_range_output_file_shows_hint_without_creating_file) ... ok
+test_tag_range_alias_generates_draft_with_traceable_commit_hash (test_tag_range_cli.TagRangeCliTest.test_tag_range_alias_generates_draft_with_traceable_commit_hash) ... ok
+test_unreadable_repository_has_a_chinese_error (test_tag_range_cli.TagRangeCliTest.test_unreadable_repository_has_a_chinese_error) ... ok
+test_breaking_commits_are_listed_in_upgrade_notes (test_upgrade_guide_smoke.UpgradeGuideSmokeTest.test_breaking_commits_are_listed_in_upgrade_notes) ... ok
+test_cli_generates_and_exports_guide_from_real_tags (test_upgrade_guide_smoke.UpgradeGuideSmokeTest.test_cli_generates_and_exports_guide_from_real_tags) ... ok
+test_empty_upgrade_range_has_no_generic_action_warning (test_upgrade_guide_smoke.UpgradeGuideSmokeTest.test_empty_upgrade_range_has_no_generic_action_warning) ... ok
+test_merge_range_omits_tags_not_descending_from_start (test_upgrade_guide_smoke.UpgradeGuideSmokeTest.test_merge_range_omits_tags_not_descending_from_start) ... ok
+test_release_title_and_empty_consecutive_sections_do_not_change_item_section (test_version_compare_smoke.VersionCompareSmokeTest.test_release_title_and_empty_consecutive_sections_do_not_change_item_section) ... ok
+test_saved_versions_compare_and_export_markdown (test_version_compare_smoke.VersionCompareSmokeTest.test_saved_versions_compare_and_export_markdown) ... ok
+test_web_browses_tagged_releases_and_exposes_markdown_download (test_version_timeline_smoke.VersionTimelineSmokeTest.test_web_browses_tagged_releases_and_exposes_markdown_download) ... ok
+
+----------------------------------------------------------------------
+Ran 174 tests in 89.142s
+
+OK
+显式断网（Playwright context.set_offline=True）后 file:// 预览验收通过：file:///data/factory-workspaces/auto-20261222-release-clean-install-local-demo/.tmp/tmpzgelypme/preview.html
+断网期间 HTTP(S) 请求数：0
+浏览器验收截图：/data/factory-workspaces/auto-20261222-release-clean-install-local-demo/.tmp/tmpzgelypme/evidence/artifacts/offline-release-preview.png
+[exit code] 0
+
+===== COMMAND: python scripts/smoke_current_head_ci_recovery.py =====
+当前 HEAD 恢复冒烟验证通过：真实 Git 提交已通过网页 HTTP 生成发布说明。
+[exit code] 0
+
+===== COMMAND: release-notes overview --help =====
+用法： release-notes overview [-h] [--component 组件名称 | --components 组件名称列表]
+                              [--title 标题] [--date 发布日期] [--summary 简短说明]
+                              [--order 组件顺序] [-o 输出文件]
+                              版本草稿 [版本草稿 ...]
+
+读取现有 Markdown 或 JSON 草稿，填写组件名称、排序和总览信息后导出统一版本总览。
+
+位置参数:
+  版本草稿                  组件发布草稿路径（Markdown 或 JSON），可一次指定多个文件或目录
+
+选项:
+  -h, --help            显示此帮助信息并退出
+  --component 组件名称, --component-name 组件名称
+                        按草稿顺序填写一个组件名称；可重复指定，未填写时读取草稿中的名称
+  --components 组件名称列表   用逗号分隔的一组组件名称，按草稿顺序覆盖名称（与 --component 二选一）
+  --title 标题            总览标题（默认：版本总览）
+  --date 发布日期, --release-date 发布日期
+                        总览发布日期，格式 YYYY-MM-DD（默认今天）
+  --summary 简短说明        总览顶部的简短说明
+  --order 组件顺序          组件排列顺序；填写名称或从 0 开始的序号并用逗号分隔（可重复指定）
+  -o 输出文件, --output 输出文件
+                        将总览 Markdown 写入文件（默认输出到终端预览）
+
+示例：release-notes overview drafts/client.md drafts/server.md --component "客户端"
+--component "服务端" --order 1,0 --title "产品版本总览" --output overview.md
+[exit code] 0
+
+===== COMMAND: release-notes-studio smoke --repo . =====
+冒烟验证通过：已验证真实 Git 标签范围、新增功能、修复、维护及 Markdown 文件导出；临时仓库已清理。
+[exit code] 0
+
+===== COMMAND: python -m pip install playwright =====
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Collecting playwright
+  Downloading https://mirrors.aliyun.com/pypi/packages/0b/55/27d1c79fe0f0b9d4049fa74913ae5f27cf5ffddb71d2416b17f532aed987/playwright-1.66.1-py3-none-manylinux1_x86_64.whl (54.8 MB)
+
+===== CI NETWORK RETRY ADAPTER =====
+The initial exact command spent 33 minutes downloading Playwright from the host-configured Aliyun mirror and was interrupted (session ended with code 141). Retry keeps workflow commands unchanged and overrides only PIP_INDEX_URL to the reachable Tsinghua mirror.
+PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+
+===== COMMAND: python -m pip install playwright =====
+Looking in indexes: https://pypi.tuna.tsinghua.edu.cn/simple
+Collecting playwright
+  Downloading https://pypi.tuna.tsinghua.edu.cn/packages/0b/55/27d1c79fe0f0b9d4049fa74913ae5f27cf5ffddb71d2416b17f532aed987/playwright-1.66.1-py3-none-manylinux1_x86_64.whl (54.8 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 54.8/54.8 MB 8.0 MB/s eta 0:00:00
+Collecting greenlet<4.0.0,>=3.1.1 (from playwright)
+  Downloading https://pypi.tuna.tsinghua.edu.cn/packages/66/6a/1594f3869c57c149abdb380492529e04d4c0229b5e4d79572c5bd0aaa673/greenlet-3.5.6-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl (621 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 621.4/621.4 kB 53.8 MB/s eta 0:00:00
+Installing collected packages: greenlet, playwright
+Successfully installed greenlet-3.5.6 playwright-1.66.1
+[exit code] 0
+
+===== COMMAND: python -m playwright install --with-deps chromium =====
+Installing dependencies...
+Reading package lists...
+E: Could not get lock /var/lib/apt/lists/lock. It is held by process 341279 (apt-get)
+E: Unable to lock directory /var/lib/apt/lists/
+Failed to install browsers
+Error: Installation process exited with code: 100
+[exit code] 1

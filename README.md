@@ -2,7 +2,50 @@
 
 Release Notes Studio 从本地 Git 历史生成中文发布说明、升级指南和 CHANGELOG。它提供命令行工具与本地网页工作台，适合在发布前核对版本范围、筛选提交、编辑条目，并导出可审阅的 Markdown。
 
-项目运行时没有第三方 Python 依赖。普通的本地生成、编辑和导出只需要 Python 与 Git，不需要账号或外部服务。可选的 GitHub Release 发布功能使用已有的 GitHub 凭据调用 GitHub API。
+安装完成后，`demo` 和普通的本地生成、编辑、导出可在离线环境运行，只需要本机 Python 与 Git，不需要账号或外部服务。项目没有第三方 Python 运行时依赖。可选的 GitHub Release 发布功能需要网络连接，并使用已有的 GitHub 凭据调用 GitHub API。
+
+## 快速开始
+
+### 安装
+
+需要 Python 3.10 或更高版本以及 Git 2.x 或更高版本。在源码目录运行以下命令，虚拟环境会建在系统临时目录中。
+
+```bash
+release_notes_venv="$(mktemp -d "${TMPDIR:-/tmp}/release-notes-studio-venv-XXXXXX")"
+python3 -m venv "$release_notes_venv"
+. "$release_notes_venv/bin/activate"
+python -m pip install .
+```
+
+### 一键演示
+
+安装完成后运行以下命令。可以从任意目录启动演示。
+
+```bash
+release-notes-studio demo
+```
+
+演示在系统临时目录（可用 `TMPDIR` 指定）下创建 `release-notes-demo-*`。命令会打印输入仓库的路径、版本范围和生成文件的路径，并给出下一步用于真实仓库的命令。
+
+| 项目 | 演示使用的值 |
+| --- | --- |
+| 输入仓库 | `release-notes-demo-*/repository` |
+| 版本范围 | `v1.0.0..v1.1.0` |
+| 输出文件 | `release-notes-demo-*/发布说明-v1.1.0.md` |
+
+命令退出后会保留示例仓库和 Markdown。按终端打印的路径打开生成文件，可以看到从示例提交提取的新增功能、修复和维护条目。[示例提交和核对命令](examples/first_release/README.md)
+
+### 在真实仓库生成发布说明
+
+把命令中的仓库路径、起始和目标引用、以及输出文件替换成实际值。
+
+```bash
+release-notes-studio generate v1.2.0 v1.3.0 \
+  --repo "/path/to/your/repository" \
+  --output RELEASE-v1.3.0.md
+```
+
+命令读取 `v1.2.0..v1.3.0`，起始引用为开区间端点，目标引用为闭区间端点。相对输出路径以运行命令的当前目录为准。
 
 ## 功能亮点
 
@@ -13,59 +56,6 @@ Release Notes Studio 从本地 Git 历史生成中文发布说明、升级指南
 - 保存完整 Release 草稿 JSON，之后可以脱离 Git 继续编辑、检查、比较和导出。
 - 生成升级指南、CHANGELOG、组件版本总览和包含 `metadata.json` 的发布素材包。
 - 将已经确认的 Markdown 正文创建为 GitHub Release 草稿，或在明确指定 `--publish` 后正式发布。
-
-## 环境要求和安装
-
-需要以下环境。
-
-- Python 3.10 或更高版本
-- Git 2.x 或更高版本
-- 可选的 GitHub 凭据，用于 `publish`
-
-在源码目录中安装。
-
-```bash
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install .
-```
-
-安装后有两个等价的命令行入口。
-
-```bash
-release-notes-studio --help
-release-notes --help
-```
-
-也可以不安装入口，直接运行模块。
-
-```bash
-python -m release_notes_studio --help
-```
-
-项目没有运行时依赖，安装过程不会替换 Git 或 Python 的其他组件。源码安装只读取当前工作区，生成的文件由你指定路径保存。
-
-## 最短流程
-
-### 生成一份 Markdown
-
-下面的命令读取 `v1.2.0..v1.3.0`，并把结果写入文件。
-
-```bash
-release-notes-studio generate v1.2.0 v1.3.0 --repo . \
-  --title "示例项目 v1.3.0 发布说明" \
-  --output RELEASE-v1.3.0.md
-```
-
-### 运行内置冒烟检查
-
-`smoke` 会创建临时 Git 仓库，实际运行生成和 Markdown 导出，然后自动清理临时文件。
-
-```bash
-release-notes-studio smoke --repo .
-```
-
-它适合确认当前安装可以读取 Git 范围和写出发布说明。项目中的 `scripts/` 目录还提供更细分的本地冒烟脚本，日常使用不需要安装额外服务。
 
 ## Git 范围和自动分类
 
@@ -643,6 +633,12 @@ python -m pytest -q
 
 ```bash
 python -m release_notes_studio smoke --repo .
+```
+
+在源码仓库根目录运行以下脚本，验证从干净的虚拟环境安装、在仓库外执行 `demo` 和检查生成文件的完整流程。
+
+```bash
+python3 scripts/smoke_release_first_run.py
 ```
 
 仓库中的 `scripts/` 文件按功能提供更小的验证场景，例如范围读取、分类、草稿编辑、素材包导出和 GitHub API 流程。它们会在临时目录中创建测试仓库。网页自动化脚本需要单独安装 Playwright 和浏览器，普通命令行功能不需要这些依赖。

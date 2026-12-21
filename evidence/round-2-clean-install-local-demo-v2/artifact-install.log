@@ -1,0 +1,508 @@
++ printf 'repo=%s\nwork=%s\nsource_dir=%s\noutside_dir=%s\nartifacts=%s\nvenv=%s\ntmpdir=%s\n' /data/factory-workspaces/auto-20261222-release-clean-install-local-demo /tmp/release-notes-first-run-artifacts.lQxbw3 /tmp/release-notes-first-run-artifacts.lQxbw3/clean-source /tmp/release-notes-first-run-artifacts.lQxbw3/outside-cwd /tmp/release-notes-first-run-artifacts.lQxbw3/artifacts /tmp/release-notes-first-run-artifacts.lQxbw3/venv /tmp/release-notes-first-run-artifacts.lQxbw3/tmp
+repo=/data/factory-workspaces/auto-20261222-release-clean-install-local-demo
+work=/tmp/release-notes-first-run-artifacts.lQxbw3
+source_dir=/tmp/release-notes-first-run-artifacts.lQxbw3/clean-source
+outside_dir=/tmp/release-notes-first-run-artifacts.lQxbw3/outside-cwd
+artifacts=/tmp/release-notes-first-run-artifacts.lQxbw3/artifacts
+venv=/tmp/release-notes-first-run-artifacts.lQxbw3/venv
+tmpdir=/tmp/release-notes-first-run-artifacts.lQxbw3/tmp
++ python --version
+Python 3.12.3
++ git --version
+git version 2.43.0
++ python -m pip --version
+pip 24.0 from /usr/lib/python3/dist-packages/pip (python 3.12)
++ python -m build --version
+build 1.6.1 (/usr/local/lib/python3.12/dist-packages/build)
++ python -m build --no-isolation --outdir /tmp/release-notes-first-run-artifacts.lQxbw3/artifacts /tmp/release-notes-first-run-artifacts.lQxbw3/clean-source
+* Getting build dependencies for sdist...
+running egg_info
+creating release_notes_studio.egg-info
+writing release_notes_studio.egg-info/PKG-INFO
+writing dependency_links to release_notes_studio.egg-info/dependency_links.txt
+writing entry points to release_notes_studio.egg-info/entry_points.txt
+writing top-level names to release_notes_studio.egg-info/top_level.txt
+writing manifest file 'release_notes_studio.egg-info/SOURCES.txt'
+reading manifest file 'release_notes_studio.egg-info/SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'release_notes_studio.egg-info/SOURCES.txt'
+* Building sdist...
+running sdist
+running egg_info
+writing release_notes_studio.egg-info/PKG-INFO
+writing dependency_links to release_notes_studio.egg-info/dependency_links.txt
+writing entry points to release_notes_studio.egg-info/entry_points.txt
+writing top-level names to release_notes_studio.egg-info/top_level.txt
+reading manifest file 'release_notes_studio.egg-info/SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'release_notes_studio.egg-info/SOURCES.txt'
+running check
+creating release-notes-studio-0.1.0
+creating release-notes-studio-0.1.0/examples
+creating release-notes-studio-0.1.0/examples/first_release
+creating release-notes-studio-0.1.0/release_notes_studio
+creating release-notes-studio-0.1.0/release_notes_studio.egg-info
+creating release-notes-studio-0.1.0/release_notes_studio/announcement_widget
+creating release-notes-studio-0.1.0/release_notes_studio/audience_variants
+creating release-notes-studio-0.1.0/release_notes_studio/changelog_export
+creating release-notes-studio-0.1.0/release_notes_studio/commit_picker
+creating release-notes-studio-0.1.0/release_notes_studio/commit_range_draft
+creating release-notes-studio-0.1.0/release_notes_studio/component_overview
+creating release-notes-studio-0.1.0/release_notes_studio/contributor_credits
+creating release-notes-studio-0.1.0/release_notes_studio/github_release_publish
+creating release-notes-studio-0.1.0/release_notes_studio/illustrated_bundle
+creating release-notes-studio-0.1.0/release_notes_studio/prerelease_labels
+creating release-notes-studio-0.1.0/release_notes_studio/reference_links
+creating release-notes-studio-0.1.0/release_notes_studio/release_checklist
+creating release-notes-studio-0.1.0/release_notes_studio/release_draft
+creating release-notes-studio-0.1.0/release_notes_studio/release_draft_diff
+creating release-notes-studio-0.1.0/release_notes_studio/release_note_templates
+creating release-notes-studio-0.1.0/release_notes_studio/release_readiness
+creating release-notes-studio-0.1.0/release_notes_studio/static
+creating release-notes-studio-0.1.0/release_notes_studio/tag_compare
+creating release-notes-studio-0.1.0/release_notes_studio/upgrade_guide
+creating release-notes-studio-0.1.0/release_notes_studio/version_compare
+creating release-notes-studio-0.1.0/release_notes_studio/version_timeline
+creating release-notes-studio-0.1.0/tests
+copying files to release-notes-studio-0.1.0...
+copying LICENSE -> release-notes-studio-0.1.0
+copying README.md -> release-notes-studio-0.1.0
+copying pyproject.toml -> release-notes-studio-0.1.0
+copying examples/first_release/README.md -> release-notes-studio-0.1.0/examples/first_release
+copying examples/first_release/__init__.py -> release-notes-studio-0.1.0/examples/first_release
+copying examples/first_release/history.json -> release-notes-studio-0.1.0/examples/first_release
+copying release_notes_studio/__init__.py -> release-notes-studio-0.1.0/release_notes_studio
+copying release_notes_studio/__main__.py -> release-notes-studio-0.1.0/release_notes_studio
+copying release_notes_studio/changelog.py -> release-notes-studio-0.1.0/release_notes_studio
+copying release_notes_studio/cli.py -> release-notes-studio-0.1.0/release_notes_studio
+copying release_notes_studio/core.py -> release-notes-studio-0.1.0/release_notes_studio
+copying release_notes_studio/web.py -> release-notes-studio-0.1.0/release_notes_studio
+copying release_notes_studio.egg-info/PKG-INFO -> release-notes-studio-0.1.0/release_notes_studio.egg-info
+copying release_notes_studio.egg-info/SOURCES.txt -> release-notes-studio-0.1.0/release_notes_studio.egg-info
+copying release_notes_studio.egg-info/dependency_links.txt -> release-notes-studio-0.1.0/release_notes_studio.egg-info
+copying release_notes_studio.egg-info/entry_points.txt -> release-notes-studio-0.1.0/release_notes_studio.egg-info
+copying release_notes_studio.egg-info/top_level.txt -> release-notes-studio-0.1.0/release_notes_studio.egg-info
+copying release_notes_studio/announcement_widget/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/announcement_widget
+copying release_notes_studio/announcement_widget/core.py -> release-notes-studio-0.1.0/release_notes_studio/announcement_widget
+copying release_notes_studio/audience_variants/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/audience_variants
+copying release_notes_studio/audience_variants/core.py -> release-notes-studio-0.1.0/release_notes_studio/audience_variants
+copying release_notes_studio/changelog_export/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/changelog_export
+copying release_notes_studio/changelog_export/core.py -> release-notes-studio-0.1.0/release_notes_studio/changelog_export
+copying release_notes_studio/commit_picker/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/commit_picker
+copying release_notes_studio/commit_picker/core.py -> release-notes-studio-0.1.0/release_notes_studio/commit_picker
+copying release_notes_studio/commit_range_draft/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/commit_range_draft
+copying release_notes_studio/commit_range_draft/core.py -> release-notes-studio-0.1.0/release_notes_studio/commit_range_draft
+copying release_notes_studio/component_overview/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/component_overview
+copying release_notes_studio/component_overview/core.py -> release-notes-studio-0.1.0/release_notes_studio/component_overview
+copying release_notes_studio/contributor_credits/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/contributor_credits
+copying release_notes_studio/contributor_credits/core.py -> release-notes-studio-0.1.0/release_notes_studio/contributor_credits
+copying release_notes_studio/github_release_publish/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/github_release_publish
+copying release_notes_studio/github_release_publish/core.py -> release-notes-studio-0.1.0/release_notes_studio/github_release_publish
+copying release_notes_studio/illustrated_bundle/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/illustrated_bundle
+copying release_notes_studio/illustrated_bundle/core.py -> release-notes-studio-0.1.0/release_notes_studio/illustrated_bundle
+copying release_notes_studio/prerelease_labels/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/prerelease_labels
+copying release_notes_studio/prerelease_labels/core.py -> release-notes-studio-0.1.0/release_notes_studio/prerelease_labels
+copying release_notes_studio/reference_links/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/reference_links
+copying release_notes_studio/reference_links/core.py -> release-notes-studio-0.1.0/release_notes_studio/reference_links
+copying release_notes_studio/release_checklist/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/release_checklist
+copying release_notes_studio/release_checklist/core.py -> release-notes-studio-0.1.0/release_notes_studio/release_checklist
+copying release_notes_studio/release_draft/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/release_draft
+copying release_notes_studio/release_draft/bundle_export.py -> release-notes-studio-0.1.0/release_notes_studio/release_draft
+copying release_notes_studio/release_draft/core.py -> release-notes-studio-0.1.0/release_notes_studio/release_draft
+copying release_notes_studio/release_draft_diff/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/release_draft_diff
+copying release_notes_studio/release_draft_diff/core.py -> release-notes-studio-0.1.0/release_notes_studio/release_draft_diff
+copying release_notes_studio/release_note_templates/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/release_note_templates
+copying release_notes_studio/release_note_templates/core.py -> release-notes-studio-0.1.0/release_notes_studio/release_note_templates
+copying release_notes_studio/release_readiness/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/release_readiness
+copying release_notes_studio/release_readiness/core.py -> release-notes-studio-0.1.0/release_notes_studio/release_readiness
+copying release_notes_studio/static/commit_range_draft.html -> release-notes-studio-0.1.0/release_notes_studio/static
+copying release_notes_studio/static/index.html -> release-notes-studio-0.1.0/release_notes_studio/static
+copying release_notes_studio/static/overview.html -> release-notes-studio-0.1.0/release_notes_studio/static
+copying release_notes_studio/static/timeline.html -> release-notes-studio-0.1.0/release_notes_studio/static
+copying release_notes_studio/tag_compare/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/tag_compare
+copying release_notes_studio/tag_compare/core.py -> release-notes-studio-0.1.0/release_notes_studio/tag_compare
+copying release_notes_studio/upgrade_guide/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/upgrade_guide
+copying release_notes_studio/upgrade_guide/core.py -> release-notes-studio-0.1.0/release_notes_studio/upgrade_guide
+copying release_notes_studio/version_compare/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/version_compare
+copying release_notes_studio/version_compare/core.py -> release-notes-studio-0.1.0/release_notes_studio/version_compare
+copying release_notes_studio/version_timeline/__init__.py -> release-notes-studio-0.1.0/release_notes_studio/version_timeline
+copying release_notes_studio/version_timeline/core.py -> release-notes-studio-0.1.0/release_notes_studio/version_timeline
+copying tests/test_announcement_widget_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_audience_variants_core.py -> release-notes-studio-0.1.0/tests
+copying tests/test_audience_variants_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_audience_views_core.py -> release-notes-studio-0.1.0/tests
+copying tests/test_audience_views_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_changed_files_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_changelog_export_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_changelog_path_scope.py -> release-notes-studio-0.1.0/tests
+copying tests/test_changelog_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_commit_picker_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_commit_range_draft.py -> release-notes-studio-0.1.0/tests
+copying tests/test_commit_range_draft_core.py -> release-notes-studio-0.1.0/tests
+copying tests/test_commit_range_draft_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_commit_range_path_scope_web.py -> release-notes-studio-0.1.0/tests
+copying tests/test_commit_range_refresh_web.py -> release-notes-studio-0.1.0/tests
+copying tests/test_component_overview_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_contributor_credits_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_contributor_credits_web_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_first_run_demo.py -> release-notes-studio-0.1.0/tests
+copying tests/test_github_release_publish_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_illustrated_bundle_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_offline_release_html_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_preview_empty_selection.py -> release-notes-studio-0.1.0/tests
+copying tests/test_publish_cli_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_reference_links_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_release_body_cli.py -> release-notes-studio-0.1.0/tests
+copying tests/test_release_checklist_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_release_commit_categories_cli.py -> release-notes-studio-0.1.0/tests
+copying tests/test_release_commit_review_cli.py -> release-notes-studio-0.1.0/tests
+copying tests/test_release_draft_diff.py -> release-notes-studio-0.1.0/tests
+copying tests/test_release_draft_diff_web.py -> release-notes-studio-0.1.0/tests
+copying tests/test_release_draft_edit_cli.py -> release-notes-studio-0.1.0/tests
+copying tests/test_release_draft_edit_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_release_draft_path_scope_web.py -> release-notes-studio-0.1.0/tests
+copying tests/test_release_draft_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_release_draft_storage.py -> release-notes-studio-0.1.0/tests
+copying tests/test_release_draft_web_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_release_note_template_cli.py -> release-notes-studio-0.1.0/tests
+copying tests/test_release_notes.py -> release-notes-studio-0.1.0/tests
+copying tests/test_release_readiness.py -> release-notes-studio-0.1.0/tests
+copying tests/test_release_upgrade_guide_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_saved_release_draft_web.py -> release-notes-studio-0.1.0/tests
+copying tests/test_studio_e2e.py -> release-notes-studio-0.1.0/tests
+copying tests/test_tag_compare_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_tag_range_cli.py -> release-notes-studio-0.1.0/tests
+copying tests/test_upgrade_guide_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_version_compare_smoke.py -> release-notes-studio-0.1.0/tests
+copying tests/test_version_timeline_smoke.py -> release-notes-studio-0.1.0/tests
+Writing release-notes-studio-0.1.0/setup.cfg
+Creating tar archive
+removing 'release-notes-studio-0.1.0' (and everything under it)
+* Building wheel from sdist
+* Getting build dependencies for wheel...
+running egg_info
+writing release_notes_studio.egg-info/PKG-INFO
+writing dependency_links to release_notes_studio.egg-info/dependency_links.txt
+writing entry points to release_notes_studio.egg-info/entry_points.txt
+writing top-level names to release_notes_studio.egg-info/top_level.txt
+reading manifest file 'release_notes_studio.egg-info/SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'release_notes_studio.egg-info/SOURCES.txt'
+* Building wheel...
+running bdist_wheel
+running build
+running build_py
+creating build
+creating build/lib
+creating build/lib/release_notes_studio
+copying release_notes_studio/__main__.py -> build/lib/release_notes_studio
+copying release_notes_studio/__init__.py -> build/lib/release_notes_studio
+copying release_notes_studio/cli.py -> build/lib/release_notes_studio
+copying release_notes_studio/core.py -> build/lib/release_notes_studio
+copying release_notes_studio/web.py -> build/lib/release_notes_studio
+copying release_notes_studio/changelog.py -> build/lib/release_notes_studio
+creating build/lib/release_notes_studio/audience_variants
+copying release_notes_studio/audience_variants/__init__.py -> build/lib/release_notes_studio/audience_variants
+copying release_notes_studio/audience_variants/core.py -> build/lib/release_notes_studio/audience_variants
+creating build/lib/release_notes_studio/release_draft
+copying release_notes_studio/release_draft/__init__.py -> build/lib/release_notes_studio/release_draft
+copying release_notes_studio/release_draft/core.py -> build/lib/release_notes_studio/release_draft
+copying release_notes_studio/release_draft/bundle_export.py -> build/lib/release_notes_studio/release_draft
+creating build/lib/release_notes_studio/commit_range_draft
+copying release_notes_studio/commit_range_draft/__init__.py -> build/lib/release_notes_studio/commit_range_draft
+copying release_notes_studio/commit_range_draft/core.py -> build/lib/release_notes_studio/commit_range_draft
+creating build/lib/release_notes_studio/tag_compare
+copying release_notes_studio/tag_compare/__init__.py -> build/lib/release_notes_studio/tag_compare
+copying release_notes_studio/tag_compare/core.py -> build/lib/release_notes_studio/tag_compare
+creating build/lib/release_notes_studio/release_note_templates
+copying release_notes_studio/release_note_templates/__init__.py -> build/lib/release_notes_studio/release_note_templates
+copying release_notes_studio/release_note_templates/core.py -> build/lib/release_notes_studio/release_note_templates
+creating build/lib/release_notes_studio/announcement_widget
+copying release_notes_studio/announcement_widget/__init__.py -> build/lib/release_notes_studio/announcement_widget
+copying release_notes_studio/announcement_widget/core.py -> build/lib/release_notes_studio/announcement_widget
+creating build/lib/release_notes_studio/release_checklist
+copying release_notes_studio/release_checklist/__init__.py -> build/lib/release_notes_studio/release_checklist
+copying release_notes_studio/release_checklist/core.py -> build/lib/release_notes_studio/release_checklist
+creating build/lib/release_notes_studio/prerelease_labels
+copying release_notes_studio/prerelease_labels/__init__.py -> build/lib/release_notes_studio/prerelease_labels
+copying release_notes_studio/prerelease_labels/core.py -> build/lib/release_notes_studio/prerelease_labels
+creating build/lib/release_notes_studio/illustrated_bundle
+copying release_notes_studio/illustrated_bundle/__init__.py -> build/lib/release_notes_studio/illustrated_bundle
+copying release_notes_studio/illustrated_bundle/core.py -> build/lib/release_notes_studio/illustrated_bundle
+creating build/lib/release_notes_studio/release_readiness
+copying release_notes_studio/release_readiness/__init__.py -> build/lib/release_notes_studio/release_readiness
+copying release_notes_studio/release_readiness/core.py -> build/lib/release_notes_studio/release_readiness
+creating build/lib/release_notes_studio/upgrade_guide
+copying release_notes_studio/upgrade_guide/__init__.py -> build/lib/release_notes_studio/upgrade_guide
+copying release_notes_studio/upgrade_guide/core.py -> build/lib/release_notes_studio/upgrade_guide
+creating build/lib/release_notes_studio/version_timeline
+copying release_notes_studio/version_timeline/__init__.py -> build/lib/release_notes_studio/version_timeline
+copying release_notes_studio/version_timeline/core.py -> build/lib/release_notes_studio/version_timeline
+creating build/lib/release_notes_studio/commit_picker
+copying release_notes_studio/commit_picker/__init__.py -> build/lib/release_notes_studio/commit_picker
+copying release_notes_studio/commit_picker/core.py -> build/lib/release_notes_studio/commit_picker
+creating build/lib/release_notes_studio/github_release_publish
+copying release_notes_studio/github_release_publish/__init__.py -> build/lib/release_notes_studio/github_release_publish
+copying release_notes_studio/github_release_publish/core.py -> build/lib/release_notes_studio/github_release_publish
+creating build/lib/release_notes_studio/version_compare
+copying release_notes_studio/version_compare/__init__.py -> build/lib/release_notes_studio/version_compare
+copying release_notes_studio/version_compare/core.py -> build/lib/release_notes_studio/version_compare
+creating build/lib/release_notes_studio/reference_links
+copying release_notes_studio/reference_links/__init__.py -> build/lib/release_notes_studio/reference_links
+copying release_notes_studio/reference_links/core.py -> build/lib/release_notes_studio/reference_links
+creating build/lib/release_notes_studio/contributor_credits
+copying release_notes_studio/contributor_credits/__init__.py -> build/lib/release_notes_studio/contributor_credits
+copying release_notes_studio/contributor_credits/core.py -> build/lib/release_notes_studio/contributor_credits
+creating build/lib/release_notes_studio/component_overview
+copying release_notes_studio/component_overview/__init__.py -> build/lib/release_notes_studio/component_overview
+copying release_notes_studio/component_overview/core.py -> build/lib/release_notes_studio/component_overview
+creating build/lib/release_notes_studio/release_draft_diff
+copying release_notes_studio/release_draft_diff/__init__.py -> build/lib/release_notes_studio/release_draft_diff
+copying release_notes_studio/release_draft_diff/core.py -> build/lib/release_notes_studio/release_draft_diff
+creating build/lib/release_notes_studio/changelog_export
+copying release_notes_studio/changelog_export/__init__.py -> build/lib/release_notes_studio/changelog_export
+copying release_notes_studio/changelog_export/core.py -> build/lib/release_notes_studio/changelog_export
+creating build/lib/release_notes_studio/first_release
+copying examples/first_release/__init__.py -> build/lib/release_notes_studio/first_release
+running egg_info
+writing release_notes_studio.egg-info/PKG-INFO
+writing dependency_links to release_notes_studio.egg-info/dependency_links.txt
+writing entry points to release_notes_studio.egg-info/entry_points.txt
+writing top-level names to release_notes_studio.egg-info/top_level.txt
+reading manifest file 'release_notes_studio.egg-info/SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'release_notes_studio.egg-info/SOURCES.txt'
+creating build/lib/release_notes_studio/static
+copying release_notes_studio/static/index.html -> build/lib/release_notes_studio/static
+copying release_notes_studio/static/commit_range_draft.html -> build/lib/release_notes_studio/static
+copying release_notes_studio/static/timeline.html -> build/lib/release_notes_studio/static
+copying release_notes_studio/static/overview.html -> build/lib/release_notes_studio/static
+copying examples/first_release/README.md -> build/lib/release_notes_studio/first_release
+copying examples/first_release/history.json -> build/lib/release_notes_studio/first_release
+installing to build/bdist.linux-x86_64/wheel
+running install
+running install_lib
+creating build/bdist.linux-x86_64
+creating build/bdist.linux-x86_64/wheel
+creating build/bdist.linux-x86_64/wheel/release_notes_studio
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/audience_variants
+copying build/lib/release_notes_studio/audience_variants/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/audience_variants
+copying build/lib/release_notes_studio/audience_variants/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/audience_variants
+copying build/lib/release_notes_studio/__main__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/release_draft
+copying build/lib/release_notes_studio/release_draft/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/release_draft
+copying build/lib/release_notes_studio/release_draft/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/release_draft
+copying build/lib/release_notes_studio/release_draft/bundle_export.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/release_draft
+copying build/lib/release_notes_studio/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/commit_range_draft
+copying build/lib/release_notes_studio/commit_range_draft/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/commit_range_draft
+copying build/lib/release_notes_studio/commit_range_draft/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/commit_range_draft
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/static
+copying build/lib/release_notes_studio/static/index.html -> build/bdist.linux-x86_64/wheel/release_notes_studio/static
+copying build/lib/release_notes_studio/static/commit_range_draft.html -> build/bdist.linux-x86_64/wheel/release_notes_studio/static
+copying build/lib/release_notes_studio/static/timeline.html -> build/bdist.linux-x86_64/wheel/release_notes_studio/static
+copying build/lib/release_notes_studio/static/overview.html -> build/bdist.linux-x86_64/wheel/release_notes_studio/static
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/tag_compare
+copying build/lib/release_notes_studio/tag_compare/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/tag_compare
+copying build/lib/release_notes_studio/tag_compare/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/tag_compare
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/release_note_templates
+copying build/lib/release_notes_studio/release_note_templates/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/release_note_templates
+copying build/lib/release_notes_studio/release_note_templates/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/release_note_templates
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/announcement_widget
+copying build/lib/release_notes_studio/announcement_widget/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/announcement_widget
+copying build/lib/release_notes_studio/announcement_widget/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/announcement_widget
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/release_checklist
+copying build/lib/release_notes_studio/release_checklist/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/release_checklist
+copying build/lib/release_notes_studio/release_checklist/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/release_checklist
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/prerelease_labels
+copying build/lib/release_notes_studio/prerelease_labels/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/prerelease_labels
+copying build/lib/release_notes_studio/prerelease_labels/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/prerelease_labels
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/illustrated_bundle
+copying build/lib/release_notes_studio/illustrated_bundle/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/illustrated_bundle
+copying build/lib/release_notes_studio/illustrated_bundle/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/illustrated_bundle
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/release_readiness
+copying build/lib/release_notes_studio/release_readiness/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/release_readiness
+copying build/lib/release_notes_studio/release_readiness/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/release_readiness
+copying build/lib/release_notes_studio/cli.py -> build/bdist.linux-x86_64/wheel/release_notes_studio
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/upgrade_guide
+copying build/lib/release_notes_studio/upgrade_guide/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/upgrade_guide
+copying build/lib/release_notes_studio/upgrade_guide/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/upgrade_guide
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/version_timeline
+copying build/lib/release_notes_studio/version_timeline/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/version_timeline
+copying build/lib/release_notes_studio/version_timeline/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/version_timeline
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/commit_picker
+copying build/lib/release_notes_studio/commit_picker/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/commit_picker
+copying build/lib/release_notes_studio/commit_picker/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/commit_picker
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/github_release_publish
+copying build/lib/release_notes_studio/github_release_publish/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/github_release_publish
+copying build/lib/release_notes_studio/github_release_publish/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/github_release_publish
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/first_release
+copying build/lib/release_notes_studio/first_release/history.json -> build/bdist.linux-x86_64/wheel/release_notes_studio/first_release
+copying build/lib/release_notes_studio/first_release/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/first_release
+copying build/lib/release_notes_studio/first_release/README.md -> build/bdist.linux-x86_64/wheel/release_notes_studio/first_release
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/version_compare
+copying build/lib/release_notes_studio/version_compare/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/version_compare
+copying build/lib/release_notes_studio/version_compare/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/version_compare
+copying build/lib/release_notes_studio/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/reference_links
+copying build/lib/release_notes_studio/reference_links/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/reference_links
+copying build/lib/release_notes_studio/reference_links/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/reference_links
+copying build/lib/release_notes_studio/web.py -> build/bdist.linux-x86_64/wheel/release_notes_studio
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/contributor_credits
+copying build/lib/release_notes_studio/contributor_credits/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/contributor_credits
+copying build/lib/release_notes_studio/contributor_credits/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/contributor_credits
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/component_overview
+copying build/lib/release_notes_studio/component_overview/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/component_overview
+copying build/lib/release_notes_studio/component_overview/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/component_overview
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/release_draft_diff
+copying build/lib/release_notes_studio/release_draft_diff/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/release_draft_diff
+copying build/lib/release_notes_studio/release_draft_diff/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/release_draft_diff
+creating build/bdist.linux-x86_64/wheel/release_notes_studio/changelog_export
+copying build/lib/release_notes_studio/changelog_export/__init__.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/changelog_export
+copying build/lib/release_notes_studio/changelog_export/core.py -> build/bdist.linux-x86_64/wheel/release_notes_studio/changelog_export
+copying build/lib/release_notes_studio/changelog.py -> build/bdist.linux-x86_64/wheel/release_notes_studio
+running install_egg_info
+Copying release_notes_studio.egg-info to build/bdist.linux-x86_64/wheel/release_notes_studio-0.1.0.egg-info
+running install_scripts
+creating build/bdist.linux-x86_64/wheel/release_notes_studio-0.1.0.dist-info/WHEEL
+creating '/tmp/release-notes-first-run-artifacts.lQxbw3/artifacts/.tmp-0c18vbj4/release_notes_studio-0.1.0-py3-none-any.whl' and adding 'build/bdist.linux-x86_64/wheel' to it
+adding 'release_notes_studio/__init__.py'
+adding 'release_notes_studio/__main__.py'
+adding 'release_notes_studio/changelog.py'
+adding 'release_notes_studio/cli.py'
+adding 'release_notes_studio/core.py'
+adding 'release_notes_studio/web.py'
+adding 'release_notes_studio/announcement_widget/__init__.py'
+adding 'release_notes_studio/announcement_widget/core.py'
+adding 'release_notes_studio/audience_variants/__init__.py'
+adding 'release_notes_studio/audience_variants/core.py'
+adding 'release_notes_studio/changelog_export/__init__.py'
+adding 'release_notes_studio/changelog_export/core.py'
+adding 'release_notes_studio/commit_picker/__init__.py'
+adding 'release_notes_studio/commit_picker/core.py'
+adding 'release_notes_studio/commit_range_draft/__init__.py'
+adding 'release_notes_studio/commit_range_draft/core.py'
+adding 'release_notes_studio/component_overview/__init__.py'
+adding 'release_notes_studio/component_overview/core.py'
+adding 'release_notes_studio/contributor_credits/__init__.py'
+adding 'release_notes_studio/contributor_credits/core.py'
+adding 'release_notes_studio/first_release/README.md'
+adding 'release_notes_studio/first_release/__init__.py'
+adding 'release_notes_studio/first_release/history.json'
+adding 'release_notes_studio/github_release_publish/__init__.py'
+adding 'release_notes_studio/github_release_publish/core.py'
+adding 'release_notes_studio/illustrated_bundle/__init__.py'
+adding 'release_notes_studio/illustrated_bundle/core.py'
+adding 'release_notes_studio/prerelease_labels/__init__.py'
+adding 'release_notes_studio/prerelease_labels/core.py'
+adding 'release_notes_studio/reference_links/__init__.py'
+adding 'release_notes_studio/reference_links/core.py'
+adding 'release_notes_studio/release_checklist/__init__.py'
+adding 'release_notes_studio/release_checklist/core.py'
+adding 'release_notes_studio/release_draft/__init__.py'
+adding 'release_notes_studio/release_draft/bundle_export.py'
+adding 'release_notes_studio/release_draft/core.py'
+adding 'release_notes_studio/release_draft_diff/__init__.py'
+adding 'release_notes_studio/release_draft_diff/core.py'
+adding 'release_notes_studio/release_note_templates/__init__.py'
+adding 'release_notes_studio/release_note_templates/core.py'
+adding 'release_notes_studio/release_readiness/__init__.py'
+adding 'release_notes_studio/release_readiness/core.py'
+adding 'release_notes_studio/static/commit_range_draft.html'
+adding 'release_notes_studio/static/index.html'
+adding 'release_notes_studio/static/overview.html'
+adding 'release_notes_studio/static/timeline.html'
+adding 'release_notes_studio/tag_compare/__init__.py'
+adding 'release_notes_studio/tag_compare/core.py'
+adding 'release_notes_studio/upgrade_guide/__init__.py'
+adding 'release_notes_studio/upgrade_guide/core.py'
+adding 'release_notes_studio/version_compare/__init__.py'
+adding 'release_notes_studio/version_compare/core.py'
+adding 'release_notes_studio/version_timeline/__init__.py'
+adding 'release_notes_studio/version_timeline/core.py'
+adding 'release_notes_studio-0.1.0.dist-info/LICENSE'
+adding 'release_notes_studio-0.1.0.dist-info/METADATA'
+adding 'release_notes_studio-0.1.0.dist-info/WHEEL'
+adding 'release_notes_studio-0.1.0.dist-info/entry_points.txt'
+adding 'release_notes_studio-0.1.0.dist-info/top_level.txt'
+adding 'release_notes_studio-0.1.0.dist-info/RECORD'
+removing build/bdist.linux-x86_64/wheel
+Successfully built release-notes-studio-0.1.0.tar.gz and release_notes_studio-0.1.0-py3-none-any.whl
++ printf '\nSHA256SUMS\n'
+
+SHA256SUMS
++ sha256sum /tmp/release-notes-first-run-artifacts.lQxbw3/artifacts/release-notes-studio-0.1.0.tar.gz /tmp/release-notes-first-run-artifacts.lQxbw3/artifacts/release_notes_studio-0.1.0-py3-none-any.whl
+d8816699e013bb5156215b41d798d800278fa59fd0c3fec56490744dc15162d1  /tmp/release-notes-first-run-artifacts.lQxbw3/artifacts/release-notes-studio-0.1.0.tar.gz
+1cbf9845e4b16728fbb869d03ee3689de2b269566280c232de87e04af4370e21  /tmp/release-notes-first-run-artifacts.lQxbw3/artifacts/release_notes_studio-0.1.0-py3-none-any.whl
++ printf '\nARTIFACTS\n'
+
+ARTIFACTS
++ find /tmp/release-notes-first-run-artifacts.lQxbw3/artifacts -maxdepth 1 -type f -printf '%f\n'
++ sort
+release-notes-studio-0.1.0.tar.gz
+release_notes_studio-0.1.0-py3-none-any.whl
++ python -m venv /tmp/release-notes-first-run-artifacts.lQxbw3/venv
++ export TMPDIR=/tmp/release-notes-first-run-artifacts.lQxbw3/tmp TMP=/tmp/release-notes-first-run-artifacts.lQxbw3/tmp TEMP=/tmp/release-notes-first-run-artifacts.lQxbw3/tmp PYTHONNOUSERSITE=1 PIP_CONFIG_FILE=/dev/null PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_INPUT=1 PIP_PROGRESS_BAR=off PIP_NO_COLOR=1 NO_COLOR=1
++ TMPDIR=/tmp/release-notes-first-run-artifacts.lQxbw3/tmp
++ TMP=/tmp/release-notes-first-run-artifacts.lQxbw3/tmp
++ TEMP=/tmp/release-notes-first-run-artifacts.lQxbw3/tmp
++ PYTHONNOUSERSITE=1
++ PIP_CONFIG_FILE=/dev/null
++ PIP_DISABLE_PIP_VERSION_CHECK=1
++ PIP_NO_INPUT=1
++ PIP_PROGRESS_BAR=off
++ PIP_NO_COLOR=1
++ NO_COLOR=1
++ /tmp/release-notes-first-run-artifacts.lQxbw3/venv/bin/python -m pip install /tmp/release-notes-first-run-artifacts.lQxbw3/artifacts/release_notes_studio-0.1.0-py3-none-any.whl
+Processing /tmp/release-notes-first-run-artifacts.lQxbw3/artifacts/release_notes_studio-0.1.0-py3-none-any.whl
+Installing collected packages: release-notes-studio
+Successfully installed release-notes-studio-0.1.0
++ printf '\nINSTALLED_PACKAGE\n'
+
+INSTALLED_PACKAGE
++ /tmp/release-notes-first-run-artifacts.lQxbw3/venv/bin/python -I -c 'import release_notes_studio; from pathlib import Path; print(Path(release_notes_studio.__file__).resolve())'
+/tmp/release-notes-first-run-artifacts.lQxbw3/venv/lib/python3.12/site-packages/release_notes_studio/__init__.py
++ printf '\nREADME_DEMO_COMMAND\n'
+
+README_DEMO_COMMAND
++ cd /tmp/release-notes-first-run-artifacts.lQxbw3/outside-cwd
++ . /tmp/release-notes-first-run-artifacts.lQxbw3/venv/bin/activate
+++ deactivate nondestructive
+++ '[' -n '' ']'
+++ '[' -n '' ']'
+++ hash -r
+++ '[' -n '' ']'
+++ unset VIRTUAL_ENV
+++ unset VIRTUAL_ENV_PROMPT
+++ '[' '!' nondestructive = nondestructive ']'
+++ '[' linux-gnu = cygwin ']'
+++ '[' linux-gnu = msys ']'
+++ export VIRTUAL_ENV=/tmp/release-notes-first-run-artifacts.lQxbw3/venv
+++ VIRTUAL_ENV=/tmp/release-notes-first-run-artifacts.lQxbw3/venv
+++ _OLD_VIRTUAL_PATH=/usr/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/root/.codex/tmp/arg0-linux/codex-arg06q3qzk:/root/.cargo/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
+++ PATH=/tmp/release-notes-first-run-artifacts.lQxbw3/venv/bin:/usr/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/root/.codex/tmp/arg0-linux/codex-arg06q3qzk:/root/.cargo/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
+++ export PATH
+++ '[' -n '' ']'
+++ '[' -z '' ']'
+++ _OLD_VIRTUAL_PS1=
+++ PS1='(venv) '
+++ export PS1
+++ VIRTUAL_ENV_PROMPT='(venv) '
+++ export VIRTUAL_ENV_PROMPT
+++ hash -r
++ release-notes-studio demo
+发布说明已导出：/tmp/release-notes-first-run-artifacts.lQxbw3/tmp/release-notes-demo-jmupst1k/发布说明-v1.1.0.md（读取 3 条提交（原始 Git 提交范围）；目录筛选后 3 条）
+演示目录：/tmp/release-notes-first-run-artifacts.lQxbw3/tmp/release-notes-demo-jmupst1k
+示例仓库：/tmp/release-notes-first-run-artifacts.lQxbw3/tmp/release-notes-demo-jmupst1k/repository
+版本范围：v1.0.0..v1.1.0
+Markdown 文件：/tmp/release-notes-first-run-artifacts.lQxbw3/tmp/release-notes-demo-jmupst1k/发布说明-v1.1.0.md
+演示目录已保留，便于查看示例仓库和生成的 Markdown。
+下一步：在真实仓库运行：
+release-notes-studio generate v1.0.0 v1.1.0 --repo /path/to/repository --output RELEASE-v1.1.0.md
++ printf '\nDEMO_DIRECTORY_CONTENTS\n'
+
+DEMO_DIRECTORY_CONTENTS
++ sort
++ find /tmp/release-notes-first-run-artifacts.lQxbw3/tmp -maxdepth 3 -type f -print
+/tmp/release-notes-first-run-artifacts.lQxbw3/tmp/release-notes-demo-jmupst1k/repository/README.md
+/tmp/release-notes-first-run-artifacts.lQxbw3/tmp/release-notes-demo-jmupst1k/发布说明-v1.1.0.md
