@@ -11,7 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      TMPDIR: ${{ github.workspace }}/.tmp
+      TMPDIR: /tmp
+      RELEASE_OFFLINE_HTML_EVIDENCE_DIR: ${{ github.workspace }}/.tmp
     permissions:
       contents: read
     steps:

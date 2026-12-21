@@ -346,15 +346,16 @@ def verify(evidence: Path, verification: dict) -> None:
 
 
 def main() -> int:
-    temporary_root = Path(os.environ.get("TMPDIR") or tempfile.gettempdir()).expanduser().resolve()
+    temporary_root = Path(
+        os.environ.get("RELEASE_OFFLINE_HTML_EVIDENCE_DIR")
+        or os.environ.get("TMPDIR")
+        or tempfile.gettempdir()
+    ).expanduser().resolve()
     temporary_root.mkdir(parents=True, exist_ok=True)
     evidence = Path(tempfile.mkdtemp(prefix="release-offline-html-", dir=temporary_root))
-    relative_evidence = evidence.relative_to(ROOT)
-    os.environ["TMPDIR"] = str(relative_evidence / "tmp")
-    os.environ["XDG_CACHE_HOME"] = str(relative_evidence / "cache")
+    os.environ["XDG_CACHE_HOME"] = str(evidence / "cache")
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, (str(ROOT), os.environ.get("PYTHONPATH", ""))))
-    Path(os.environ["TMPDIR"]).mkdir()
     sys.dont_write_bytecode = True
     verification = {"command": "python3 scripts/smoke_offline_release_html.py", "checks": {}}
     exit_code = 0

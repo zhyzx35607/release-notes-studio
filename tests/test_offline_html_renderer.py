@@ -151,8 +151,7 @@ class OfflineHtmlRendererTests(unittest.TestCase):
 @unittest.skipUnless(CHROMIUM, "未找到可复用的 Chromium，跳过浏览器渲染验证")
 class OfflineHtmlBrowserTests(unittest.TestCase):
     def render_in_browser(self, source: str, *, serve_http: bool = False) -> tuple[str, ParsedDocument]:
-        temporary_root = ROOT / ".tmp"
-        temporary_root.mkdir(exist_ok=True)
+        temporary_root = Path(tempfile.gettempdir())
         with (
             tempfile.TemporaryDirectory(
                 prefix="release-offline-renderer-", dir=temporary_root
@@ -160,8 +159,7 @@ class OfflineHtmlBrowserTests(unittest.TestCase):
             ExitStack() as cleanup,
         ):
             temporary = Path(temporary_directory)
-            relative_temporary = temporary.relative_to(ROOT)
-            chromium_temporary = relative_temporary / "chromium-tmp"
+            chromium_temporary = temporary / "chromium-tmp"
             chromium_temporary.mkdir()
             html_path = temporary / "离线发布说明.html"
             html_path.write_text(source, encoding="utf-8")
@@ -177,7 +175,7 @@ class OfflineHtmlBrowserTests(unittest.TestCase):
                 document_url = f"http://127.0.0.1:{server.server_port}/{quote(html_path.name)}"
             environment = os.environ.copy()
             environment["TMPDIR"] = str(chromium_temporary)
-            environment["XDG_CACHE_HOME"] = str(relative_temporary / "cache")
+            environment["XDG_CACHE_HOME"] = str(temporary / "cache")
             result = subprocess.run(
                 [
                     CHROMIUM,
@@ -187,7 +185,7 @@ class OfflineHtmlBrowserTests(unittest.TestCase):
                     "--disable-dev-shm-usage",
                     "--disable-background-networking",
                     "--no-first-run",
-                    f"--user-data-dir={relative_temporary / 'profile'}",
+                    f"--user-data-dir={temporary / 'profile'}",
                     "--dump-dom",
                     document_url,
                 ],
