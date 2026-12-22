@@ -171,6 +171,26 @@ release-notes-studio commit-summary v1.2.0 v1.3.0 --repo .
 
 它同样接受 `--rules`。命令只读 Git 历史，不写草稿文件。
 
+## `multi-format` 同时导出摘要和发布页
+
+`multi-format` 一次读取并分类 Git 版本范围，同时写出便于审阅的终端风格分类摘要和可用于发布页的 Markdown。两个输出来自同一批提交，避免分别运行摘要和 Markdown 命令时范围或分类不一致。
+
+```text
+release-notes-studio multi-format 起始版本 目标版本 --repo 仓库路径 --markdown-output 发布页Markdown文件
+```
+
+例如：
+
+```bash
+release-notes-studio multi-format v1.2.0 v1.3.0 \
+  --repo . \
+  --markdown-output RELEASE-v1.3.0.md
+```
+
+终端摘要直接打印到标准输出，按新增功能、修复、性能优化、维护变更和其他变更分组；发布页 Markdown 写入 `--markdown-output` 指定的文件。范围沿用 `起始版本..目标版本` 语义：不包含起始引用，包含目标引用。两种输出由同一次范围读取生成，包含相同的范围提交；如果本地配置了可识别的 GitHub `origin`，两种输出中的提交短哈希都会链接到对应来源提交，否则显示普通短哈希。链接根据本地 Git 配置生成，不会为了导出访问远程。
+
+可运行的合成仓库示例会导出并核对两种格式：[多格式发布说明示例](examples/multi_format_release/README.md)。
+
 ## `draft-range` 逐条编辑范围草稿
 
 `draft-range` 生成带有逐条提交信息的草稿，可以按完整提交哈希修改标题、分类或隐藏条目。`tag-range` 是同一命令的别名。
@@ -728,6 +748,8 @@ python scripts/smoke_current_head_ci_recovery.py
 release-notes overview --help
 release-notes-studio smoke --repo .
 python scripts/smoke_release_source_links.py
+python scripts/smoke_release_multi_format.py
+python scripts/smoke_release_reverted_changes.py
 python scripts/smoke_release_merge_range.py
 
 python -m pip install playwright

@@ -772,7 +772,9 @@ def filter_commits_by_paths(
     return filtered
 
 
-def render_commit_summary(commits: Sequence[Mapping[str, Any]]) -> str:
+def render_commit_summary(
+    commits: Sequence[Mapping[str, Any]], *, link_sources: bool = False
+) -> str:
     """按固定分类顺序渲染简洁的提交摘要，不修改原始提交字段。"""
     categories = ("新增功能", "修复", "性能优化", "维护变更", "其他变更")
     grouped: dict[str, list[Mapping[str, Any]]] = {category: [] for category in categories}
@@ -797,7 +799,13 @@ def render_commit_summary(commits: Sequence[Mapping[str, Any]]) -> str:
             if not short_hash:
                 source_hash = str(commit.get("hash") or commit.get("source_hash") or "").strip()
                 short_hash = source_hash[:7]
-            suffix = f" (`{short_hash}`)" if short_hash else ""
+            commit_url = str(commit.get("commit_url") or "").strip()
+            source_reference = (
+                f"[{short_hash}]({commit_url})"
+                if link_sources and short_hash and commit_url
+                else f"`{short_hash}`"
+            )
+            suffix = f" ({source_reference})" if short_hash else ""
             lines.append(f"- {subject}{suffix}")
         lines.append("")
 
