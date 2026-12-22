@@ -419,6 +419,25 @@ release-notes-studio audiences v1.2.0 v1.3.0 --repo . \
 
 `--export-dir` 目录会生成两个文件，`user.md` 是用户版，`developer.md` 是开发者版。使用 `--preview both` 可以在终端同时预览这两个版本。
 
+### 受众预览烟测
+
+需要直接为发布页面准备某一种读者版本时，可以在正式 `release` 入口指定 `--audience user` 或 `--audience developer`。每次命令生成一个版本；省略 `--output` 时在终端预览，指定 `--output` 可导出 Markdown，配合 `--preview` 可同时预览和导出。该模式从 Git 提交分类生成精简内容，不含完整 Release 草稿中的摘要、安装或下载元数据，因此不能与 `--body-file`、`--template`、完整草稿元数据选项或 `--draft-output` 混用；需要保存和编辑双版本时继续使用上面的 `audiences` 命令。
+
+```bash
+release-notes-studio release v1.2.0 v1.3.0 --repo . \
+  --audience user --output dist/release-v1.3.0-user.md --preview
+release-notes-studio release v1.2.0 v1.3.0 --repo . \
+  --audience developer --output dist/release-v1.3.0-developer.md --preview
+```
+
+`examples/audience_preview/` 提供本地合成 Git 仓库生成器和命令示例。独立烟测会在临时目录调用生成器，再通过正式 `release --audience` 入口分别预览和导出用户版、开发者版，并核对预览、Markdown 文件以及内部重构条目的可见性。
+
+在仓库根目录执行：
+
+```bash
+python scripts/smoke_release_audience_preview.py
+```
+
 ## 升级指南
 
 `upgrade` 从两个 Git 引用生成独立的升级指南。
@@ -673,6 +692,7 @@ python -m unittest discover -s tests -v
 python scripts/smoke_current_head_ci_recovery.py
 release-notes overview --help
 release-notes-studio smoke --repo .
+python scripts/smoke_release_merge_range.py
 
 python -m pip install playwright
 python -m playwright install --with-deps chromium
@@ -695,6 +715,7 @@ python scripts/smoke_release_readiness.py
 python scripts/smoke_audience_editions.py
 python scripts/smoke_audience_release_notes.py
 python scripts/smoke_release_audience_versions.py
+python scripts/smoke_release_audience_preview.py
 python scripts/smoke_github_release_body.py
 python scripts/smoke_github_release_draft.py
 python scripts/smoke_release_note_templates.py

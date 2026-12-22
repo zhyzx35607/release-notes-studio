@@ -266,6 +266,90 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
             self.assertIn("## 升级指南", manual_markdown)
             self.assertIn("python migrate.py", manual_markdown)
 
+    def test_github_release_draft_alias_exports_github_page_markdown(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary_directory:
+            temp_path = Path(temporary_directory)
+            repo = temp_path / "示例项目"
+            repo.mkdir()
+
+            def git(*args: str) -> None:
+                subprocess.run(
+                    ["git", *args],
+                    cwd=repo,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+
+            git("init", "-q")
+            git("config", "user.name", "GitHub Release 测试")
+            git("config", "user.email", "github-release-smoke@example.invalid")
+            (repo / "CHANGELOG.md").write_text("初始版本\n", encoding="utf-8")
+            git("add", "CHANGELOG.md")
+            git("commit", "-qm", "建立基线")
+            git("tag", "v1.0.0")
+
+            (repo / "CHANGELOG.md").write_text("支持批量导出\n", encoding="utf-8")
+            git("commit", "-qam", "feat: 新增批量导出")
+            (repo / "CHANGELOG.md").write_text("支持批量导出\n修复空响应\n", encoding="utf-8")
+            git("commit", "-qam", "fix: 修复空响应")
+            git("tag", "v2.0.0")
+
+            (repo / "CHANGELOG.md").write_text("支持批量导出\n修复空响应\n发布后调整\n", encoding="utf-8")
+            git("commit", "-qam", "chore: 发布后调整")
+
+            output_path = temp_path / "github-release.md"
+            environment = os.environ.copy()
+            environment["PYTHONPATH"] = os.pathsep.join(
+                part for part in (str(ROOT), environment.get("PYTHONPATH", "")) if part
+            )
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "release_notes_studio",
+                    "github-release-draft",
+                    "v1.0.0",
+                    "v2.0.0",
+                    "--repo",
+                    str(repo),
+                    "--project",
+                    "示例项目",
+                    "--title",
+                    "示例项目 2.0.0 发布说明",
+                    "--installation",
+                    "升级前请备份数据库。",
+                    "--output",
+                    str(output_path),
+                ],
+                cwd=ROOT,
+                env=environment,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), f"Release 草稿已导出：{output_path}")
+            self.assertTrue(output_path.is_file())
+            markdown = output_path.read_text(encoding="utf-8")
+            for expected in (
+                "# 示例项目 2.0.0 发布说明",
+                "## 变更内容",
+                "## 升级提示",
+                "升级前请备份数据库。",
+                "新增批量导出",
+                "修复空响应",
+            ):
+                self.assertIn(expected, markdown)
+            for excluded in (
+                "**发布日期：**",
+                "## 安装与升级提示",
+                "## 下载与文档",
+                "建立基线",
+                "发布后调整",
+            ):
+                self.assertNotIn(excluded, markdown)
+
 
 if __name__ == "__main__":
     unittest.main()

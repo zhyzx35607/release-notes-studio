@@ -40,6 +40,7 @@ from .core import (
     filter_commits_by_type,
     render_commit_summary,
     render_markdown as render_changes_markdown,
+    render_audience_views,
 )
 from .release_draft import (
     generate_release_draft,
@@ -284,7 +285,7 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
         description=(
             "从 Git 版本范围生成 Release 草稿。release 输出包含安装、下载等信息的完整草稿；"
             "github-release-draft 别名输出适合粘贴到 GitHub 发布页的标题、变更内容和升级提示。"
-            "两者均只预览或导出 Markdown，不会上传到 GitHub。"
+            "可用 --audience 生成面向用户或开发者的精简说明。两者均只预览或导出 Markdown，不会上传到 GitHub。"
         ),
     )
     release.add_argument("from_ref", metavar="起始版本", help="较早的 Git 标签、分支或提交")
@@ -295,6 +296,11 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     release.add_argument("--title", help="自定义发布标题（默认使用项目名和目标版本）")
     release.add_argument("--date", help="发布日期，格式 YYYY-MM-DD（默认今天）")
     release.add_argument("--summary", help="自定义发布摘要（默认根据版本变更生成）")
+    release.add_argument(
+        "--audience",
+        choices=("user", "developer"),
+        help="生成用户版或开发者版精简发布说明（与 --body-file、完整草稿元数据选项不兼容）",
+    )
     release.add_argument(
         "--prerelease-stage",
         choices=("alpha", "beta", "rc"),
@@ -1620,6 +1626,23 @@ def _run_release(args: argparse.Namespace) -> int:
     try:
         if not args.prerelease_stage and args.prerelease_number is not None:
             raise ValueError("使用 --prerelease-number 时，请同时指定 --prerelease-stage。")
+        if args.audience:
+            incompatible_options = (
+                (args.body_file, "--body-file"),
+                (args.template, "--template"),
+                (args.summary, "--summary"),
+                (args.installation, "--installation"),
+                (args.download_url, "--download-url"),
+                (args.docs_url, "--docs-url"),
+                (args.acknowledgements, "--acknowledgements"),
+                (args.contributor_credits, "--contributor-credits"),
+                (args.draft_output, "--draft-output"),
+            )
+            conflicting = [option for value, option in incompatible_options if value]
+            if conflicting:
+                raise ValueError(
+                    f"--audience 仅生成按提交分类的精简说明，不能与 {', '.join(conflicting)} 同时使用。"
+                )
         selected_commits = None
         if args.commit_hashes and args.select_commits:
             raise ValueError("--commit 与 --select-commits 不能同时使用")
@@ -1671,7 +1694,13 @@ def _run_release(args: argparse.Namespace) -> int:
             if applied_draft is not None:
                 draft = applied_draft
             draft["template_name"] = args.template
-        if args.command == "github-release-draft":
+        if args.audience:
+            markdown = render_audience_views(
+                draft["title"],
+                draft["release_items"],
+                release_date=draft["date"],
+            )[args.audience]
+        elif args.command == "github-release-draft":
             markdown = render_github_release_markdown(
                 draft["title"],
                 draft["body"],
