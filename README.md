@@ -54,6 +54,7 @@ release-notes-studio generate v1.2.0 v1.3.0 \
 - 在 `generate`、`draft-range` 和 `compare` 之间选择快速导出、逐条编辑或范围预览。
 - 通过本地网页审阅提交和变更文件，筛选发布条目，编辑普通读者版与维护者版。
 - 保存完整 Release 草稿 JSON，之后可以脱离 Git 继续编辑、检查、比较和导出。
+- 在 Release Markdown 中汇总新增、修改和删除的文件，并保留每条路径对应的提交来源。
 - 生成升级指南、CHANGELOG、组件版本总览和包含 `metadata.json` 的发布素材包。
 - 将已经确认的 Markdown 正文创建为 GitHub Release 草稿，或在明确指定 `--publish` 后正式发布。
 
@@ -400,6 +401,8 @@ release-notes-studio release v1.2.0 v1.3.0 --repo . \
 ```
 
 `--draft-output` 保存可以重新编辑的 JSON，`--output` 写出当前 Markdown。只指定前者也可以先保存工作稿，之后再导出。`--preview` 会在写入或复制后同时打印 Markdown，`--copy` 会尝试复制到系统剪贴板。
+
+完整 Release Markdown 会在 `文件变更概览` 中按新增、修改和删除列出版本范围内的文件，并为每条路径保留提交主题和短哈希来源，方便复核文件变化与发布条目之间的对应关系。使用 `--output` 导出且未指定 `--preview` 时，终端也会显示同一份分类概览。可运行的本地合成仓库示例演示了多次修改同一路径及对应来源：[文件变更概览示例](examples/file_change_summary/README.md)。
 
 需要从范围中选择特定提交时，可以重复指定完整哈希。
 

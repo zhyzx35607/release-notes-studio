@@ -26,10 +26,11 @@ def run_git(repository: Path, *arguments: str) -> str:
     return result.stdout.strip()
 
 
-def commit(repository: Path, message: str, content: str) -> None:
+def commit(repository: Path, message: str, content: str) -> str:
     (repository / "CHANGELOG.md").write_text(content, encoding="utf-8")
     run_git(repository, "add", "-A")
     run_git(repository, "commit", "-qm", message)
+    return run_git(repository, "rev-parse", "--short=7", "HEAD")
 
 
 def run_cli(repository: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
@@ -59,8 +60,8 @@ def smoke_test() -> None:
 
         commit(repository, "chore: 建立基线", "初始版本\n")
         run_git(repository, "tag", "v1.0.0")
-        commit(repository, "feat: 新增批量导出", "支持批量导出\n")
-        commit(repository, "fix: 修复空响应", "修复空响应\n")
+        feature_hash = commit(repository, "feat: 新增批量导出", "支持批量导出\n")
+        fix_hash = commit(repository, "fix: 修复空响应", "修复空响应\n")
         run_git(repository, "tag", "v2.0.0")
         run_git(repository, "tag", "v2.0.1")
         commit(repository, "chore: 发布后调整", "发布后调整\n")
@@ -95,6 +96,10 @@ def smoke_test() -> None:
         expected_messages = [
             f"Release 草稿已保存：{draft_path}",
             f"Release 草稿已导出：{markdown_path}",
+            "文件变更概览",
+            "修改（2）：",
+            f"- CHANGELOG.md — feat: 新增批量导出（{feature_hash}）",
+            f"- CHANGELOG.md — fix: 修复空响应（{fix_hash}）",
         ]
         if generated.stdout.splitlines() != expected_messages:
             raise AssertionError(f"Release 导出状态信息不符合预期：{generated.stdout!r}")

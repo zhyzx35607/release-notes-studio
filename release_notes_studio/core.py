@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
+from .file_change_markdown import render_file_change_summary_markdown
 from .reference_links import normalize_reference_links, render_reference_links
 
 
@@ -331,6 +332,26 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
         changed_files = sorted(
             set(changed_files_result.stdout.decode("utf-8", errors="replace").split("\0")) - {""}
         )
+        file_changes_result = subprocess.run(
+            [
+                "git",
+                "diff-tree",
+                "--no-commit-id",
+                "--name-status",
+                "--find-renames",
+                "--find-copies",
+                "--root",
+                "-r",
+                "-m",
+                "-z",
+                commit_hash,
+            ],
+            cwd=repo_path,
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        file_changes = _parse_file_change_status(file_changes_result.stdout)
         modules = sorted({file_path.split("/", 1)[0] if "/" in file_path else "根目录" for file_path in changed_files})
         commit = {
             "hash": commit_hash,
@@ -344,6 +365,7 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
             "breaking_description": _extract_breaking_description(body),
             "migration_steps": _extract_labeled_text(body, _MIGRATION_LABEL_PATTERN),
             "files": changed_files,
+            "file_changes": file_changes,
             "module": "、".join(modules),
         }
         if remote_base_url:
@@ -355,6 +377,37 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
 def _decode_git_path(value: bytes) -> str:
     """Decode a NUL-delimited Git path without failing on unusual filenames."""
     return value.decode("utf-8", errors="replace")
+
+
+def _parse_file_change_status(output: bytes) -> list[dict[str, Any]]:
+    """Parse NUL-delimited ``git diff-tree --name-status`` records."""
+    records = output.split(b"\0")
+    changes: list[dict[str, Any]] = []
+    index = 0
+    while index < len(records):
+        status_bytes = records[index]
+        index += 1
+        if not status_bytes:
+            continue
+        status = status_bytes.decode("ascii", errors="replace")
+        if not status:
+            continue
+
+        path_count = 2 if status[0] in {"R", "C"} else 1
+        if index + path_count > len(records):
+            break
+        paths = records[index : index + path_count]
+        index += path_count
+        if any(not path for path in paths):
+            continue
+
+        if path_count == 2:
+            old_path, path = (_decode_git_path(value) for value in paths)
+        else:
+            old_path = None
+            path = _decode_git_path(paths[0])
+        changes.append({"status": status, "path": path, "old_path": old_path})
+    return changes
 
 
 def _worktree_change_kind(status_code: str, path: str) -> str:
@@ -756,20 +809,111 @@ def filter_commits_by_paths(
 
     filtered: list[Mapping[str, Any]] = []
     for commit in commits:
-        files = commit.get("files", ())
-        if not isinstance(files, Sequence) or isinstance(files, (str, bytes)):
-            continue
+        file_changes = commit.get("file_changes")
+        if isinstance(file_changes, Sequence) and not isinstance(file_changes, (str, bytes)):
+            file_paths = []
+            for change in file_changes:
+                if not isinstance(change, Mapping):
+                    continue
+                file_paths.extend(
+                    path
+                    for path in (change.get("old_path"), change.get("path"))
+                    if isinstance(path, str)
+                )
+        else:
+            files = commit.get("files", ())
+            if not isinstance(files, Sequence) or isinstance(files, (str, bytes)):
+                continue
+            file_paths = [file_path for file_path in files if isinstance(file_path, str)]
         if any(
-            isinstance(file_path, str)
-            and any(
+            any(
                 file_path == selected_path
                 or file_path.startswith(f"{selected_path}/")
                 for selected_path in selected_paths
             )
-            for file_path in files
+            for file_path in file_paths
         ):
             filtered.append(commit)
     return filtered
+
+
+def file_change_summary(
+    commits: Sequence[Mapping[str, Any]],
+    selected_paths: Iterable[str] | str | None = None,
+) -> list[dict[str, Any]]:
+    """Group commit-aware file-change events into added, modified, and deleted paths.
+
+    New commit records use ``file_changes`` with Git name-status events. Older
+    records that contain only ``files`` are kept usable by treating those paths
+    as modifications.
+    """
+    groups: dict[str, list[dict[str, Any]]] = {
+        "新增": [],
+        "修改": [],
+        "删除": [],
+    }
+    path_scopes = _normalize_commit_paths(selected_paths)
+
+    for commit in commits:
+        file_changes = commit.get("file_changes")
+        if isinstance(file_changes, Sequence) and not isinstance(file_changes, (str, bytes)):
+            source_changes = file_changes
+        else:
+            files = commit.get("files", ())
+            source_changes = (
+                [{"status": "M", "path": path, "old_path": None} for path in files]
+                if isinstance(files, Sequence) and not isinstance(files, (str, bytes))
+                else ()
+            )
+
+        source_hash = str(commit.get("hash") or commit.get("source_hash") or "").strip()
+        short_hash = _short_commit_hash(commit)
+        commit_url = str(commit.get("commit_url") or "").strip()
+        subject = str(commit.get("subject") or "").strip()
+        seen_paths: set[str] = set()
+
+        for source_change in source_changes:
+            if not isinstance(source_change, Mapping):
+                continue
+            status = str(source_change.get("status") or "").strip()
+            path = source_change.get("path")
+            if not status or not isinstance(path, str) or not path or path in seen_paths:
+                continue
+            old_path = source_change.get("old_path")
+            if not isinstance(old_path, str) or not old_path:
+                old_path = None
+            if path_scopes and not any(
+                candidate == selected_path or candidate.startswith(f"{selected_path}/")
+                for candidate in (path, old_path)
+                if candidate
+                for selected_path in path_scopes
+            ):
+                continue
+
+            seen_paths.add(path)
+            category = (
+                "新增"
+                if status.startswith(("A", "C"))
+                else "删除"
+                if status.startswith("D")
+                else "修改"
+            )
+            change = {
+                "status": status,
+                "path": path,
+                "old_path": old_path,
+                "hash": source_hash,
+                "short_hash": short_hash,
+                "subject": subject,
+            }
+            if commit_url:
+                change["commit_url"] = commit_url
+            groups[category].append(change)
+
+    return [
+        {"category": category, "count": len(changes), "changes": changes}
+        for category, changes in groups.items()
+    ]
 
 
 def _components_for_commit(commit: Mapping[str, Any]) -> tuple[str, ...]:
@@ -864,6 +1008,8 @@ def render_markdown(
     include_empty_categories: bool = False,
     endpoint_history: Sequence[Mapping[str, Any]] = (),
     group_by_component: bool = False,
+    selected_paths: Iterable[str] | str | None = None,
+    include_file_change_summary: bool = True,
 ) -> str:
     """按分类将已选提交渲染为可编辑的 Markdown 草稿。"""
     if group_by_component:
@@ -875,15 +1021,36 @@ def render_markdown(
                 include_other=include_other,
                 include_empty_categories=include_empty_categories,
                 endpoint_history=endpoint_history,
+                include_file_change_summary=False,
             )
             section_lines = section.splitlines()
-            category_lines = section_lines[2:]
+            overview_index = next(
+                (
+                    index
+                    for index, line in enumerate(section_lines[2:], start=2)
+                    if line == "## 文件变更概览"
+                ),
+                len(section_lines),
+            )
+            category_lines = section_lines[2:overview_index]
             lines.extend((f"## {component}", ""))
             lines.extend(
                 f"### {line[3:]}" if line.startswith("## ") else line
                 for line in category_lines
             )
             lines.append("")
+        if include_file_change_summary:
+            file_change_commits = [
+                commit
+                for commit in commits
+                if include_other or str(commit.get("category") or "其他变更") != "其他变更"
+            ]
+            file_change_markdown = render_file_change_summary_markdown(
+                file_change_commits,
+                selected_paths,
+            )
+            if file_change_markdown:
+                lines.extend(file_change_markdown.rstrip().splitlines())
         return "\n".join(lines).rstrip() + "\n"
 
     categories = ["新增功能", "修复", "性能优化", "维护", "其他变更"]
@@ -1056,7 +1223,20 @@ def render_markdown(
 
     if len(lines) == 2:
         lines.extend(("（此版本范围内没有已选变更。）", ""))
-    return "\n".join(lines).rstrip() + "\n"
+    markdown = "\n".join(lines).rstrip() + "\n"
+    if include_file_change_summary:
+        file_change_commits = [
+            commit
+            for commit in commits
+            if include_other or str(commit.get("category") or "其他变更") != "其他变更"
+        ]
+        file_change_markdown = render_file_change_summary_markdown(
+            file_change_commits,
+            selected_paths,
+        )
+        if file_change_markdown:
+            markdown = f"{markdown.rstrip()}\n\n{file_change_markdown}"
+    return markdown
 
 
 def render_audience_views(
@@ -1098,6 +1278,7 @@ def render_audience_views(
     )
     upgrade_notes: list[str] = []
     structured_upgrade_notes: list[str] = []
+    user_file_change_commits: list[Mapping[str, Any]] = []
     category_map = {
         "新增功能": "新功能",
         "修复": "修复与体验优化",
@@ -1150,6 +1331,7 @@ def render_audience_views(
             ):
                 target = category_map.get(category, "其他变更")
                 grouped[target].append((summary, normalize_reference_links(commit.get("references"))))
+                user_file_change_commits.append(commit)
 
     user_lines = [f"# {title}", "", f"发布日期：{date}", ""]
     for category, items in grouped.items():
@@ -1173,4 +1355,7 @@ def render_audience_views(
     if not upgrade_notes and not structured_upgrade_notes:
         user_lines.append("暂无特殊升级注意事项。")
     user_markdown = "\n".join(user_lines).rstrip() + "\n"
+    file_change_markdown = render_file_change_summary_markdown(user_file_change_commits)
+    if file_change_markdown:
+        user_markdown = f"{user_markdown.rstrip()}\n\n{file_change_markdown}"
     return {"user": user_markdown, "developer": developer_markdown}

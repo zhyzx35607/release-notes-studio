@@ -166,7 +166,10 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
             )
 
             markdown = output_path.read_text(encoding="utf-8")
-            self.assertEqual(result.stdout.strip(), f"Release 草稿已导出：{output_path}")
+            self.assertTrue(
+                result.stdout.startswith(f"Release 草稿已导出：{output_path}\n文件变更概览\n"),
+                result.stdout,
+            )
             for expected in (
                 "# 示例项目 v2.0 发布说明",
                 "**发布日期：** 2026-12-10",
@@ -329,7 +332,10 @@ class ReleaseDraftSmokeTest(unittest.TestCase):
             )
 
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.strip(), f"Release 草稿已导出：{output_path}")
+            self.assertTrue(
+                result.stdout.startswith(f"Release 草稿已导出：{output_path}\n文件变更概览\n"),
+                result.stdout,
+            )
             self.assertTrue(output_path.is_file())
             markdown = output_path.read_text(encoding="utf-8")
             for expected in (

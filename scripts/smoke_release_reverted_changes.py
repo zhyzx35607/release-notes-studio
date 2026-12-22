@@ -197,8 +197,12 @@ def require(condition: bool, message: str) -> None:
         raise AssertionError(message)
 
 
+def release_items(markdown: str) -> str:
+    return markdown.split("## 文件变更概览", 1)[0]
+
+
 def require_entry(markdown: str, subject: str, commit_hash: str) -> None:
-    matching_lines = [line for line in markdown.splitlines() if subject in line]
+    matching_lines = [line for line in release_items(markdown).splitlines() if subject in line]
     require(len(matching_lines) == 1, f"预期为 {subject!r} 生成一条 Markdown 条目。")
     short_hash = commit_hash[:7]
     require(
@@ -208,7 +212,7 @@ def require_entry(markdown: str, subject: str, commit_hash: str) -> None:
 
 
 def require_source_link(markdown: str, subject: str, commit_hash: str) -> None:
-    matching_lines = [line for line in markdown.splitlines() if subject in line]
+    matching_lines = [line for line in release_items(markdown).splitlines() if subject in line]
     require(len(matching_lines) == 1, f"预期为 {subject!r} 生成一条 Markdown 条目。")
     expected_link = f"[{commit_hash[:7]}]({REMOTE_URL}/commit/{commit_hash})"
     require(expected_link in matching_lines[0], f"{subject!r} 条目未关联来源提交链接。")

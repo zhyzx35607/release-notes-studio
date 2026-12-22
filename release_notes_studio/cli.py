@@ -42,6 +42,7 @@ from .core import (
     COMMIT_TYPE_CATEGORIES,
     classify_commits,
     collect_commits,
+    file_change_summary,
     filter_commits_by_paths,
     filter_commits_by_type,
     render_commit_summary,
@@ -723,6 +724,42 @@ def _run_template_list(args: argparse.Namespace) -> int:
         return 2
 
 
+def _render_terminal_file_change_summary(groups: Sequence[dict]) -> str:
+    total = sum(int(group.get("count", 0) or 0) for group in groups)
+    if not total:
+        return "文件变更概览：无文件变更。\n"
+
+    lines = ["文件变更概览"]
+    for group in groups:
+        category = str(group.get("category", "")).strip()
+        changes = group.get("changes", [])
+        if not category or not isinstance(changes, list) or not changes:
+            continue
+
+        lines.append(f"{category}（{len(changes)}）：")
+        for change in changes:
+            if not isinstance(change, dict):
+                continue
+            path = str(change.get("path", "")).strip()
+            if not path:
+                continue
+            old_path = str(change.get("old_path") or "").strip()
+            display_path = f"{old_path} → {path}" if old_path else path
+            subject = str(change.get("subject", "")).strip()
+            short_hash = str(change.get("short_hash") or "").strip()
+            if not short_hash:
+                source_hash = str(change.get("hash") or "").strip()
+                short_hash = source_hash[:7]
+
+            detail = display_path
+            if subject:
+                detail += f" — {subject}"
+            if short_hash:
+                detail += f"（{short_hash}）"
+            lines.append(f"- {detail}")
+    return "\n".join(lines) + "\n"
+
+
 def _run_generate(args: argparse.Namespace) -> int:
     try:
         rules = json.loads(args.rules.read_text(encoding="utf-8")) if args.rules else None
@@ -767,6 +804,9 @@ def _run_generate(args: argparse.Namespace) -> int:
         commits = path_scoped_commits
         if selected_types:
             commits = filter_commits_by_type(commits, selected_types)
+        terminal_file_summary = _render_terminal_file_change_summary(
+            file_change_summary(commits, selected_paths=args.paths)
+        )
         title = args.title or f"{args.to_ref} 发布说明"
         if not path_scoped_commits:
             empty_scope_message = "指定目录范围内没有提交。" if args.paths else "此版本范围内没有提交。"
@@ -782,6 +822,7 @@ def _run_generate(args: argparse.Namespace) -> int:
                 include_other=not args.exclude_other,
                 endpoint_history=endpoint_history,
                 group_by_component=getattr(args, "group_by_component", False),
+                selected_paths=args.paths,
             )
             review_reverts = [
                 commit
@@ -892,6 +933,7 @@ def _run_generate(args: argparse.Namespace) -> int:
             print("升级注意事项：")
             print("\n".join(terminal_upgrade_summary))
             print(f"发布说明已导出：{args.output}（{count_summary}）")
+            sys.stdout.write(terminal_file_summary)
         else:
             sys.stdout.write(markdown)
         return 0
@@ -933,6 +975,9 @@ def _run_multi_format(args: argparse.Namespace) -> int:
         commits = classify_commits(
             collect_commits(args.repo, args.from_ref, args.to_ref), rules=rules
         )
+        terminal_file_summary = _render_terminal_file_change_summary(
+            file_change_summary(commits)
+        )
         group_by_component = getattr(args, "group_by_component", False)
         summary = render_commit_summary(
             commits,
@@ -948,6 +993,9 @@ def _run_multi_format(args: argparse.Namespace) -> int:
         markdown_output.parent.mkdir(parents=True, exist_ok=True)
         markdown_output.write_text(markdown, encoding="utf-8")
         sys.stdout.write(summary)
+        if summary and not summary.endswith("\n"):
+            sys.stdout.write("\n")
+        sys.stdout.write(terminal_file_summary)
         print(f"发布说明已导出：{markdown_output}", file=sys.stderr)
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
@@ -1920,6 +1968,9 @@ def _run_release(args: argparse.Namespace) -> int:
             acknowledgements=acknowledgements,
             selected_commits=selected_commits,
         )
+        terminal_file_summary = _render_terminal_file_change_summary(
+            file_change_summary(draft["release_items"])
+        )
         if args.template:
             template = load_template(args.repo, args.template)
             applied_draft = apply_template(
@@ -1962,6 +2013,8 @@ def _run_release(args: argparse.Namespace) -> int:
         if args.copy:
             _copy_release_markdown(markdown)
             print("Release 草稿已复制到剪贴板。")
+        if (args.output or args.copy) and not args.preview:
+            sys.stdout.write(terminal_file_summary)
         if args.preview or not (args.output or args.copy):
             sys.stdout.write(markdown)
         return 0
