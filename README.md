@@ -186,6 +186,24 @@ release-notes-studio commit-summary v1.2.0 v1.3.0 --repo .
 
 它同样接受 `--rules`。命令只读 Git 历史，不写草稿文件。
 
+## `contributor-summary` 按作者汇总提交
+
+`contributor-summary` 按 Git 作者统计版本范围内的提交数量，并保留各提交哈希，便于核对贡献记录。终端会显示作者统计，Markdown 文件会保存同一范围的作者与提交明细。
+
+```text
+release-notes-studio contributor-summary 起始版本 目标版本 --repo 仓库 --markdown-output 文件
+```
+
+例如：
+
+```bash
+release-notes-studio contributor-summary v1.2.0 v1.3.0 \
+  --repo . \
+  --markdown-output CONTRIBUTOR-SUMMARY-v1.3.0.md
+```
+
+范围遵循 `起始版本..目标版本` 语义：不包含起始引用，包含目标引用。可运行的本地合成仓库示例会同时展示终端摘要和 Markdown 导出：[贡献者摘要示例](examples/contributor_summary/README.md)。
+
 ## `multi-format` 同时导出摘要和发布页
 
 `multi-format` 一次读取并分类 Git 版本范围，同时写出便于审阅的终端风格分类摘要和可用于发布页的 Markdown。两个输出来自同一批提交，避免分别运行摘要和 Markdown 命令时范围或分类不一致。

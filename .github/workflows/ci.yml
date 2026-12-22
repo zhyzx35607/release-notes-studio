@@ -78,6 +78,8 @@ jobs:
         run: python scripts/smoke_change_categories.py
       - name: 实跑提交范围贡献者预览与导出
         run: python scripts/smoke_release_contributors.py
+      - name: 实跑发布贡献者摘要
+        run: python scripts/smoke_release_contributor_summary.py
       - name: 实跑草稿编辑与脱离 Git 导出
         run: python scripts/smoke_release_draft_edit.py
       - name: 实跑 Release 草稿版本差异比较

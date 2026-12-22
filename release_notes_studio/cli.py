@@ -27,6 +27,11 @@ from .contributor_credits import (
     render_markdown as render_contributor_credits,
     summarize_contributors,
 )
+from .contributor_summary import (
+    render_markdown_summary,
+    render_terminal_summary,
+    summarize_contributors as summarize_range_contributors,
+)
 from .audience_variants import generate_variants, merge_variant_edits
 from .component_overview import (
     build_overview,
@@ -167,6 +172,19 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
         help="按提交变更文件的顶层目录分组；跨目录提交会出现在每个相关组件中",
     )
     commit_summary.set_defaults(handler=_run_commit_summary)
+
+    contributor_summary = commands.add_parser(
+        "contributor-summary",
+        help="汇总 Git 版本范围内的贡献者",
+        description="读取起始版本之后、目标版本及之前的提交，生成贡献者终端摘要和 Markdown 文件。",
+    )
+    contributor_summary.add_argument("from_ref", metavar="起始版本", help="起始 Git 标签、分支或提交（不包含）")
+    contributor_summary.add_argument("to_ref", metavar="目标版本", help="目标 Git 标签、分支或提交（包含）")
+    contributor_summary.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
+    contributor_summary.add_argument(
+        "--markdown-output", type=Path, required=True, metavar="Markdown文件", help="贡献者摘要 Markdown 输出文件"
+    )
+    contributor_summary.set_defaults(handler=_run_contributor_summary)
 
     multi_format = commands.add_parser(
         "multi-format",
@@ -901,6 +919,25 @@ def _run_multi_format(args: argparse.Namespace) -> int:
         markdown_output.write_text(markdown, encoding="utf-8")
         sys.stdout.write(summary)
         print(f"发布说明已导出：{markdown_output}", file=sys.stderr)
+        return 0
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_contributor_summary(args: argparse.Namespace) -> int:
+    try:
+        markdown_output = args.markdown_output.expanduser()
+        contributors = summarize_range_contributors(
+            collect_commits(args.repo, args.from_ref, args.to_ref)
+        )
+        terminal_summary = render_terminal_summary(contributors, args.from_ref, args.to_ref)
+        markdown = render_markdown_summary(contributors, args.from_ref, args.to_ref)
+
+        sys.stdout.write(terminal_summary)
+        markdown_output.parent.mkdir(parents=True, exist_ok=True)
+        markdown_output.write_text(markdown, encoding="utf-8")
+        print(f"贡献者摘要已导出：{markdown_output}", file=sys.stderr)
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
