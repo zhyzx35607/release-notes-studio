@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import importlib.util
 import os
 from pathlib import Path
 import shlex
@@ -166,6 +167,32 @@ def output_path(stdout: str, label: str) -> Path:
     return Path(matches[0]).resolve()
 
 
+def build_command(environment: dict[str, str], artifacts: Path, source: Path) -> list[str]:
+    """选择可用的构建入口，避免把构建工具误当成项目运行依赖。"""
+    if importlib.util.find_spec("build") is not None:
+        return [
+            sys.executable,
+            "-m",
+            "build",
+            "--no-isolation",
+            "--outdir",
+            str(artifacts),
+            str(source),
+        ]
+    uv_executable = shutil.which("uv", path=environment.get("PATH"))
+    if uv_executable is None:
+        raise RuntimeError(
+            "当前 Python 没有 build 模块，且 PATH 中没有 uv，无法构建首次安装演示产物。"
+        )
+    return [
+        uv_executable,
+        "build",
+        "--out-dir",
+        str(artifacts),
+        str(source),
+    ]
+
+
 def verify_range(
     runner: CommandRunner,
     *,
@@ -242,10 +269,7 @@ def smoke_test(workspace: Path, log: TextIO) -> None:
     copy_clean_source(source, runner)
 
     artifacts = workspace / "artifacts"
-    runner.run(
-        [sys.executable, "-m", "build", "--no-isolation", "--outdir", str(artifacts), str(source)],
-        cwd=outside,
-    )
+    runner.run(build_command(environment, artifacts, source), cwd=outside)
     wheel, fixture, resources = verify_artifacts(source, artifacts)
 
     runtime = workspace / "runtime environment"
