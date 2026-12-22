@@ -79,6 +79,7 @@ _PAGE = r"""<!doctype html>
     .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
     label { display: block; font-weight: 650; }
     input { width: 100%; margin-top: 6px; padding: 10px 12px; border: 1px solid #b9c3ce; border-radius: 7px; background: #fff; color: inherit; font: inherit; }
+    select { width: 100%; margin-top: 6px; padding: 10px 12px; border: 1px solid #b9c3ce; border-radius: 7px; background: #fff; color: inherit; font: inherit; }
     button { padding: 9px 14px; border: 0; border-radius: 7px; background: #155eef; color: white; font: inherit; font-weight: 650; cursor: pointer; }
     button.secondary { border: 1px solid #c7d0da; background: white; color: #22303e; }
     button:disabled { opacity: .55; cursor: wait; }
@@ -99,6 +100,7 @@ _PAGE = r"""<!doctype html>
     .markdown-preview h1:first-child, .markdown-preview h2:first-child, .markdown-preview h3:first-child { margin-top: 0; }
     .markdown-preview p { margin: 8px 0; }
     .history { margin-top: 20px; }
+    .history-filters { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end; margin-bottom: 14px; }
     .history-entry { border-top: 1px solid #e2e7ec; padding: 12px 0; }
     .history-entry h3 { margin: 0 0 4px; }
     .history-entry pre { margin: 6px 0 0; }
@@ -106,7 +108,7 @@ _PAGE = r"""<!doctype html>
     summary { cursor: pointer; font-weight: 650; }
     pre { overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
     [hidden] { display: none !important; }
-    @media (max-width: 620px) { main { margin: 24px auto; } .fields { grid-template-columns: 1fr; gap: 10px; } .panel, .result { padding: 16px; } }
+    @media (max-width: 620px) { main { margin: 24px auto; } .fields, .history-filters { grid-template-columns: 1fr; gap: 10px; } .panel, .result { padding: 16px; } }
   </style>
 </head>
 <body>
@@ -145,6 +147,15 @@ _PAGE = r"""<!doctype html>
     <section class="result history" aria-label="现有 CHANGELOG">
       <h2>现有 CHANGELOG.md</h2>
       <p id="changelog-path"></p>
+      <div class="history-filters" aria-label="筛选 CHANGELOG 历史">
+        <label for="changelog-version-filter">版本
+          <select id="changelog-version-filter"><option value="">全部版本</option></select>
+        </label>
+        <label for="changelog-section-filter">章节
+          <select id="changelog-section-filter"><option value="">全部章节</option></select>
+        </label>
+        <button id="changelog-filter-reset" class="secondary" type="button">重置筛选</button>
+      </div>
       <div id="changelog-history"></div>
     </section>
   </main>
@@ -293,27 +304,102 @@ _PAGE = r"""<!doctype html>
       document.querySelector('#result').hidden = false;
     }
 
-    function renderChangelog(data) {
-      document.querySelector('#changelog-path').textContent = `文件：${data.path}`;
+    let changelogEntries = [];
+
+    function changelogEntrySections(body) {
+      const lines = body.split(/\r?\n/);
+      const headings = [];
+      for (let index = 0; index < lines.length; index += 1) {
+        const match = lines[index].match(/^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/);
+        if (match) {
+          headings.push({ line: index, level: match[1].length, title: match[2].trim() });
+        }
+      }
+      if (headings.length === 0) {
+        const content = body.trim();
+        return content ? [{ title: '正文', content }] : [];
+      }
+
+      const sections = [];
+      const introduction = lines.slice(0, headings[0].line).join('\n').trim();
+      if (introduction) sections.push({ title: '其他内容', content: introduction });
+      for (const heading of headings) {
+        const nextHeading = headings.find(
+          (candidate) => candidate.line > heading.line && candidate.level <= heading.level
+        );
+        const end = nextHeading ? nextHeading.line : lines.length;
+        sections.push({
+          title: heading.title,
+          content: lines.slice(heading.line, end).join('\n').trim()
+        });
+      }
+      return sections;
+    }
+
+    function renderChangelogHistory() {
       const root = document.querySelector('#changelog-history');
       root.replaceChildren();
-      if (!data.entries?.length) {
+      if (changelogEntries.length === 0) {
         const empty = document.createElement('p');
         empty.textContent = '尚无可识别的历史版本记录。';
         root.append(empty);
         return;
       }
-      for (const entry of data.entries) {
+      const selectedVersion = document.querySelector('#changelog-version-filter').value;
+      const selectedSection = document.querySelector('#changelog-section-filter').value;
+      const matchingEntries = changelogEntries.flatMap((entry) => {
+        const version = entry.version || entry.heading;
+        if (selectedVersion && version !== selectedVersion) return [];
+        const sections = changelogEntrySections(entry.body || '');
+        if (selectedSection) {
+          const selectedSections = sections.filter((section) => section.title === selectedSection);
+          if (selectedSections.length === 0) return [];
+          return [{ entry, body: selectedSections.map((section) => section.content).join('\n\n') }];
+        }
+        return [{ entry, body: entry.body || '' }];
+      });
+      if (matchingEntries.length === 0) {
+        const empty = document.createElement('p');
+        empty.textContent = '没有符合当前筛选条件的 CHANGELOG 记录。';
+        root.append(empty);
+        return;
+      }
+      for (const { entry, body: content } of matchingEntries) {
         const section = document.createElement('details');
         section.className = 'history-entry';
         const summary = document.createElement('summary');
         summary.textContent = [entry.version || entry.heading, entry.date].filter(Boolean).join(' · ');
         const body = document.createElement('pre');
-        body.textContent = entry.body || '';
+        body.textContent = content;
         section.append(summary, body);
         root.append(section);
       }
     }
+
+    function renderChangelog(data) {
+      document.querySelector('#changelog-path').textContent = `文件：${data.path}`;
+      changelogEntries = data.entries || [];
+      const versionFilter = document.querySelector('#changelog-version-filter');
+      const sectionFilter = document.querySelector('#changelog-section-filter');
+      versionFilter.replaceChildren(new Option('全部版本', ''));
+      sectionFilter.replaceChildren(new Option('全部章节', ''));
+
+      const versions = [...new Set(changelogEntries.map((entry) => entry.version || entry.heading).filter(Boolean))];
+      const sectionTitles = [...new Set(changelogEntries.flatMap((entry) =>
+        changelogEntrySections(entry.body || '').map((section) => section.title)
+      ))];
+      for (const version of versions) versionFilter.add(new Option(version, version));
+      for (const title of sectionTitles) sectionFilter.add(new Option(title, title));
+      renderChangelogHistory();
+    }
+
+    document.querySelector('#changelog-version-filter').addEventListener('change', renderChangelogHistory);
+    document.querySelector('#changelog-section-filter').addEventListener('change', renderChangelogHistory);
+    document.querySelector('#changelog-filter-reset').addEventListener('click', () => {
+      document.querySelector('#changelog-version-filter').value = '';
+      document.querySelector('#changelog-section-filter').value = '';
+      renderChangelogHistory();
+    });
 
     generateButton.addEventListener('click', async () => {
       generateButton.disabled = true;

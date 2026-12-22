@@ -1,4 +1,4 @@
-# Release Notes Studio
+# 发布说明工作台（Release Notes Studio）
 
 Release Notes Studio 从本地 Git 历史生成中文发布说明、升级指南和 CHANGELOG。它提供命令行工具与本地网页工作台，适合在发布前核对版本范围、筛选提交、编辑条目，并导出可审阅的 Markdown。
 
@@ -525,6 +525,20 @@ release-notes-studio changelog-export \
 
 省略 `--output` 时输出到终端。输入可以是 Markdown 或 JSON，也可以一次指定多个文件。
 
+### 按版本和分类筛选 CHANGELOG
+
+`changelog-filter` 会在现有 CHANGELOG 中按文件从上到下的版本顺序筛选，起止版本均包含。版本名称应与 CHANGELOG 标题一致，版本号开头的 `v` 可以省略；省略任一端时会从文件首个版本或延续到末个版本。重复指定 `--section` 可保留多个分类，不指定则保留范围内的全部正文。
+
+```bash
+release-notes-studio changelog-filter \
+  --file CHANGELOG.md \
+  --from-version 1.2.0 --to-version 1.3.0 \
+  --section Added --section Fixed \
+  --output CHANGELOG-1.2-to-1.3.md
+```
+
+省略 `--output` 时在终端预览。分类支持 `Added`、`Changed`、`Fixed`、`Deprecated`、`Removed`、`Security` 及常见中文别名。没有匹配内容时会提示用户，并且不会创建或覆盖导出文件。完整示例见 `examples/section_filter/`。
+
 ### 合并组件版本总览
 
 `overview` 将多个组件草稿合并成一份版本总览，`component-overview` 是别名。
@@ -704,6 +718,7 @@ python scripts/smoke_editorial_draft.py
 python scripts/smoke_release_tag_draft.py
 python scripts/smoke_git_release_draft.py
 python scripts/smoke_changelog_file.py
+python scripts/smoke_release_section_filter.py
 python scripts/smoke_changelog_breaking_changes.py
 python scripts/smoke_breaking_migration_guide.py
 python scripts/smoke_release_note_categories.py

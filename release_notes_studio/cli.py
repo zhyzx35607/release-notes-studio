@@ -17,7 +17,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Sequence
 
-from .changelog import read_changelog, update_changelog, write_changelog
+from .changelog import filter_changelog, read_changelog, update_changelog, write_changelog
 from .changelog_export import convert_drafts, write_changelog as write_export_changelog
 from .commit_picker import list_candidates, select_commits
 from .commit_range_draft import read_unmatched_commits, resolve_commit_hash
@@ -522,6 +522,25 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     changelog.add_argument("--file", type=Path, default=Path("CHANGELOG.md"), help="CHANGELOG 文件路径（默认仓库根目录）")
     changelog.add_argument("--write", action="store_true", help="写入 CHANGELOG 文件（默认仅预览）")
     changelog.set_defaults(handler=_run_changelog)
+
+    changelog_filter = commands.add_parser(
+        "changelog-filter",
+        help="按版本范围和内容分类筛选 CHANGELOG",
+        description=(
+            "按 CHANGELOG 当前版本排列顺序筛选版本，保留指定分类的 Markdown 内容；"
+            "版本范围两端均包含。"
+        ),
+    )
+    changelog_filter.add_argument(
+        "--file", type=Path, default=Path("CHANGELOG.md"), help="输入 CHANGELOG 文件（默认 CHANGELOG.md）"
+    )
+    changelog_filter.add_argument("--from-version", help="起始版本（包含；省略时从文件顶部开始）")
+    changelog_filter.add_argument("--to-version", help="结束版本（包含；省略时到文件底部结束）")
+    changelog_filter.add_argument(
+        "--section", action="append", help="保留的内容分类，可重复指定（Added、Changed、Fixed 等）"
+    )
+    changelog_filter.add_argument("-o", "--output", type=Path, help="将筛选结果导出为 Markdown（默认终端预览）")
+    changelog_filter.set_defaults(handler=_run_changelog_filter)
 
     changelog_export = commands.add_parser(
         "changelog-export",
@@ -1335,6 +1354,28 @@ def _run_changelog_export(args: argparse.Namespace) -> int:
             sys.stdout.write(markdown)
         return 0
     except (OSError, TypeError, ValueError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_changelog_filter(args: argparse.Namespace) -> int:
+    try:
+        markdown = filter_changelog(
+            read_changelog(args.file),
+            from_version=args.from_version,
+            to_version=args.to_version,
+            sections=args.section,
+        )
+        if not markdown:
+            print("提示：没有匹配的版本或分类内容，未生成或覆盖导出文件。", file=sys.stderr)
+            return 0
+        if args.output:
+            write_changelog(args.output, markdown)
+            print(f"筛选后的 CHANGELOG 已导出：{args.output}")
+        else:
+            sys.stdout.write(markdown)
+        return 0
+    except (OSError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
 

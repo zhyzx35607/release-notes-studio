@@ -6,6 +6,8 @@ import re
 from datetime import date
 from pathlib import Path
 
+from .changelog_export.core import CATEGORY_ORDER, _category
+
 
 _HEADING = re.compile(r"(?m)^##[ \t]+(?P<title>[^\r\n]+)[ \t]*\r?$")
 _VERSION_TITLE = re.compile(
@@ -17,6 +19,7 @@ _VERSION_TITLE = re.compile(
     r")[ \t]*$",
     re.IGNORECASE,
 )
+_BODY_HEADING = re.compile(r"^(?P<marks>#{2,6})[ \t]+(?P<title>.+?)[ \t]*#?[ \t]*$")
 
 
 def read_changelog(path: str | Path) -> str:
@@ -53,6 +56,101 @@ def parse_changelog(markdown: str) -> list[dict[str, str]]:
             }
         )
     return entries
+
+
+def filter_changelog(
+    markdown: str,
+    *,
+    from_version: str | None = None,
+    to_version: str | None = None,
+    sections: list[str] | None = None,
+) -> str:
+    """按文档顺序和分类筛选 CHANGELOG，保留原始 Markdown 结构。"""
+    headings = _version_headings(markdown)
+    if not headings:
+        return ""
+
+    first_index = 0
+    last_index = len(headings) - 1
+    for requested, label in ((from_version, "起始版本"), (to_version, "结束版本")):
+        if requested is None:
+            continue
+        requested_key = _version_key(requested)
+        match_index = next(
+            (
+                index
+                for index, (_, version, _) in enumerate(headings)
+                if _version_key(version) == requested_key
+            ),
+            None,
+        )
+        if match_index is None:
+            raise ValueError(f"{label}“{requested}”不在 CHANGELOG 中")
+        if label == "起始版本":
+            first_index = match_index
+        else:
+            last_index = match_index
+    if first_index > last_index:
+        raise ValueError("起始版本必须位于结束版本之前或与其相同（按 CHANGELOG 当前顺序）")
+
+    selected_categories: set[str] | None = None
+    if sections:
+        selected_categories = set()
+        invalid_sections = []
+        for section in sections:
+            category = _category(section)
+            if category is None:
+                invalid_sections.append(section)
+            else:
+                selected_categories.add(category)
+        if invalid_sections:
+            choices = "、".join(CATEGORY_ORDER)
+            raise ValueError(f"未知分类：{'、'.join(invalid_sections)}；可用分类：{choices}")
+
+    selected_entries = []
+    for index in range(first_index, last_index + 1):
+        heading, _, _ = headings[index]
+        end = headings[index + 1][0].start() if index + 1 < len(headings) else len(markdown)
+        body = markdown[heading.end() : end].strip()
+        if selected_categories is not None:
+            body = _filter_changelog_sections(body, selected_categories)
+        if body:
+            selected_entries.append(f"## {heading.group('title').strip()}\n\n{body}")
+
+    if not selected_entries:
+        return ""
+    preamble = markdown[: headings[0][0].start()].strip()
+    parts = [*([preamble] if preamble else []), *selected_entries]
+    return "\n\n".join(parts).rstrip() + "\n"
+
+
+def _filter_changelog_sections(markdown: str, selected_categories: set[str]) -> str:
+    lines = markdown.splitlines()
+    headings: list[tuple[int, int, str | None]] = []
+    for index, line in enumerate(lines):
+        match = _BODY_HEADING.fullmatch(line)
+        if match:
+            headings.append(
+                (
+                    index,
+                    len(match.group("marks")),
+                    _category(match.group("title")),
+                )
+            )
+
+    selected_sections = []
+    for heading_index, (start, level, category) in enumerate(headings):
+        if category not in selected_categories:
+            continue
+        end = len(lines)
+        for next_start, next_level, next_category in headings[heading_index + 1 :]:
+            if next_category is not None or next_level <= level:
+                end = next_start
+                break
+        section = "\n".join(lines[start:end]).strip()
+        if section:
+            selected_sections.append(section)
+    return "\n\n".join(selected_sections)
 
 
 def _version_key(version: str) -> str:
