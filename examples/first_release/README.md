@@ -1,10 +1,12 @@
 # 首次生成发布说明
 
-安装后，运行以下命令。命令按示例历史创建临时 Git 仓库，然后通过 `generate` 将 `v1.0.0..v1.1.0` 导出为 `发布说明-v1.1.0.md`。临时仓库和 Markdown 会保留，命令会打印两者的路径。[示例历史](history.json)
+安装后，在产品仓库根目录运行以下命令。命令按示例历史创建临时 Git 仓库，通过正式 CLI 先预览 `v1.0.0..v1.1.0` 的提交，再用 `generate` 导出并展示 `发布说明-v1.1.0.md`。临时仓库和 Markdown 会保留，命令会打印两者的路径。[示例历史](history.json)
 
 ```bash
-release-notes-studio demo
+python scripts/demo_release_notes.py
 ```
+
+已安装正式入口时，也可以从任意目录运行 `release-notes-studio demo`。
 
 将 `demo_dir` 设为命令打印的演示目录，即可查看完整提交历史、标签范围和生成的 Markdown。
 

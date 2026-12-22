@@ -19,13 +19,13 @@ python -m pip install .
 
 ### 一键演示
 
-安装完成后运行以下命令。可以从任意目录启动演示。
+安装完成后，从仓库根目录运行以下命令。它通过正式 CLI 先预览 Git 版本范围，再生成并展示同一范围的 Markdown 发布说明。
 
 ```bash
-release-notes-studio demo
+python scripts/demo_release_notes.py
 ```
 
-演示在系统临时目录（可用 `TMPDIR` 指定）下创建 `release-notes-demo-*`。命令会打印输入仓库的路径、版本范围和生成文件的路径，并给出下一步用于真实仓库的命令。
+也可以从任意目录直接运行已安装的正式入口 `release-notes-studio demo`。演示在系统临时目录（可用 `TMPDIR` 指定）下创建 `release-notes-demo-*`，展示范围内提交和发布说明预览，打印示例仓库与导出文件路径，并给出真实仓库用法。
 
 | 项目 | 演示使用的值 |
 | --- | --- |
@@ -33,7 +33,7 @@ release-notes-studio demo
 | 版本范围 | `v1.0.0..v1.1.0` |
 | 输出文件 | `release-notes-demo-*/发布说明-v1.1.0.md` |
 
-命令退出后会保留示例仓库和 Markdown。按终端打印的路径打开生成文件，可以看到从示例提交提取的新增功能、修复和维护条目。[示例提交和核对命令](examples/first_release/README.md)
+命令退出后会保留示例仓库和 Markdown。按终端打印的路径打开生成文件，可以看到从示例提交提取的新增功能、修复和维护条目。安装后也可运行 `python scripts/smoke_release_installed_first_use.py`，在隔离虚拟环境和源码目录外验证安装入口及导出范围。[示例提交和核对命令](examples/first_release/README.md)
 
 ### 在真实仓库生成发布说明
 

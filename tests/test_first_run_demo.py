@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,6 +58,29 @@ class FirstRunDemoTest(unittest.TestCase):
         self.assertEqual(failed.returncode, 2)
         self.assertIn("错误：无法识别的参数", failed.stderr)
 
+    def test_demo_script_calls_registered_console_entry(self) -> None:
+        specification = importlib.util.spec_from_file_location(
+            "demo_release_notes", ROOT / "scripts" / "demo_release_notes.py"
+        )
+        if specification is None or specification.loader is None:
+            self.fail("无法载入首次体验脚本。")
+        demo_script = importlib.util.module_from_spec(specification)
+        specification.loader.exec_module(demo_script)
+        with (
+            mock.patch.object(
+                demo_script.shutil, "which", return_value="/installed/bin/release-notes-studio"
+            ),
+            mock.patch.object(
+                demo_script.subprocess,
+                "run",
+                return_value=subprocess.CompletedProcess([], 17),
+            ) as run,
+        ):
+            self.assertEqual(demo_script.main(), 17)
+        run.assert_called_once_with(
+            ["/installed/bin/release-notes-studio", "demo"], check=False
+        )
+
     def test_demo_keeps_repository_and_exports_only_tag_range(self) -> None:
         with tempfile.TemporaryDirectory(prefix="first-run-demo-test-") as temporary:
             temporary_directory = Path(temporary)
@@ -80,6 +105,11 @@ class FirstRunDemoTest(unittest.TestCase):
             self.assertTrue(output.is_relative_to(demo_directory))
             self.assertTrue(demo_directory.is_relative_to(temporary_directory))
             self.assertIn("版本范围：v1.0.0..v1.1.0", result.stdout)
+            self.assertIn("正式入口：", result.stdout)
+            self.assertIn("范围内提交预览（3 条）：", result.stdout)
+            self.assertIn("发布说明预览：", result.stdout)
+            self.assertIn("新增功能", result.stdout)
+            self.assertIn("支持含空格的路径", result.stdout)
             self.assertIn("release-notes-studio generate v1.0.0 v1.1.0", result.stdout)
 
             git_environment = environment.copy()

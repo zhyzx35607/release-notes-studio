@@ -61,9 +61,11 @@ def clean_environment(workspace: Path) -> dict[str, str]:
         key: value
         for key, value in os.environ.items()
         if not key.startswith("GIT_")
+        and not key.startswith(("GITHUB_", "GH_"))
         and key not in {
             "PYTHONHOME", "PYTHONPATH", "PYTHONUSERBASE", "VIRTUAL_ENV",
             "__PYVENV_LAUNCHER__", "PIP_TARGET", "PIP_PREFIX", "PIP_ROOT", "PIP_USER",
+            "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
         }
     }
     temporary = workspace / "temporary files"
@@ -307,7 +309,8 @@ def smoke_test(workspace: Path, log: TextIO) -> None:
     package_file = Path(installed["package_file"]).resolve()
     if not package_file.is_relative_to(runtime.resolve()):
         raise AssertionError("运行环境没有使用刚安装的包。")
-    if package_file.is_relative_to(source.resolve()) or package_file.is_relative_to(ROOT.resolve()):
+    source_package = (ROOT / "release_notes_studio").resolve()
+    if package_file.is_relative_to(source.resolve()) or package_file.is_relative_to(source_package):
         raise AssertionError("运行环境仍从源码 snapshot 或当前仓库加载包。")
     if installed["history"] != fixture or not all(installed["resources"].values()):
         raise AssertionError("安装后的运行资源不完整或与源码示例不同。")
@@ -321,6 +324,8 @@ def smoke_test(workspace: Path, log: TextIO) -> None:
     if not demo_repo.is_relative_to(demo_root) or not demo_output.is_relative_to(demo_root):
         raise AssertionError("demo 返回的仓库或 Markdown 文件位于演示目录之外。")
     from_ref, to_ref = fixture["from_ref"], fixture["to_ref"]
+    if f"正式入口：{executable}" not in demo.stdout.splitlines():
+        raise AssertionError("demo 的预览和导出没有显示安装后的正式入口。")
     if f"版本范围：{from_ref}..{to_ref}" not in demo.stdout.splitlines():
         raise AssertionError("demo 没有打印可复用的 Git 版本范围。")
     tags = {commit.get("tag"): index for index, commit in enumerate(fixture["commits"])}
@@ -367,13 +372,14 @@ def main() -> int:
     print(f"完整安装与运行日志保存在 {log_path}", flush=True)
     try:
         with log_path.open("w", encoding="utf-8") as log:
-            with tempfile.TemporaryDirectory(prefix="work-", dir=log_directory) as temporary:
-                smoke_test(Path(temporary).resolve(), log)
+            workspace = Path(tempfile.mkdtemp(prefix="work-", dir=log_directory)).resolve()
+            smoke_test(workspace, log)
     except (AssertionError, OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"首次安装演示冒烟验证失败，{error}\n完整日志保存在 {log_path}", file=sys.stderr)
         return 1
     print("首次安装演示冒烟验证通过，已验证 sdist、wheel、安装资源、演示与第二仓库的范围导出。")
     print(f"完整安装与运行日志及生成的 Markdown 正文保存在 {log_path}")
+    print(f"安装环境、示例仓库与导出文件保存在 {workspace}")
     return 0
 
 
