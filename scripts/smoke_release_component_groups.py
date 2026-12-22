@@ -151,7 +151,8 @@ def require_entry_group(
 ) -> str:
     headings: list[tuple[int, str]] = []
     matching_lines = []
-    for line in markdown.splitlines():
+    release_items = markdown.split("## 文件变更概览", 1)[0]
+    for line in release_items.splitlines():
         heading = re.match(r"^(#{1,6})\s+(.+?)\s*#*\s*$", line)
         if heading:
             level = len(heading.group(1))

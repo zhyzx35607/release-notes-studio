@@ -130,7 +130,8 @@ def run_release_cli(
 
 
 def find_entry_line(markdown: str, title: str, context: str) -> str:
-    matching_lines = [line for line in markdown.splitlines() if title in line]
+    release_items = markdown.split("## 文件变更概览", 1)[0]
+    matching_lines = [line for line in release_items.splitlines() if title in line]
     if len(matching_lines) != 1:
         raise AssertionError(
             f"{context}：预期恰好找到一条包含 {title!r} 的条目，实际为 {matching_lines!r}"

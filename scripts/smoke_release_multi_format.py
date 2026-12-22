@@ -176,8 +176,11 @@ def require_exact_commits_and_links(
             f"Expected: {expected_links!r}\nActual: {links!r}"
         )
 
+    linked_entry_lines = [
+        line for line in document.splitlines() if SOURCE_LINK_PATTERN.search(line)
+    ]
     for title in EXPECTED_TITLES:
-        occurrences = document.count(title)
+        occurrences = sum(line.count(title) for line in linked_entry_lines)
         if occurrences != 1:
             raise AssertionError(
                 f"{context} should include expected commit title {title!r} exactly once; "
