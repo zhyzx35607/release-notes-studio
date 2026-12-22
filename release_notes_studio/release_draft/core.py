@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from ..core import classify_commits, collect_commits, render_markdown as render_change_markdown
+from ..file_change_markdown import render_file_change_summary_markdown
 from ..prerelease_labels import format_prerelease_version
 from ..reference_links import render_reference_links
 from ..upgrade_guide import (
@@ -338,7 +339,11 @@ def generate_release_draft(
         selected_commits=commits if selected_commits is not None else None,
     )
 
-    generated_notes = render_change_markdown(f"{project} {version}", commits)
+    generated_notes = render_change_markdown(
+        f"{project} {version}",
+        commits,
+        include_file_change_summary=False,
+    )
     generated_notes = generated_notes.split("\n", 2)[2] if "\n" in generated_notes else ""
     # Release 正文自身已有“变更内容”二级标题，分类标题降一级以保持 Markdown 层级。
     generated_notes = re.sub(r"(?m)^## (?=\S)", "### ", generated_notes)
@@ -505,8 +510,21 @@ def render_markdown(draft: dict[str, Any]) -> str:
     body = str(draft.get("body", "")).strip()
     lines.append(body or "（此版本范围内没有已选变更。）")
 
-    breaking_changes = _breaking_change_summaries(draft)
     active_items = _active_release_items(draft)
+    release_items_value = draft.get("release_items")
+    has_release_items = isinstance(release_items_value, Sequence) and not isinstance(
+        release_items_value,
+        (str, bytes),
+    )
+    if has_release_items and not re.search(
+        r"(?m)^#{2,3} 文件变更概览(?:\s|$)",
+        body,
+    ):
+        file_change_markdown = render_file_change_summary_markdown(active_items)
+        if file_change_markdown:
+            lines.extend(("", *file_change_markdown.rstrip().splitlines()))
+
+    breaking_changes = _breaking_change_summaries(draft)
     marked_items = [item for item in active_items if item.get("breaking_change") is True]
     explicit_summaries = [_release_item_title(item) for item in marked_items]
     existing_summaries = {summary.casefold().rstrip("。") for summary in breaking_changes}

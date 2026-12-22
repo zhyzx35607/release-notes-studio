@@ -78,7 +78,10 @@ class ContributorCreditsSmokeTest(unittest.TestCase):
                 cwd=repo, env=env, check=True, capture_output=True, text=True,
             )
             markdown = output_path.read_text(encoding="utf-8")
-            self.assertEqual(result.stdout.strip(), f"Release 草稿已导出：{output_path}")
+            self.assertTrue(
+                result.stdout.startswith(f"Release 草稿已导出：{output_path}\n文件变更概览\n"),
+                result.stdout,
+            )
             self.assertIn("## 致谢\n\n感谢王明、陈青对本次版本的贡献。", markdown)
             self.assertNotIn("基线作者", markdown)
             self.assertNotIn("范围外作者", markdown)

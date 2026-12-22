@@ -130,23 +130,31 @@ def _parse_original_sections(markdown: str) -> dict[str, list[str]]:
     """读取 Markdown 条目时保留原始文字及列表格式。"""
     sections: dict[str, list[str]] = {}
     current: str | None = None
+    skipped_heading_level: int | None = None
     # 条目下面常有两格缩进的模块、文件或嵌套列表说明。它们属于上一条
     # 发布条目，不能被误算成新的条目；同时保留原文字，方便总览核对来源。
     last_section: str | None = None
     last_index: int | None = None
     ignored = {
         "安装与升级提示", "安装提示", "下载与文档", "致谢", "related links",
-        "相关链接", "下载", "文档", "summary", "摘要",
+        "相关链接", "下载", "文档", "summary", "摘要", "文件变更概览",
     }
     for line in markdown.replace("\r\n", "\n").replace("\r", "\n").splitlines():
         heading = re.match(r"^\s*(#{1,6})\s+(.+?)\s*#*\s*$", line)
         if heading:
+            heading_level = len(heading.group(1))
+            if skipped_heading_level is not None:
+                if heading_level > skipped_heading_level:
+                    continue
+                skipped_heading_level = None
             label = heading.group(2).strip()
             category = _category_name(label)
             if category:
                 current = category
             elif label.casefold() in ignored:
                 current = None
+                if label.casefold() == "文件变更概览":
+                    skipped_heading_level = heading_level
             elif label.casefold() in {"变更内容", "changes"}:
                 current = "变化内容"
             else:
