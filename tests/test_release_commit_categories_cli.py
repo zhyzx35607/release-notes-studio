@@ -222,6 +222,7 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
 
             self.assertEqual(return_code, 0, error)
             self.assertIn("## 升级注意事项\n\n暂无特殊升级注意事项。", output)
+            self.assertIn("未发现 BREAKING CHANGE 标记。", output)
             self.assertLess(output.index("## 升级注意事项"), output.index("## 新增功能"))
 
     def test_generate_keeps_breaking_changes_at_top_when_filtered_and_exports_them(self) -> None:
@@ -263,7 +264,75 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
             self.assertIn(f"支持简洁登录模式 (`{feature_hash[:7]}`)", markdown)
             self.assertNotIn("## 其他变更", markdown)
             self.assertLess(markdown.index("## 升级注意事项"), markdown.index("## 新增功能"))
+            self.assertIn("作者：提交分类测试", output)
+            self.assertIn("来源 URL：无可用来源 URL", output)
+            self.assertIn("原始 BREAKING CHANGE 提示：", output)
+            self.assertIn("提交主题使用 `!` 标记：docs!: 删除旧版 API", output)
             self.assertIn("发布说明已导出", output)
+
+    def test_generate_terminal_export_shows_breaking_footer_author_and_source_url(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo, _ = self._create_repo(Path(temporary_directory))
+            output_file = Path(temporary_directory) / "release-notes.md"
+            subject = "feat!: 移除旧账户标识"
+            breaking_prompt = "BREAKING CHANGE: 旧账户标识不再受支持。"
+            subprocess.run(
+                [
+                    "git",
+                    "remote",
+                    "add",
+                    "origin",
+                    "https://github.com/example/release-notes.git",
+                ],
+                cwd=repo,
+                check=True,
+            )
+            subprocess.run(
+                ["git", "config", "user.name", "破坏性变更作者"], cwd=repo, check=True
+            )
+            (repo / "README.md").write_text("移除旧账户标识\n", encoding="utf-8")
+            subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
+            subprocess.run(
+                ["git", "commit", "-m", subject, "-m", breaking_prompt],
+                cwd=repo,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            breaking_hash = subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                cwd=repo,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+
+            return_code, output, error = self._run_generate(
+                "v2.0",
+                "HEAD",
+                "--repo",
+                str(repo),
+                "--title",
+                "账户升级发布说明",
+                "--output",
+                str(output_file),
+            )
+
+            self.assertEqual(return_code, 0, error)
+            self.assertEqual(error, "")
+            markdown = output_file.read_text(encoding="utf-8")
+            expected_source_url = (
+                f"https://github.com/example/release-notes/commit/{breaking_hash}"
+            )
+            self.assertIn("发布标题：账户升级发布说明", output)
+            self.assertIn("作者：破坏性变更作者", output)
+            self.assertIn(f"来源 URL：{expected_source_url}", output)
+            self.assertIn(breaking_prompt, output)
+            self.assertIn("作者：破坏性变更作者", markdown)
+            self.assertIn(
+                f"来源 URL：[{expected_source_url}]({expected_source_url})", markdown
+            )
+            self.assertIn(breaking_prompt, markdown)
 
     def test_generate_exports_type_scope_and_selected_changes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -277,6 +346,8 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
                 str(repo),
                 "--type",
                 "perf",
+                "--title",
+                "性能优化发布说明",
                 "--output",
                 str(output_file),
             )
@@ -288,6 +359,8 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
             self.assertIn("## 性能优化", markdown)
             self.assertIn(hashes["performance"][:7], markdown)
             self.assertNotIn("新增功能", markdown)
+            self.assertIn("发布标题：性能优化发布说明", output)
+            self.assertIn("未发现 BREAKING CHANGE 标记。", output)
             self.assertIn("发布说明已导出", output)
 
     def test_generate_reports_no_match_for_selected_type(self) -> None:

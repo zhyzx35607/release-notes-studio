@@ -97,6 +97,29 @@ release-notes-studio generate 0123456 fedcba9 --repo .
 
 破坏性变更会在提交条目和发布说明的升级注意事项中标出。工具识别 Conventional Commits 主题中的 `!`，包括 `feat!:` 和 `fix(api)!:`，也识别正文中的 `BREAKING CHANGE:` 或 `BREAKING-CHANGE:`。迁移步骤仍需要维护者结合实际行为补充。
 
+生成时只读取指定 Git 提交范围内的提交元数据，不分析源码，也不会根据普通措辞推断兼容性。可以用 `--path` 缩小提交范围；只要提交主题带 `!`，或提交正文明确包含上述标记，就会列入单独的升级注意事项。没有明确标记时，终端摘要和 Markdown 都会显示“未发现 BREAKING CHANGE 标记”。
+
+例如，生成 `v1.3.0` 的发布说明并导出 Markdown：
+
+```bash
+release-notes-studio generate v1.2.0 v1.3.0 \
+  --repo . \
+  --output RELEASE-v1.3.0.md
+```
+
+终端摘要会保留作者、可复制的完整来源 URL 和原始提示；Markdown 中的来源 URL 是提交链接：
+
+```text
+升级注意事项：
+- feat(api)!: 移除旧版凭证字段 (`a1b2c3d`)
+  作者：张三
+  来源 URL：https://github.com/example/project/commit/a1b2c3d...
+  原始 BREAKING CHANGE 提示：
+  提交主题使用 `!` 标记：feat(api)!: 移除旧版凭证字段
+```
+
+上述作者、哈希和 URL 仅用于说明格式；实际内容来自 Git 提交元数据。可运行的合成仓库示例同时演示终端预览和 Markdown 文件导出：[破坏性变更发布说明示例](examples/breaking_changes/README.md)。
+
 建议在破坏性变更的提交正文中说明不兼容变化和已知迁移方式，例如：
 
 ```text
@@ -798,6 +821,7 @@ python scripts/smoke_git_release_draft.py
 python scripts/smoke_changelog_file.py
 python scripts/smoke_release_section_filter.py
 python scripts/smoke_changelog_breaking_changes.py
+python scripts/smoke_release_breaking_changes.py
 python scripts/smoke_breaking_migration_guide.py
 python scripts/smoke_release_note_categories.py
 python scripts/smoke_change_categories.py
