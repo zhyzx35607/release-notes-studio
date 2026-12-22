@@ -821,6 +821,37 @@ def render_markdown(
             continue
         grouped.setdefault(category, []).append(commit)
 
+    visible_commits = [commit for items in grouped.values() for commit in items]
+    visible_by_hash = {
+        str(commit.get("hash") or commit.get("source_hash") or "").lower(): commit
+        for commit in visible_commits
+        if str(commit.get("hash") or commit.get("source_hash") or "").strip()
+    }
+    exact_reverts_by_target: dict[str, list[Mapping[str, Any]]] = {}
+    for commit in visible_commits:
+        entry_hash = str(commit.get("hash") or commit.get("source_hash") or "").lower()
+        revert = commit.get("revert")
+        if not isinstance(revert, Mapping):
+            continue
+        source_hash = str(revert.get("source_hash") or "").lower()
+        target_hash = str(revert.get("target_hash") or "").lower()
+        if (
+            revert.get("status") == "exact_in_range"
+            and revert.get("target_in_range") is True
+            and revert.get("can_confirm_bidirectional") is True
+            and source_hash == entry_hash
+            and target_hash in visible_by_hash
+        ):
+            exact_reverts_by_target.setdefault(target_hash, []).append(commit)
+
+    def render_commit_reference(commit: Mapping[str, Any]) -> str:
+        source_hash = str(commit.get("hash") or commit.get("source_hash") or "").strip()
+        short_hash = str(commit.get("short_hash") or source_hash[:7]).strip()
+        commit_url = str(commit.get("commit_url") or "").strip()
+        if short_hash and commit_url:
+            return f"[{short_hash}]({commit_url})"
+        return f"`{short_hash}`" if short_hash else "（未知提交）"
+
     lines = [f"# {title}", ""]
     for category, items in grouped.items():
         if not items:
@@ -844,6 +875,25 @@ def render_markdown(
             )
             suffix = f" ({source_reference})" if short_hash else ""
             lines.append(f"- {subject}{suffix}")
+            entry_hash = str(commit.get("hash") or commit.get("source_hash") or "").lower()
+            revert = commit.get("revert")
+            if isinstance(revert, Mapping):
+                source_hash = str(revert.get("source_hash") or "").lower()
+                target_hash = str(revert.get("target_hash") or "").lower()
+                if (
+                    revert.get("status") == "exact_in_range"
+                    and revert.get("target_in_range") is True
+                    and revert.get("can_confirm_bidirectional") is True
+                    and source_hash == entry_hash
+                    and target_hash in visible_by_hash
+                ):
+                    lines.append(
+                        f"  对应原始提交：{render_commit_reference(visible_by_hash[target_hash])}"
+                    )
+            for revert_commit in exact_reverts_by_target.get(entry_hash, ()):
+                lines.append(
+                    f"  关联的撤销提交：{render_commit_reference(revert_commit)}"
+                )
             body = str(commit.get("body", "")).strip()
             if commit.get("breaking_change") is True:
                 lines.append("  标记：破坏性变更")

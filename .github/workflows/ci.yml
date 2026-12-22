@@ -36,6 +36,8 @@ jobs:
         run: release-notes-studio smoke --repo .
       - name: 实跑提交来源链接发布说明
         run: python scripts/smoke_release_source_links.py
+      - name: 实跑标准 Git 撤销关系发布说明
+        run: python scripts/smoke_release_reverted_changes.py
       - name: 实跑合并历史版本范围预览与导出
         run: python scripts/smoke_release_merge_range.py
       - name: 准备 Chromium 来源审阅烟测
