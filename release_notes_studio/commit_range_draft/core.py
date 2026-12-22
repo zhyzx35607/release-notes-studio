@@ -240,6 +240,8 @@ def _add_revert_metadata(
     known_entries: Sequence[Mapping[str, Any]] | None = None,
     bodies: Mapping[str, str] | None = None,
     locally_resolvable_hashes: set[str] | None = None,
+    endpoint_history: Sequence[Mapping[str, Any]] | None = None,
+    parent_map: Mapping[str, Sequence[str]] | None = None,
 ) -> list[dict[str, Any]]:
     """Expose exact revert relationships without changing entry visibility or content."""
     known_entries = known_entries or ()
@@ -318,7 +320,166 @@ def _add_revert_metadata(
             "target_in_range": target_in_range,
             "can_confirm_bidirectional": can_confirm_bidirectional,
         }
+    if endpoint_history is not None:
+        _add_endpoint_revert_chains(entries, endpoint_history, parent_map or {})
     return entries
+
+
+def _add_endpoint_revert_chains(
+    entries: list[dict[str, Any]],
+    endpoint_history: Sequence[Mapping[str, Any]],
+    parent_map: Mapping[str, Sequence[str]],
+) -> None:
+    history_by_hash: dict[str, Mapping[str, Any]] = {}
+    history_order: dict[str, int] = {}
+    links: dict[str, tuple[str, bool]] = {}
+    uncertain_sources: set[str] = set()
+
+    for index, commit in enumerate(endpoint_history):
+        source_hash = str(commit.get("hash", "")).lower()
+        if not _FULL_COMMIT_HASH.fullmatch(source_hash):
+            continue
+        history_by_hash[source_hash] = commit
+        history_order[source_hash] = index
+        body = str(commit.get("body", ""))
+        matches = _REVERT_LINE.findall(body)
+        indicators = _REVERT_INDICATOR.findall(body)
+        subject_indicates_revert = bool(_REVERT_SUBJECT.match(str(commit.get("subject", ""))))
+        if len(matches) == 1 and len(indicators) == 1:
+            links[source_hash] = (matches[0].lower(), False)
+        elif indicators or subject_indicates_revert:
+            uncertain_sources.add(source_hash)
+
+    normalized_parents = {
+        str(commit_hash).lower(): tuple(str(parent).lower() for parent in parents)
+        for commit_hash, parents in parent_map.items()
+    }
+
+    def is_first_parent_ancestor(target_hash: str, source_hash: str) -> bool | None:
+        current_hash = source_hash
+        visited: set[str] = set()
+        while current_hash not in visited:
+            visited.add(current_hash)
+            parents = normalized_parents.get(current_hash)
+            if parents is None:
+                return None
+            if not parents:
+                return False
+            current_hash = parents[0]
+            if current_hash == target_hash:
+                return True
+        return False
+
+    for source_hash, (target_hash, _) in list(links.items()):
+        if target_hash not in history_by_hash:
+            links[source_hash] = (target_hash, True)
+            continue
+        is_ancestor = is_first_parent_ancestor(target_hash, source_hash)
+        if is_ancestor is not True:
+            links[source_hash] = (target_hash, True)
+
+    adjacency: dict[str, list[str]] = {}
+    reverse_adjacency: dict[str, list[str]] = {}
+    for source_hash, (target_hash, _) in links.items():
+        adjacency.setdefault(target_hash, []).append(source_hash)
+        reverse_adjacency.setdefault(source_hash, []).append(target_hash)
+
+    graph_nodes = set(adjacency) | set(reverse_adjacency) | uncertain_sources
+    components: list[set[str]] = []
+    unseen = set(graph_nodes)
+    while unseen:
+        seed = unseen.pop()
+        component = {seed}
+        pending = [seed]
+        while pending:
+            current_hash = pending.pop()
+            neighbors = (
+                *adjacency.get(current_hash, ()),
+                *reverse_adjacency.get(current_hash, ()),
+            )
+            for neighbor_hash in neighbors:
+                if neighbor_hash not in component:
+                    component.add(neighbor_hash)
+                    unseen.discard(neighbor_hash)
+                    pending.append(neighbor_hash)
+        components.append(component)
+
+    entry_hashes = {str(entry.get("hash", "")).lower() for entry in entries}
+    for component in components:
+        component_links = [
+            (source_hash, target_hash, uncertain)
+            for source_hash, (target_hash, uncertain) in links.items()
+            if source_hash in component and target_hash in component
+        ]
+        if not component.intersection(entry_hashes):
+            continue
+
+        component_uncertain = bool(component.intersection(uncertain_sources)) or any(
+            uncertain for _, _, uncertain in component_links
+        )
+        successor_counts = {
+            node_hash: len([source for source in adjacency.get(node_hash, ()) if source in component])
+            for node_hash in component
+        }
+        predecessor_counts = {
+            node_hash: len([target for target in reverse_adjacency.get(node_hash, ()) if target in component])
+            for node_hash in component
+        }
+        if any(count > 1 for count in (*successor_counts.values(), *predecessor_counts.values())):
+            component_uncertain = True
+
+        roots = [node_hash for node_hash in component if predecessor_counts[node_hash] == 0]
+        if len(roots) != 1:
+            component_uncertain = True
+        if len(roots) == 1:
+            ordered_hashes: list[str] = []
+            current_hash = roots[0]
+            visited: set[str] = set()
+            while current_hash not in visited:
+                visited.add(current_hash)
+                ordered_hashes.append(current_hash)
+                successors = [
+                    source_hash
+                    for source_hash in adjacency.get(current_hash, ())
+                    if source_hash in component
+                ]
+                if len(successors) != 1:
+                    break
+                current_hash = successors[0]
+            if set(ordered_hashes) != component:
+                component_uncertain = True
+                ordered_hashes.extend(
+                    sorted(
+                        component - set(ordered_hashes),
+                        key=lambda commit_hash: history_order.get(commit_hash, -1),
+                    )
+                )
+        else:
+            ordered_hashes = sorted(
+                component,
+                key=lambda commit_hash: history_order.get(commit_hash, -1),
+            )
+
+        if len(component_links) == 0:
+            state = "uncertain"
+        elif component_uncertain:
+            state = "uncertain"
+        else:
+            state = "reverted" if len(component_links) % 2 else "restored"
+
+        chain = {
+            "hashes": ordered_hashes,
+            "state": state,
+            "uncertain": component_uncertain,
+        }
+        chain_id = tuple(ordered_hashes)
+        for entry in entries:
+            entry_hash = str(entry.get("hash", "")).lower()
+            if entry_hash not in component:
+                continue
+            existing = entry.setdefault("revert_chains", [])
+            if not any(tuple(item.get("hashes", ())) == chain_id for item in existing):
+                existing.append(chain)
 
 
 def read_draft(

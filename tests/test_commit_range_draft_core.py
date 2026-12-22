@@ -15,6 +15,7 @@ from release_notes_studio.commit_range_draft import (
     render_markdown,
     resolve_commit_hash,
 )
+from release_notes_studio.commit_range_draft.core import _add_revert_metadata
 
 
 class CommitRangeDraftCoreTest(unittest.TestCase):
@@ -500,6 +501,66 @@ class CommitRangeDraftCoreTest(unittest.TestCase):
                 self.assertEqual(entries[source_hash]["revert"]["status"], "chain_review")
                 self.assertFalse(entries[source_hash]["revert"]["can_confirm_bidirectional"])
         self.assertEqual(len(result["entries"]), 3)
+
+    def test_endpoint_revert_chain_reports_restored_relationship(self):
+        feature_hash = "a" * 40
+        revert_hash = "b" * 40
+        reapply_hash = "c" * 40
+        entries = [{"hash": reapply_hash, "subject": 'Revert "Revert feature"'}]
+        endpoint_history = [
+            {"hash": feature_hash, "subject": "feat: feature", "body": ""},
+            {
+                "hash": revert_hash,
+                "subject": 'Revert "feat: feature"',
+                "body": f"This reverts commit {feature_hash}.",
+            },
+            {
+                "hash": reapply_hash,
+                "subject": 'Revert "Revert feat: feature"',
+                "body": f"This reverts commit {revert_hash}.",
+            },
+        ]
+
+        _add_revert_metadata(
+            entries,
+            bodies={reapply_hash: f"This reverts commit {revert_hash}."},
+            endpoint_history=endpoint_history,
+            parent_map={feature_hash: (), revert_hash: (feature_hash,), reapply_hash: (revert_hash,)},
+        )
+
+        self.assertEqual(
+            entries[0]["revert_chains"],
+            [{"hashes": [feature_hash, revert_hash, reapply_hash], "state": "restored", "uncertain": False}],
+        )
+
+    def test_endpoint_revert_chain_ignores_history_after_endpoint(self):
+        feature_hash = "a" * 40
+        revert_hash = "b" * 40
+        later_reapply_hash = "c" * 40
+        entries = [{"hash": revert_hash, "subject": 'Revert "feat: feature"'}]
+
+        _add_revert_metadata(
+            entries,
+            bodies={revert_hash: f"This reverts commit {feature_hash}."},
+            endpoint_history=[
+                {"hash": feature_hash, "subject": "feat: feature", "body": ""},
+                {
+                    "hash": revert_hash,
+                    "subject": 'Revert "feat: feature"',
+                    "body": f"This reverts commit {feature_hash}.",
+                },
+            ],
+            parent_map={
+                feature_hash: (),
+                revert_hash: (feature_hash,),
+                later_reapply_hash: (revert_hash,),
+            },
+        )
+
+        self.assertEqual(
+            entries[0]["revert_chains"],
+            [{"hashes": [feature_hash, revert_hash], "state": "reverted", "uncertain": False}],
+        )
 
     def test_revert_of_existing_draft_revert_requires_chain_review(self):
         initial_anchor = self.commit("初始化项目")
