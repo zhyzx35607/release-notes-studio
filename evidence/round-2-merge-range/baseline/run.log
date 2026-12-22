@@ -1,0 +1,190 @@
+$ (cd $WORKSPACE && ["/usr/local/bin/python", "-m", "venv", "--system-site-packages", "--without-pip", "$SMOKE_TMP/venv"])
+退出码：0
+
+$ (cd $WORKSPACE && ["/usr/local/bin/python", "-m", "pip", "--python", "$SMOKE_TMP/venv/bin/python", "install", "--no-deps", "$WORKSPACE"])
+退出码：0
+标准输出：
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Processing ./.
+  Installing build dependencies: started
+  Installing build dependencies: finished with status 'done'
+  Getting requirements to build wheel: started
+  Getting requirements to build wheel: finished with status 'done'
+  Preparing metadata (pyproject.toml): started
+  Preparing metadata (pyproject.toml): finished with status 'done'
+Building wheels for collected packages: release-notes-studio
+  Building wheel for release-notes-studio (pyproject.toml): started
+  Building wheel for release-notes-studio (pyproject.toml): finished with status 'done'
+  Created wheel for release-notes-studio: filename=release_notes_studio-0.1.0-py3-none-any.whl size=212868 sha256=452d84b7cacfc7fe18dcc927a4e1eb0615495759227e241d8eb32dbc7dd405b7
+  Stored in directory: /data/factory-tmp/auto-20261222-release-merge-preview-ci-recovery/pip-ephem-wheel-cache-go9h8gwp/wheels/1a/57/54/11e10fad4adeff55c4037b0d9c493891b4e683826072774bd7
+Successfully built release-notes-studio
+Installing collected packages: release-notes-studio
+  Attempting uninstall: release-notes-studio
+    Found existing installation: release-notes-studio 0.1.0
+    Not uninstalling release-notes-studio at /usr/local/lib/python3.12/dist-packages, outside environment $SMOKE_TMP/venv
+    Can't uninstall 'release-notes-studio'. No files were found to uninstall.
+Successfully installed release-notes-studio-0.1.0
+标准错误：
+  /data/factory-tmp/auto-20261222-release-merge-preview-ci-recovery/pip-build-env-vrsf8dxt/overlay/lib/python3.12/site-packages/setuptools/config/_apply_pyprojecttoml.py:82: BuildBackendWarning: `project.license` as a TOML table is deprecated
+  !!
+  
+          ********************************************************************************
+          Please use a simple string containing a SPDX expression for `project.license`. You can also use `project.license-files`. (Both options available on setuptools>=77.0.0).
+  
+          By 2027-Feb-18, you need to update your project and remove deprecated calls
+          or your builds will no longer be supported.
+  
+          See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+          ********************************************************************************
+  
+  !!
+    corresp(dist, value, root_dir)
+  /data/factory-tmp/auto-20261222-release-merge-preview-ci-recovery/pip-build-env-vrsf8dxt/overlay/lib/python3.12/site-packages/setuptools/config/_apply_pyprojecttoml.py:82: BuildBackendWarning: `project.license` as a TOML table is deprecated
+  !!
+  
+          ********************************************************************************
+          Please use a simple string containing a SPDX expression for `project.license`. You can also use `project.license-files`. (Both options available on setuptools>=77.0.0).
+  
+          By 2027-Feb-18, you need to update your project and remove deprecated calls
+          or your builds will no longer be supported.
+  
+          See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+          ********************************************************************************
+  
+  !!
+    corresp(dist, value, root_dir)
+  /data/factory-tmp/auto-20261222-release-merge-preview-ci-recovery/pip-build-env-vrsf8dxt/overlay/lib/python3.12/site-packages/setuptools/config/_apply_pyprojecttoml.py:82: BuildBackendWarning: `project.license` as a TOML table is deprecated
+  !!
+  
+          ********************************************************************************
+          Please use a simple string containing a SPDX expression for `project.license`. You can also use `project.license-files`. (Both options available on setuptools>=77.0.0).
+  
+          By 2027-Feb-18, you need to update your project and remove deprecated calls
+          or your builds will no longer be supported.
+  
+          See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+          ********************************************************************************
+  
+  !!
+    corresp(dist, value, root_dir)
+
+$ (cd $SMOKE_TMP/repository && ["git", "init", "-q"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "branch", "-M", "main"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "config", "user.name", "合并范围冒烟验证"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "config", "user.email", "$EMAIL"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "config", "commit.gpgsign", "false"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "config", "tag.gpgsign", "false"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "add", "--", "README.md"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "初始化合并历史示例"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
+退出码：0
+标准输出：
+17040d5a2eb52545d24cb7c0c5828d10c11df797
+
+$ (cd $SMOKE_TMP/repository && ["git", "tag", "v1.0.0"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "add", "--", "src/preview.py"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "feat: 新增范围预览"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
+退出码：0
+标准输出：
+fa949f56f909aced64ef63a7b929de4e52bc8ceb
+
+$ (cd $SMOKE_TMP/repository && ["git", "switch", "-q", "-c", "feature/report"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "add", "--", "src/report.py"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "feat: 增加报表导出"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
+退出码：0
+标准输出：
+afd39493d4155192884880521af3f7a590660b75
+
+$ (cd $SMOKE_TMP/repository && ["git", "add", "--", "src/report.py"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "fix: 修复中文标题处理"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
+退出码：0
+标准输出：
+0c2cc48ceefbd224b2e3b8d896351902e4993024
+
+$ (cd $SMOKE_TMP/repository && ["git", "switch", "-q", "main"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "add", "--", "src/compatibility.py"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "fix: 保持主线兼容"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
+退出码：0
+标准输出：
+7be74f0f8d21ff414c216127a88f18fcf393a411
+
+$ (cd $SMOKE_TMP/repository && ["git", "merge", "--no-ff", "-m", "feat: 合并并行报表能力", "-m", "来源：feature/report 分支\n此合并提交包含报表导出和中文标题修复。", "feature/report"])
+退出码：0
+标准输出：
+Merge made by the 'ort' strategy.
+ src/report.py | 2 ++
+ 1 file changed, 2 insertions(+)
+ create mode 100644 src/report.py
+
+$ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
+退出码：0
+标准输出：
+cfb118d3371babe14b395cb9c78162a7748911a0
+
+$ (cd $SMOKE_TMP/repository && ["git", "tag", "v1.1.0"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "add", "--", "src/next.py"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "feat: v1.2 范围外更新"])
+退出码：0
+
+$ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
+退出码：0
+标准输出：
+fbec4ec43b80477fb5eb1ab6b7d3cfc37c05f3f8
+
+$ (cd $SMOKE_TMP/repository && ["git", "tag", "v1.2.0"])
+退出码：0
+
+$ (cd $WORKSPACE && ["$SMOKE_TMP/venv/bin/release-notes-studio", "draft-range", "v1.0.0", "v1.1.0", "--repo", "$SMOKE_TMP/repository", "--preview"])
+退出码：2
+标准错误：
+错误：使用 --preview-unmatched 时必须提供 --draft-file。
+
+验证结果：失败；命令执行失败（预期退出码 0，实际 2）：['$SMOKE_TMP/venv/bin/release-notes-studio', 'draft-range', 'v1.0.0', 'v1.1.0', '--repo', '$SMOKE_TMP/repository', '--preview']
+标准错误：
+错误：使用 --preview-unmatched 时必须提供 --draft-file。

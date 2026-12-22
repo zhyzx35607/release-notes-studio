@@ -20,7 +20,7 @@ from typing import Sequence
 from .changelog import read_changelog, update_changelog, write_changelog
 from .changelog_export import convert_drafts, write_changelog as write_export_changelog
 from .commit_picker import list_candidates, select_commits
-from .commit_range_draft import read_unmatched_commits
+from .commit_range_draft import read_unmatched_commits, resolve_commit_hash
 from .contributor_credits import (
     list_contributors,
     render_markdown as render_contributor_credits,
@@ -159,12 +159,20 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     draft_range = commands.add_parser(
         "draft-range",
         aliases=["tag-range"],
-        help="按两个 Git 标签或其他提交范围生成并编辑发布说明草稿",
-        description="按两个 Git 标签或其他 Git 提交范围生成草稿，可按提交哈希修改标题、分类或隐藏条目。",
+        help="按两个 Git 标签或其他提交范围预览、生成并编辑发布说明草稿",
+        description=(
+            "按两个 Git 标签或其他 Git 提交范围预览或生成草稿，可按提交哈希修改标题、分类或隐藏条目。"
+            "--preview 以 JSON 只读列出范围提交；--preview-unmatched 检查草稿中未覆盖的提交。"
+        ),
     )
     draft_range.add_argument("from_ref", metavar="起始版本", help="起始 Git 标签、分支或提交（不包含）")
     draft_range.add_argument("to_ref", metavar="目标版本", help="目标 Git 标签、分支或提交（包含）")
     draft_range.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
+    draft_range.add_argument(
+        "--preview",
+        action="store_true",
+        help="只读预览 Git 提交范围，并以 JSON 输出完整提交哈希与合并标记",
+    )
     draft_range.add_argument(
         "--preview-unmatched",
         action="store_true",
@@ -750,6 +758,51 @@ def _run_draft_range(args: argparse.Namespace) -> int:
     from .commit_range_draft import apply_edits, read_draft, render_markdown
 
     try:
+        if args.preview and args.preview_unmatched:
+            raise ValueError("--preview 与 --preview-unmatched 不能同时使用。")
+        if args.preview:
+            if args.draft_file is not None:
+                raise ValueError("--preview 不能与 --draft-file 一起使用。")
+            if any((args.title, args.rules, args.entry, args.category, args.hide, args.merge_duplicates, args.output)):
+                raise ValueError("只读范围预览不能与草稿生成或编辑选项一起使用。")
+
+            from_hash = resolve_commit_hash(args.repo, args.from_ref)
+            to_hash = resolve_commit_hash(args.repo, args.to_ref)
+            commits = collect_commits(args.repo, args.from_ref, args.to_ref)
+            parents_result = subprocess.run(
+                ["git", "rev-list", "--parents", "--reverse", f"{from_hash}..{to_hash}"],
+                cwd=args.repo,
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            merge_hashes = {
+                fields[0]
+                for line in parents_result.stdout.splitlines()
+                if len(fields := line.split()) > 2
+            }
+            preview = {
+                "from_ref": args.from_ref,
+                "from_hash": from_hash,
+                "to_ref": args.to_ref,
+                "to_hash": to_hash,
+                "commits": [
+                    {
+                        "hash": commit["hash"],
+                        "short_hash": commit["short_hash"],
+                        "subject": commit["subject"],
+                        "body": commit["body"],
+                        "is_merge": commit["hash"] in merge_hashes,
+                    }
+                    for commit in commits
+                ],
+            }
+            print(json.dumps(preview, ensure_ascii=False, indent=2))
+            return 0
+
         if args.preview_unmatched:
             if args.draft_file is None:
                 raise ValueError("使用 --preview-unmatched 时必须提供 --draft-file。")
