@@ -1278,6 +1278,7 @@ def render_audience_views(
     )
     upgrade_notes: list[str] = []
     structured_upgrade_notes: list[str] = []
+    user_file_change_commits: list[Mapping[str, Any]] = []
     category_map = {
         "新增功能": "新功能",
         "修复": "修复与体验优化",
@@ -1330,6 +1331,7 @@ def render_audience_views(
             ):
                 target = category_map.get(category, "其他变更")
                 grouped[target].append((summary, normalize_reference_links(commit.get("references"))))
+                user_file_change_commits.append(commit)
 
     user_lines = [f"# {title}", "", f"发布日期：{date}", ""]
     for category, items in grouped.items():
@@ -1353,4 +1355,7 @@ def render_audience_views(
     if not upgrade_notes and not structured_upgrade_notes:
         user_lines.append("暂无特殊升级注意事项。")
     user_markdown = "\n".join(user_lines).rstrip() + "\n"
+    file_change_markdown = render_file_change_summary_markdown(user_file_change_commits)
+    if file_change_markdown:
+        user_markdown = f"{user_markdown.rstrip()}\n\n{file_change_markdown}"
     return {"user": user_markdown, "developer": developer_markdown}

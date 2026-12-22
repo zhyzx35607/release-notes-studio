@@ -134,6 +134,13 @@ def require_scope_annotations(markdown: str, context: str) -> None:
     require_contains(markdown, "目录范围：", context)
 
 
+def split_file_summary(markdown: str, context: str) -> tuple[str, str]:
+    entries, separator, summary = markdown.partition("\n## 文件变更概览")
+    if not separator:
+        raise AssertionError(f"{context}缺少文件变更概览：{markdown}")
+    return entries, summary
+
+
 def require_breaking_notices(markdown: str, context: str) -> None:
     require_contains(markdown, "## 升级注意事项", context)
     notice = markdown.split("## 升级注意事项", 1)[1].split("\n## ", 1)[0]
@@ -239,10 +246,13 @@ def smoke_test() -> None:
         require_scope_annotations(single_markdown, "单目录筛选")
         require_contains(single_markdown, "components/alpha", "单目录筛选")
         require_contains(single_markdown, "feat(api)!: 移除 Alpha 旧接口", "单目录筛选")
-        if single_markdown.count(f"`{alpha_hash[:7]}`") != 2:
+        single_entries, single_file_summary = split_file_summary(single_markdown, "单目录筛选")
+        if single_entries.count(f"`{alpha_hash[:7]}`") != 2:
             raise AssertionError(f"单目录筛选未保留 Alpha 提交：{single_markdown}")
-        if single_markdown.count(f"`{cross_directory_hash[:7]}`") != 1:
+        if single_entries.count(f"`{cross_directory_hash[:7]}`") != 1:
             raise AssertionError(f"单目录筛选未完整纳入触及 Alpha 的跨目录提交：{single_markdown}")
+        require_contains(single_file_summary, "`components/alpha/shared.txt`", "单目录文件变更概览")
+        require_absent(single_file_summary, "`components/beta/shared.txt`", "单目录文件变更概览")
         for excluded_text in (
             "Beta 旧格式",
             "gamma 无关组件",
@@ -264,7 +274,8 @@ def smoke_test() -> None:
         duplicate_markdown = duplicate_path.stdout
         require_scope_annotations(duplicate_markdown, "重复目录筛选")
         require_contains(duplicate_markdown, "feat(api)!: 移除 Alpha 旧接口", "重复目录筛选")
-        if duplicate_markdown.count(f"`{alpha_hash[:7]}`") != 2:
+        duplicate_entries, _ = split_file_summary(duplicate_markdown, "重复目录筛选")
+        if duplicate_entries.count(f"`{alpha_hash[:7]}`") != 2:
             raise AssertionError(f"重复 --path 导致提交重复或遗漏：{duplicate_markdown}")
         require_absent(duplicate_markdown, "Beta 旧格式", "重复目录筛选")
         require_absent(duplicate_markdown, "gamma 无关组件", "重复目录筛选")
@@ -286,6 +297,7 @@ def smoke_test() -> None:
         preview = generate_cli(repo, environment, *scoped_options)
         require_success(preview, "终端目录范围预览")
         preview_markdown = preview.stdout
+        preview_entries, _ = split_file_summary(preview_markdown, "终端目录范围预览")
         require_scope_annotations(preview_markdown, "终端目录范围预览")
         require_contains(preview_markdown, "components/alpha", "终端目录范围预览")
         require_contains(preview_markdown, "components/beta", "终端目录范围预览")
@@ -298,13 +310,13 @@ def smoke_test() -> None:
             (alpha_hash, "Alpha 不兼容变更"),
             (beta_hash, "Beta 不兼容变更"),
         ):
-            if preview_markdown.count(f"`{included_hash[:7]}`") != 2:
+            if preview_entries.count(f"`{included_hash[:7]}`") != 2:
                 raise AssertionError(f"{context}未正确聚合或重复：{preview_markdown}")
         for included_hash, context in (
             (cross_directory_hash, "跨目录提交"),
             (spaced_hash, "带空格目录提交"),
         ):
-            if preview_markdown.count(f"`{included_hash[:7]}`") != 1:
+            if preview_entries.count(f"`{included_hash[:7]}`") != 1:
                 raise AssertionError(f"{context}未命中或重复：{preview_markdown}")
         for excluded_hash, context in (
             (gamma_hash, "无关组件提交"),
@@ -318,7 +330,7 @@ def smoke_test() -> None:
         require_absent(preview_markdown, "不应进入筛选结果的维护变更", "终端目录范围预览")
         require_absent(preview_markdown, "相似前缀组件", "终端目录范围预览")
         require_absent(preview_markdown, "发布范围外", "终端目录范围预览")
-        if preview_markdown.count("增加跨目录共享能力") != 1:
+        if preview_entries.count("增加跨目录共享能力") != 1:
             raise AssertionError(f"跨目录提交被重复收录：{preview_markdown}")
 
         output_file = temporary_path / "release notes with scope.md"

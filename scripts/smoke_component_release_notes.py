@@ -224,10 +224,17 @@ def run_cli_checks(
     require_contains(upgrade_notes, ALPHA_SUBJECT, "筛选后的破坏性变更")
     require_contains(upgrade_notes, f"`{hashes['alpha'][:7]}`", "筛选后的破坏性变更")
     require_contains(upgrade_notes, ALPHA_BREAKING_BODY, "筛选后的破坏性变更")
-    if union_markdown.count(CROSS_SUBJECT) != 1:
+    union_entries_markdown, union_summary_separator, union_file_summary = union_markdown.partition(
+        "\n## 文件变更概览"
+    )
+    if not union_summary_separator:
+        raise AssertionError(f"组件目录并集筛选缺少文件变更概览：{union_markdown}")
+    if union_entries_markdown.count(CROSS_SUBJECT) != 1:
         raise AssertionError(f"跨目录提交被重复收录：{union_markdown}")
-    if union_markdown.count(f"`{hashes['cross'][:7]}`") != 1:
+    if union_entries_markdown.count(f"`{hashes['cross'][:7]}`") != 1:
         raise AssertionError(f"跨目录提交哈希被重复收录：{union_markdown}")
+    require_contains(union_file_summary, "`components/alpha/shared.py`", "跨目录提交文件概览")
+    require_contains(union_file_summary, "`components/beta/shared.py`", "跨目录提交文件概览")
     logging.info("CLI 验证通过：多目录并集与跨目录提交去重。")
 
     alpha_only = generate_cli(repo, environment, "--path", "components/alpha")
@@ -239,8 +246,15 @@ def run_cli_checks(
     require_absent(alpha_markdown, BETA_SUBJECT, "相似前缀目录边界筛选")
     require_absent(alpha_markdown, ALPHA_TOOLS_SUBJECT, "相似前缀目录边界筛选")
     require_absent(alpha_markdown, GAMMA_SUBJECT, "相似前缀目录边界筛选")
-    if alpha_markdown.count(CROSS_SUBJECT) != 1:
+    alpha_entries_markdown, alpha_summary_separator, alpha_file_summary = alpha_markdown.partition(
+        "\n## 文件变更概览"
+    )
+    if not alpha_summary_separator:
+        raise AssertionError(f"Alpha 目录筛选缺少文件变更概览：{alpha_markdown}")
+    if alpha_entries_markdown.count(CROSS_SUBJECT) != 1:
         raise AssertionError(f"Alpha 目录中的跨目录提交被重复收录：{alpha_markdown}")
+    require_contains(alpha_file_summary, "`components/alpha/shared.py`", "Alpha 跨目录提交文件概览")
+    require_absent(alpha_file_summary, "`components/beta/shared.py`", "Alpha 跨目录提交文件概览")
     logging.info("CLI 验证通过：相似前缀目录不会误匹配。")
 
     empty = generate_cli(repo, environment, "--path", "components/not-present")

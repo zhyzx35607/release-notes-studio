@@ -52,6 +52,33 @@ class AudienceViewsCoreTest(unittest.TestCase):
         self.assertIn("修复导出文件名", views["user"])
         self.assertIn("调整配置格式", views["user"])
 
+    def test_user_file_change_summary_excludes_items_hidden_from_user_view(self) -> None:
+        commits = [
+            {
+                "category": "新增功能",
+                "subject": "feat: 新增批量导出",
+                "hash": "a" * 40,
+                "files": ["src/export.py"],
+            },
+            {
+                "category": "其他变更",
+                "subject": "refactor: 增加性能诊断",
+                "hash": "b" * 40,
+                "files": ["src/diagnostics.py"],
+            },
+        ]
+
+        views = render_audience_views(
+            "v2.0 发布说明",
+            commits,
+            user_included_item_ids=["a" * 40, "b" * 40],
+        )
+
+        self.assertIn("`src/export.py`", views["user"])
+        self.assertNotIn("src/diagnostics.py", views["user"])
+        self.assertIn("`src/export.py`", views["developer"])
+        self.assertIn("`src/diagnostics.py`", views["developer"])
+
     def test_structured_editorial_fields_render_for_both_audiences(self) -> None:
         commits = [
             {
