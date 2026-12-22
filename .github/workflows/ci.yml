@@ -38,6 +38,8 @@ jobs:
         run: python scripts/smoke_release_source_links.py
       - name: 实跑终端摘要与 Markdown 双格式发布说明
         run: python scripts/smoke_release_multi_format.py
+      - name: 实跑按顶层目录分组发布说明
+        run: python scripts/smoke_release_component_groups.py
       - name: 实跑标准 Git 撤销关系发布说明
         run: python scripts/smoke_release_reverted_changes.py
       - name: 实跑合并历史版本范围预览与导出
