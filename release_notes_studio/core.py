@@ -7,6 +7,7 @@ import subprocess
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, urlsplit
 
 from .reference_links import normalize_reference_links, render_reference_links
 
@@ -166,6 +167,91 @@ def _short_commit_hash(commit: Mapping[str, Any]) -> str:
     return source_hash[:7]
 
 
+def _github_ssh_hostname(hostname: str) -> str | None:
+    hostname = hostname.strip().lower()
+    if hostname == "github.com":
+        return hostname
+    if not hostname or not re.fullmatch(r"[a-z0-9._-]+", hostname):
+        return None
+    try:
+        result = subprocess.run(
+            ["ssh", "-G", hostname],
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError:
+        return None
+    if result.returncode:
+        return None
+    for line in result.stdout.decode("utf-8", errors="replace").splitlines():
+        key, _, value = line.partition(" ")
+        if key == "hostname" and value.strip().lower() == "github.com":
+            return "github.com"
+    return None
+
+
+def _remote_web_base_url(remote_url: str) -> str | None:
+    remote_url = remote_url.strip()
+    if not remote_url or "\n" in remote_url or "\r" in remote_url:
+        return None
+
+    is_ssh_remote = False
+    if "://" in remote_url:
+        try:
+            parsed = urlsplit(remote_url)
+            hostname = parsed.hostname
+        except ValueError:
+            return None
+        if (
+            parsed.scheme.lower() not in {"http", "https", "ssh", "git"}
+            or not hostname
+            or not parsed.path
+            or parsed.query
+            or parsed.fragment
+        ):
+            return None
+        is_ssh_remote = parsed.scheme.lower() == "ssh"
+        path = parsed.path
+    else:
+        match = re.fullmatch(r"(?:[^@/:]+@)?([^/:]+):(.+)", remote_url)
+        if not match:
+            return None
+        hostname, path = match.groups()
+        is_ssh_remote = True
+
+    if is_ssh_remote:
+        hostname = _github_ssh_hostname(hostname)
+    elif hostname.lower() != "github.com":
+        return None
+    if not hostname:
+        return None
+    path = path.rstrip("/")
+    if path.endswith(".git"):
+        path = path[:-4]
+    path = path.strip("/")
+    if not path:
+        return None
+    return f"https://github.com/{quote(path, safe='/')}"
+
+
+def _origin_web_base_url(repo_path: Path) -> str | None:
+    try:
+        result = subprocess.run(
+            ["git", "config", "--get", "remote.origin.url"],
+            cwd=repo_path,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError:
+        return None
+    if result.returncode:
+        return None
+    remote_url = result.stdout.decode("utf-8", errors="replace").strip()
+    return _remote_web_base_url(remote_url)
+
+
 def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[str, Any]]:
     """从旧到新读取 Git 版本范围：不包含起点，包含终点。"""
     repo_path = Path(repo).expanduser().resolve()
@@ -183,6 +269,7 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
         raise ValueError(f"无法读取 Git 仓库“{repo_path}”：路径不可访问") from error
     if repository_result.returncode:
         raise ValueError(f"无法读取 Git 仓库“{repo_path}”：请确认目录是有效的 Git 仓库")
+    remote_base_url = _origin_web_base_url(repo_path)
     if not to_tag:
         raise ValueError("请指定目标 Git 标签或版本")
     resolved: dict[str, str] = {}
@@ -245,22 +332,23 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
             set(changed_files_result.stdout.decode("utf-8", errors="replace").split("\0")) - {""}
         )
         modules = sorted({file_path.split("/", 1)[0] if "/" in file_path else "根目录" for file_path in changed_files})
-        commits.append(
-            {
-                "hash": commit_hash,
-                "short_hash": commit_hash[:7],
-                "author": author,
-                "author_email": author_email,
-                "date": date,
-                "subject": subject,
-                "body": body.strip(),
-                "breaking_change": _has_breaking_change(subject, body),
-                "breaking_description": _extract_breaking_description(body),
-                "migration_steps": _extract_labeled_text(body, _MIGRATION_LABEL_PATTERN),
-                "files": changed_files,
-                "module": "、".join(modules),
-            }
-        )
+        commit = {
+            "hash": commit_hash,
+            "short_hash": commit_hash[:7],
+            "author": author,
+            "author_email": author_email,
+            "date": date,
+            "subject": subject,
+            "body": body.strip(),
+            "breaking_change": _has_breaking_change(subject, body),
+            "breaking_description": _extract_breaking_description(body),
+            "migration_steps": _extract_labeled_text(body, _MIGRATION_LABEL_PATTERN),
+            "files": changed_files,
+            "module": "、".join(modules),
+        }
+        if remote_base_url:
+            commit["commit_url"] = f"{remote_base_url}/commit/{commit_hash}"
+        commits.append(commit)
     return commits
 
 
@@ -748,7 +836,13 @@ def render_markdown(
             subject = str(commit.get("subject", "")).strip() or "（无提交说明）"
             source_hash = str(commit.get("hash") or commit.get("source_hash", ""))
             short_hash = str(commit.get("short_hash") or source_hash[:7])
-            suffix = f" (`{short_hash}`)" if short_hash else ""
+            commit_url = str(commit.get("commit_url") or "").strip()
+            source_reference = (
+                f"[{short_hash}]({commit_url})"
+                if short_hash and commit_url
+                else f"`{short_hash}`"
+            )
+            suffix = f" ({source_reference})" if short_hash else ""
             lines.append(f"- {subject}{suffix}")
             body = str(commit.get("body", "")).strip()
             if commit.get("breaking_change") is True:
