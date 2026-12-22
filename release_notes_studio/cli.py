@@ -158,6 +158,23 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     commit_summary.add_argument("--rules", type=Path, help="自定义分类规则 JSON 文件，包含 pattern 和 category")
     commit_summary.set_defaults(handler=_run_commit_summary)
 
+    multi_format = commands.add_parser(
+        "multi-format",
+        help="一次生成提交摘要和发布说明 Markdown",
+        description=(
+            "只读取并分类一次 Git 版本范围内的提交，再将同一批提交渲染为终端摘要并导出 Markdown。"
+            "若仓库配置了 GitHub origin，两种输出会保留相同的提交来源链接。"
+        ),
+    )
+    multi_format.add_argument("from_ref", metavar="起始版本", help="起始 Git 标签、分支或提交（不包含）")
+    multi_format.add_argument("to_ref", metavar="目标版本", help="目标 Git 标签、分支或提交（包含）")
+    multi_format.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
+    multi_format.add_argument(
+        "--markdown-output", type=Path, required=True, metavar="Markdown文件", help="发布说明 Markdown 输出文件"
+    )
+    multi_format.add_argument("--rules", type=Path, help="自定义分类规则 JSON 文件，包含 pattern 和 category")
+    multi_format.set_defaults(handler=_run_multi_format)
+
     draft_range = commands.add_parser(
         "draft-range",
         aliases=["tag-range"],
@@ -831,6 +848,29 @@ def _run_commit_summary(args: argparse.Namespace) -> int:
             print("此版本范围内没有提交。")
             return 0
         sys.stdout.write(render_commit_summary(commits))
+        return 0
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+
+
+def _run_multi_format(args: argparse.Namespace) -> int:
+    try:
+        rules = json.loads(args.rules.read_text(encoding="utf-8")) if args.rules else None
+        if rules is not None and not isinstance(rules, (list, dict)):
+            raise ValueError("分类规则 JSON 必须是包含 pattern 和 category 的对象数组或分类映射")
+
+        markdown_output = args.markdown_output.expanduser()
+        commits = classify_commits(
+            collect_commits(args.repo, args.from_ref, args.to_ref), rules=rules
+        )
+        summary = render_commit_summary(commits, link_sources=True)
+        markdown = render_changes_markdown(f"{args.to_ref} 发布说明", commits)
+
+        markdown_output.parent.mkdir(parents=True, exist_ok=True)
+        markdown_output.write_text(markdown, encoding="utf-8")
+        sys.stdout.write(summary)
+        print(f"发布说明已导出：{markdown_output}", file=sys.stderr)
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
