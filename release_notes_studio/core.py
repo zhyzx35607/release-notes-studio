@@ -772,42 +772,85 @@ def filter_commits_by_paths(
     return filtered
 
 
+def _components_for_commit(commit: Mapping[str, Any]) -> tuple[str, ...]:
+    files = commit.get("files", ())
+    if not isinstance(files, Sequence) or isinstance(files, (str, bytes)):
+        return ("未归类组件",)
+
+    components: set[str] = set()
+    for file_path in files:
+        if not isinstance(file_path, str) or not file_path.strip():
+            continue
+        segments = [
+            segment
+            for segment in file_path.strip().replace("\\", "/").split("/")
+            if segment not in {"", "."}
+        ]
+        if not segments:
+            continue
+        components.add(segments[0] if len(segments) > 1 else "仓库根目录")
+    return tuple(sorted(components)) or ("未归类组件",)
+
+
+def _group_commits_by_component(
+    commits: Sequence[Mapping[str, Any]],
+) -> dict[str, list[Mapping[str, Any]]]:
+    grouped: dict[str, list[Mapping[str, Any]]] = {}
+    for commit in commits:
+        for component in _components_for_commit(commit):
+            grouped.setdefault(component, []).append(commit)
+    return {component: grouped[component] for component in sorted(grouped)}
+
+
 def render_commit_summary(
-    commits: Sequence[Mapping[str, Any]], *, link_sources: bool = False
+    commits: Sequence[Mapping[str, Any]],
+    *,
+    link_sources: bool = False,
+    group_by_component: bool = False,
 ) -> str:
     """按固定分类顺序渲染简洁的提交摘要，不修改原始提交字段。"""
     categories = ("新增功能", "修复", "性能优化", "维护变更", "其他变更")
-    grouped: dict[str, list[Mapping[str, Any]]] = {category: [] for category in categories}
-    for commit in commits:
-        category = str(commit.get("category") or "其他变更")
-        if category == "维护":
-            category = "维护变更"
-        if category not in grouped:
-            category = "其他变更"
-        grouped[category].append(commit)
+    component_groups = (
+        _group_commits_by_component(commits)
+        if group_by_component
+        else {"": list(commits)}
+    )
 
     lines: list[str] = []
-    for category in categories:
-        items = grouped[category]
-        if not items:
-            continue
-        lines.extend((f"## {category}", ""))
-        for commit in items:
-            raw_subject = str(commit.get("subject", "")).strip()
-            subject = _COMMIT_PREFIX.sub("", raw_subject).strip() or raw_subject or "（无提交说明）"
-            short_hash = str(commit.get("short_hash") or "").strip()
-            if not short_hash:
-                source_hash = str(commit.get("hash") or commit.get("source_hash") or "").strip()
-                short_hash = source_hash[:7]
-            commit_url = str(commit.get("commit_url") or "").strip()
-            source_reference = (
-                f"[{short_hash}]({commit_url})"
-                if link_sources and short_hash and commit_url
-                else f"`{short_hash}`"
-            )
-            suffix = f" ({source_reference})" if short_hash else ""
-            lines.append(f"- {subject}{suffix}")
-        lines.append("")
+    for component, component_commits in component_groups.items():
+        if group_by_component:
+            lines.extend((f"## {component}", ""))
+        grouped: dict[str, list[Mapping[str, Any]]] = {category: [] for category in categories}
+        for commit in component_commits:
+            category = str(commit.get("category") or "其他变更")
+            if category == "维护":
+                category = "维护变更"
+            if category not in grouped:
+                category = "其他变更"
+            grouped[category].append(commit)
+
+        for category in categories:
+            items = grouped[category]
+            if not items:
+                continue
+            heading = "###" if group_by_component else "##"
+            lines.extend((f"{heading} {category}", ""))
+            for commit in items:
+                raw_subject = str(commit.get("subject", "")).strip()
+                subject = _COMMIT_PREFIX.sub("", raw_subject).strip() or raw_subject or "（无提交说明）"
+                short_hash = str(commit.get("short_hash") or "").strip()
+                if not short_hash:
+                    source_hash = str(commit.get("hash") or commit.get("source_hash") or "").strip()
+                    short_hash = source_hash[:7]
+                commit_url = str(commit.get("commit_url") or "").strip()
+                source_reference = (
+                    f"[{short_hash}]({commit_url})"
+                    if link_sources and short_hash and commit_url
+                    else f"`{short_hash}`"
+                )
+                suffix = f" ({source_reference})" if short_hash else ""
+                lines.append(f"- {subject}{suffix}")
+            lines.append("")
 
     if not lines:
         return "（没有提交。）\n"
@@ -820,8 +863,29 @@ def render_markdown(
     include_other: bool = True,
     include_empty_categories: bool = False,
     endpoint_history: Sequence[Mapping[str, Any]] = (),
+    group_by_component: bool = False,
 ) -> str:
     """按分类将已选提交渲染为可编辑的 Markdown 草稿。"""
+    if group_by_component:
+        lines = [f"# {title}", ""]
+        for component, component_commits in _group_commits_by_component(commits).items():
+            section = render_markdown(
+                title,
+                component_commits,
+                include_other=include_other,
+                include_empty_categories=include_empty_categories,
+                endpoint_history=endpoint_history,
+            )
+            section_lines = section.splitlines()
+            category_lines = section_lines[2:]
+            lines.extend((f"## {component}", ""))
+            lines.extend(
+                f"### {line[3:]}" if line.startswith("## ") else line
+                for line in category_lines
+            )
+            lines.append("")
+        return "\n".join(lines).rstrip() + "\n"
+
     categories = ["新增功能", "修复", "性能优化", "维护", "其他变更"]
     grouped: dict[str, list[Mapping[str, Any]]] = {category: [] for category in categories}
     for commit in commits:

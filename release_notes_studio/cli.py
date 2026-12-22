@@ -140,6 +140,11 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
         metavar="类型",
         help="仅包含指定提交类型；可重复指定（feat、fix、perf、maintenance、other）",
     )
+    generate.add_argument(
+        "--group-by-component",
+        action="store_true",
+        help="按提交变更文件的顶层目录分组；跨目录提交会出现在每个相关组件中",
+    )
     generate.add_argument("--exclude-other", action="store_true", help="导出时省略“其他变更”分类")
     generate.add_argument(
         "-o", "--output", "--output-file", type=Path,
@@ -156,6 +161,11 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
     commit_summary.add_argument("to_ref", metavar="目标版本", help="目标 Git 标签、分支或提交（包含）")
     commit_summary.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
     commit_summary.add_argument("--rules", type=Path, help="自定义分类规则 JSON 文件，包含 pattern 和 category")
+    commit_summary.add_argument(
+        "--group-by-component",
+        action="store_true",
+        help="按提交变更文件的顶层目录分组；跨目录提交会出现在每个相关组件中",
+    )
     commit_summary.set_defaults(handler=_run_commit_summary)
 
     multi_format = commands.add_parser(
@@ -173,6 +183,11 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
         "--markdown-output", type=Path, required=True, metavar="Markdown文件", help="发布说明 Markdown 输出文件"
     )
     multi_format.add_argument("--rules", type=Path, help="自定义分类规则 JSON 文件，包含 pattern 和 category")
+    multi_format.add_argument(
+        "--group-by-component",
+        action="store_true",
+        help="按提交变更文件的顶层目录分组；跨目录提交会出现在每个相关组件中",
+    )
     multi_format.set_defaults(handler=_run_multi_format)
 
     draft_range = commands.add_parser(
@@ -748,6 +763,7 @@ def _run_generate(args: argparse.Namespace) -> int:
                 commits,
                 include_other=not args.exclude_other,
                 endpoint_history=endpoint_history,
+                group_by_component=getattr(args, "group_by_component", False),
             )
             review_reverts = [
                 commit
@@ -847,7 +863,12 @@ def _run_commit_summary(args: argparse.Namespace) -> int:
         if not commits:
             print("此版本范围内没有提交。")
             return 0
-        sys.stdout.write(render_commit_summary(commits))
+        sys.stdout.write(
+            render_commit_summary(
+                commits,
+                group_by_component=getattr(args, "group_by_component", False),
+            )
+        )
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
@@ -864,8 +885,17 @@ def _run_multi_format(args: argparse.Namespace) -> int:
         commits = classify_commits(
             collect_commits(args.repo, args.from_ref, args.to_ref), rules=rules
         )
-        summary = render_commit_summary(commits, link_sources=True)
-        markdown = render_changes_markdown(f"{args.to_ref} 发布说明", commits)
+        group_by_component = getattr(args, "group_by_component", False)
+        summary = render_commit_summary(
+            commits,
+            link_sources=True,
+            group_by_component=group_by_component,
+        )
+        markdown = render_changes_markdown(
+            f"{args.to_ref} 发布说明",
+            commits,
+            group_by_component=group_by_component,
+        )
 
         markdown_output.parent.mkdir(parents=True, exist_ok=True)
         markdown_output.write_text(markdown, encoding="utf-8")

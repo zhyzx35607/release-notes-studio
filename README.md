@@ -161,6 +161,21 @@ release-notes-studio generate v1.2.0 v1.3.0 --repo . \
 
 每个默认分类都会有明确的标题，空分类会显示暂无相关变更。带有破坏性标记的提交会在正文前出现在升级注意事项中。
 
+### 按顶层目录分组件生成
+
+`--group-by-component` 会在同一份发布说明中按变更文件路径的首段分组，不需要为每个目录单独运行 `generate`。例如，`client/filter.py` 属于 `client` 组件，`server/cache.py` 属于 `server` 组件；仓库根目录文件归入“仓库根目录”，没有文件信息的提交归入“未归类组件”。一个提交若同时修改多个顶层目录，会完整出现在每个相关组件组中，不会拆分提交条目。
+
+```bash
+release-notes-studio generate v1.0 v1.1 \
+  --repo "/path/to/your/repository" \
+  --group-by-component \
+  --output RELEASE-v1.1.md
+```
+
+来源链接仍依据本地可识别的 GitHub `origin` 生成，不会为了导出访问远程。可运行的合成仓库示例覆盖两个顶层组件、根目录文件和跨组件提交：[按组件分组的发布说明示例](examples/component_release_notes/README.md)。
+
+同一选项也可用于 `commit-summary` 和 `multi-format`；后者会让终端摘要与 Markdown 导出使用相同分组。
+
 ## `commit-summary` 查看分类摘要
 
 `commit-summary` 只读取范围并打印分类摘要，适合在生成完整文稿前快速检查提交类型。
