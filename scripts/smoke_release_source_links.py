@@ -91,12 +91,28 @@ def make_local_repository(repo: Path) -> str:
     return commit_hash
 
 
-def run_release_cli(repo: Path, output: Path, environment: dict[str, str]) -> str:
+def find_installed_cli(environment: dict[str, str]) -> str:
+    environment_executable = Path(sys.executable).parent / "release-notes-studio"
+    if environment_executable.is_file() and os.access(environment_executable, os.X_OK):
+        return str(environment_executable)
+
+    executable = shutil.which("release-notes-studio", path=environment.get("PATH"))
+    if not executable:
+        raise RuntimeError(
+            "找不到已安装的 release-notes-studio 命令；请先运行 python -m pip install ."
+        )
+    return executable
+
+
+def run_release_cli(
+    repo: Path,
+    output: Path,
+    environment: dict[str, str],
+    executable: str,
+) -> str:
     run_command(
         [
-            sys.executable,
-            "-m",
-            "release_notes_studio",
+            executable,
             "generate",
             "v1.0",
             "v1.1",
@@ -186,10 +202,9 @@ def smoke_test() -> None:
 
         environment = os.environ.copy()
         environment["HOME"] = str(ssh_home)
-        environment["PYTHONPATH"] = os.pathsep.join(
-            part for part in (str(ROOT), environment.get("PYTHONPATH", "")) if part
-        )
+        environment.pop("PYTHONPATH", None)
         environment["GIT_CEILING_DIRECTORIES"] = str(temporary_directory)
+        executable = find_installed_cli(environment)
         configure_ssh_for_smoke(temporary_directory, environment)
         ssh_configuration = run_command(
             ["ssh", "-G", "github-goal"], cwd=ROOT, environment=environment
@@ -201,6 +216,7 @@ def smoke_test() -> None:
             remote_repo,
             temporary_directory / "remote-release-notes.md",
             environment,
+            executable,
         )
         require_remote_source(
             remote_markdown,
@@ -219,6 +235,7 @@ def smoke_test() -> None:
             local_repo,
             temporary_directory / "local-release-notes.md",
             environment,
+            executable,
         )
         require_local_short_hash(local_markdown, local_hash)
 

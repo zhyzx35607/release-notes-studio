@@ -214,7 +214,7 @@ release-notes-studio draft-range v1.0.0 v1.1.0 --repo . \
   --output drafts/release-v1.1.0.md
 ```
 
-仓库中的 `scripts/smoke_release_merge_range.py` 会真实创建 `--no-ff` 合并历史，调用上述正式入口，核对主线提交、分支提交、合并提交、范围边界、完整哈希和导出内容。建议在依赖同步完成后运行 `uv run python scripts/smoke_release_merge_range.py --artifact-dir "$TMPDIR/merge-range-artifacts"`；日志、预览 JSON、Markdown 和核验结果会保留在指定目录。依赖同步、构建隔离或安装失败属于环境准备问题；只有依赖就绪后正式 CLI 或该烟测断言失败，才属于产品实现问题。
+仓库中的 `scripts/smoke_release_merge_range.py` 会真实创建 `--no-ff` 合并历史，调用上述正式入口，核对主线提交、分支提交、合并提交、范围边界、完整哈希和导出内容。建议在依赖同步完成后运行 `python scripts/smoke_release_merge_range.py --artifact-dir "$TMPDIR/merge-range-artifacts"`；日志、预览 JSON、Markdown 和核验结果会保留在指定目录。依赖同步、构建隔离或安装失败属于环境准备问题；只有依赖就绪后正式 CLI 或该烟测断言失败，才属于产品实现问题。
 
 ### 核对草稿中未覆盖的提交
 
@@ -682,10 +682,10 @@ release-notes-studio publish v1.3.0 --repo . \
 
 ## 开发和测试
 
-安装项目后，可以运行完整测试套件。
+安装项目后，可以运行完整测试套件：
 
 ```bash
-python -m pytest -q
+python -m unittest discover -s tests -v
 ```
 
 也可以先运行命令行冒烟检查。
@@ -719,11 +719,13 @@ python -m unittest discover -s tests -v
 python scripts/smoke_current_head_ci_recovery.py
 release-notes overview --help
 release-notes-studio smoke --repo .
+python scripts/smoke_release_source_links.py
 python scripts/smoke_release_merge_range.py
 
 python -m pip install playwright
 python -m playwright install --with-deps chromium
 python scripts/smoke_selected_release_entries.py
+python scripts/smoke_changelog_history_filter.py
 python scripts/smoke_release_source_review.py
 python scripts/smoke_component_release_notes.py
 python scripts/smoke_path_scoped_release_notes.py
