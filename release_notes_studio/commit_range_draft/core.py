@@ -154,6 +154,7 @@ def _select_entries_by_paths(
 def _normalize_entries(
     commits: Sequence[Mapping[str, Any]],
     known_entries: Sequence[Mapping[str, Any]] | None = None,
+    locally_resolvable_hashes: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     bodies: dict[str, str] = {}
@@ -180,7 +181,45 @@ def _normalize_entries(
             }
         )
         bodies[commit_hash.lower()] = str(commit.get("body", ""))
-    return _add_revert_metadata(entries, known_entries=known_entries, bodies=bodies)
+    return _add_revert_metadata(
+        entries,
+        known_entries=known_entries,
+        bodies=bodies,
+        locally_resolvable_hashes=locally_resolvable_hashes,
+    )
+
+
+def _locally_resolvable_revert_targets(
+    repo: str | Path,
+    commits: Sequence[Mapping[str, Any]],
+) -> set[str]:
+    targets = {
+        target.lower()
+        for commit in commits
+        for target in _REVERT_LINE.findall(str(commit.get("body", "")))
+    }
+    if not targets:
+        return set()
+
+    result = subprocess.run(
+        ["git", "cat-file", "--batch-check"],
+        cwd=Path(repo).expanduser().resolve(),
+        input="".join(f"{target}\n" for target in sorted(targets)),
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="ascii",
+    )
+    if result.returncode:
+        return set()
+
+    resolvable: set[str] = set()
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and fields[1] == "commit":
+            resolvable.add(fields[0].lower())
+    return resolvable
 
 
 def _normalize_contributors(contributors: Sequence[Any]) -> list[str]:
@@ -200,10 +239,14 @@ def _add_revert_metadata(
     entries: list[dict[str, Any]],
     known_entries: Sequence[Mapping[str, Any]] | None = None,
     bodies: Mapping[str, str] | None = None,
+    locally_resolvable_hashes: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Expose exact revert relationships without changing entry visibility or content."""
     known_entries = known_entries or ()
     bodies = bodies or {}
+    locally_resolvable_hashes = {
+        commit_hash.lower() for commit_hash in locally_resolvable_hashes or ()
+    }
     in_range_hashes = {str(entry.get("hash", "")).lower() for entry in entries}
     in_range_hashes.update(str(entry.get("hash", "")).lower() for entry in known_entries)
     parsed_targets: dict[str, str | None] = {}
@@ -259,7 +302,11 @@ def _add_revert_metadata(
         ):
             status = "chain_review"
         elif not target_in_range:
-            status = "target_out_of_range"
+            status = (
+                "target_out_of_range"
+                if target_hash in locally_resolvable_hashes
+                else "manual_review"
+            )
         else:
             status = "exact_in_range"
             can_confirm_bidirectional = True
@@ -291,7 +338,10 @@ def read_draft(
 
     selected_paths = _normalize_paths(paths)
     commits = classify_commits(collect_commits(repo, from_ref, to_ref), rules)
-    all_entries = _normalize_entries(commits)
+    all_entries = _normalize_entries(
+        commits,
+        locally_resolvable_hashes=_locally_resolvable_revert_targets(repo, commits),
+    )
     entries = _select_entries_by_paths(commits, all_entries, selected_paths)
 
     return {
@@ -335,7 +385,11 @@ def read_new_commits(
         raise ValueError(_RESELECT_RANGE_ERROR)
 
     commits = classify_commits(collect_commits(repo_path, resolved_anchor, head_hash), rules)
-    all_entries = _normalize_entries(commits, known_entries=known_entries)
+    all_entries = _normalize_entries(
+        commits,
+        known_entries=known_entries,
+        locally_resolvable_hashes=_locally_resolvable_revert_targets(repo_path, commits),
+    )
     return {
         "anchor_hash": resolved_anchor,
         "head_hash": head_hash,

@@ -21,6 +21,7 @@ from .changelog import filter_changelog, read_changelog, update_changelog, write
 from .changelog_export import convert_drafts, write_changelog as write_export_changelog
 from .commit_picker import list_candidates, select_commits
 from .commit_range_draft import read_unmatched_commits, resolve_commit_hash
+from .commit_range_draft.core import _add_revert_metadata, _locally_resolvable_revert_targets
 from .contributor_credits import (
     list_contributors,
     render_markdown as render_contributor_credits,
@@ -677,9 +678,18 @@ def _run_generate(args: argparse.Namespace) -> int:
         rules = json.loads(args.rules.read_text(encoding="utf-8")) if args.rules else None
         if rules is not None and not isinstance(rules, (list, dict)):
             raise ValueError("分类规则 JSON 必须是包含 pattern 和 category 的对象数组或分类映射")
-        all_commits = classify_commits(
-            collect_commits(args.repo, args.from_ref, args.to_ref), rules=rules
+        range_commits = collect_commits(args.repo, args.from_ref, args.to_ref)
+        _add_revert_metadata(
+            range_commits,
+            bodies={
+                str(commit.get("hash", "")): str(commit.get("body", ""))
+                for commit in range_commits
+            },
+            locally_resolvable_hashes=_locally_resolvable_revert_targets(
+                args.repo, range_commits
+            ),
         )
+        all_commits = classify_commits(range_commits, rules=rules)
         path_scoped_commits = filter_commits_by_paths(all_commits, args.paths or ())
         breaking_commits = [
             commit for commit in path_scoped_commits if commit.get("breaking_change") is True
@@ -700,6 +710,32 @@ def _run_generate(args: argparse.Namespace) -> int:
             markdown = render_changes_markdown(
                 title, commits, include_other=not args.exclude_other
             )
+            review_reverts = [
+                commit
+                for commit in commits
+                if isinstance(commit.get("revert"), dict)
+                and commit["revert"].get("status") == "target_out_of_range"
+                and (not args.exclude_other or commit.get("category") != "其他变更")
+            ]
+            if review_reverts:
+                review_lines = ["## 撤销提交待人工审阅", ""]
+                for commit in review_reverts:
+                    subject = str(commit.get("subject", "")).strip() or "（无提交说明）"
+                    source_hash = str(commit.get("hash") or commit.get("source_hash") or "").strip()
+                    short_hash = str(commit.get("short_hash") or source_hash[:7]).strip()
+                    commit_url = str(commit.get("commit_url") or "").strip()
+                    source_reference = (
+                        f"[{short_hash}]({commit_url})"
+                        if short_hash and commit_url
+                        else f"`{short_hash}`"
+                    )
+                    revert = commit["revert"]
+                    target_hash = str(revert.get("target_hash") or "").strip()
+                    review_lines.append(
+                        f"- {subject}（提交：{source_reference}）撤回了较早变更，引用的原始提交 `"
+                        f"{target_hash}` 不在本次发布范围内；请人工审阅这次撤回及其影响。"
+                    )
+                markdown = markdown.rstrip() + "\n\n" + "\n".join(review_lines) + "\n"
 
         preamble: list[str] = []
         preamble.append(

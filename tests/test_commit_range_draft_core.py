@@ -424,6 +424,43 @@ class CommitRangeDraftCoreTest(unittest.TestCase):
         self.assertFalse(revert["target_in_range"])
         self.assertFalse(revert["can_confirm_bidirectional"])
 
+    def test_unresolvable_revert_target_requires_manual_review(self):
+        anchor_hash = self.commit("初始化项目")
+        unknown_target_hash = "f" * 40
+        revert_hash = self.commit(
+            'Revert "未知目标"',
+            f"This reverts commit {unknown_target_hash}.",
+        )
+
+        result = read_new_commits(self.repo, anchor_hash)
+        revert = result["entries"][0]["revert"]
+
+        self.assertEqual(result["entries"][0]["hash"], revert_hash)
+        self.assertEqual(revert["target_hash"], unknown_target_hash)
+        self.assertEqual(revert["status"], "manual_review")
+        self.assertFalse(revert["target_in_range"])
+        self.assertFalse(revert["can_confirm_bidirectional"])
+
+    def test_unrelated_local_revert_target_is_outside_range(self):
+        anchor_hash = self.commit("初始化项目")
+        self.git("checkout", "--orphan", "unrelated-target")
+        self.git("rm", "-rf", ".")
+        target_hash = self.commit("feat: 不相关历史中的提交")
+        self.git("checkout", "--detach", anchor_hash)
+        revert_hash = self.commit(
+            'Revert "feat: 不相关历史中的提交"',
+            f"This reverts commit {target_hash}.",
+        )
+
+        result = read_new_commits(self.repo, anchor_hash)
+        revert = result["entries"][0]["revert"]
+
+        self.assertEqual(result["entries"][0]["hash"], revert_hash)
+        self.assertEqual(revert["target_hash"], target_hash)
+        self.assertEqual(revert["status"], "target_out_of_range")
+        self.assertFalse(revert["target_in_range"])
+        self.assertFalse(revert["can_confirm_bidirectional"])
+
     def test_revert_target_in_existing_draft_before_anchor_is_in_range(self):
         initial_anchor = self.commit("初始化项目")
         target_hash = self.commit("feat: 已在草稿中的提交")
