@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -145,6 +147,25 @@ def require_local_short_hash(markdown: str, commit_hash: str) -> None:
         raise AssertionError(f"无远程仓库条目不应包含链接：{line}")
 
 
+def configure_ssh_for_smoke(temporary_directory: Path, environment: dict[str, str]) -> None:
+    ssh_executable = shutil.which("ssh")
+    if not ssh_executable:
+        raise RuntimeError("找不到 OpenSSH 客户端，无法验证 GitHub SSH 远程地址")
+    wrapper_directory = temporary_directory / "bin"
+    wrapper_directory.mkdir()
+    ssh_config = temporary_directory / "home" / ".ssh" / "config"
+    wrapper = wrapper_directory / "ssh"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        f"exec {shlex.quote(ssh_executable)} -F {shlex.quote(str(ssh_config))} \"$@\"\n",
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o700)
+    environment["PATH"] = os.pathsep.join(
+        part for part in (str(wrapper_directory), environment.get("PATH", "")) if part
+    )
+
+
 def smoke_test() -> None:
     with tempfile.TemporaryDirectory(prefix="release-source-links-smoke-") as temporary:
         temporary_directory = Path(temporary)
@@ -169,6 +190,12 @@ def smoke_test() -> None:
             part for part in (str(ROOT), environment.get("PYTHONPATH", "")) if part
         )
         environment["GIT_CEILING_DIRECTORIES"] = str(temporary_directory)
+        configure_ssh_for_smoke(temporary_directory, environment)
+        ssh_configuration = run_command(
+            ["ssh", "-G", "github-goal"], cwd=ROOT, environment=environment
+        ).stdout
+        if "hostname github.com" not in ssh_configuration.splitlines():
+            raise AssertionError("临时 SSH 配置未将 github-goal 解析到 github.com")
 
         remote_markdown = run_release_cli(
             remote_repo,
