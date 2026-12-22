@@ -826,7 +826,8 @@ def _run_generate(args: argparse.Namespace) -> int:
                 COMMIT_TYPE_CATEGORIES[commit_type] for commit_type in selected_types
             )
             preamble.extend((f"筛选类型：{selected_categories}", ""))
-        preamble.extend(("## 升级注意事项", ""))
+        upgrade_summary = ["## 升级注意事项", ""]
+        terminal_upgrade_summary: list[str] = []
         if breaking_commits:
             for commit in breaking_commits:
                 subject = str(commit.get("subject", "")).strip() or "（无提交说明）"
@@ -835,12 +836,38 @@ def _run_generate(args: argparse.Namespace) -> int:
                     source_hash = str(commit.get("hash") or commit.get("source_hash") or "").strip()
                     short_hash = source_hash[:7]
                 suffix = f" (`{short_hash}`)" if short_hash else ""
-                preamble.append(f"- {subject}{suffix}")
+                upgrade_summary.append(f"- {subject}{suffix}")
+                author = str(commit.get("author") or "").strip() or "未知"
+                upgrade_summary.append(f"  作者：{author}")
+                terminal_upgrade_summary.append(f"- {subject}{suffix}")
+                terminal_upgrade_summary.append(f"  作者：{author}")
+                commit_url = str(commit.get("commit_url") or "").strip()
+                source_reference = (
+                    f"[{commit_url}]({commit_url})" if commit_url else "无可用来源 URL"
+                )
+                upgrade_summary.append(f"  来源 URL：{source_reference}")
+                terminal_upgrade_summary.append(
+                    f"  来源 URL：{commit_url or '无可用来源 URL'}"
+                )
+                upgrade_summary.append("  原始 BREAKING CHANGE 提示：")
+                terminal_upgrade_summary.append("  原始 BREAKING CHANGE 提示：")
                 body = str(commit.get("body", "")).strip()
                 if body:
-                    preamble.extend(f"  {line}" if line else "  " for line in body.splitlines())
+                    prompt_lines = [f"  {line}" if line else "  " for line in body.splitlines()]
+                    upgrade_summary.extend(prompt_lines)
+                    terminal_upgrade_summary.extend(prompt_lines)
+                elif "!" in subject.split(":", 1)[0]:
+                    prompt_line = f"  提交主题使用 `!` 标记：{subject}"
+                    upgrade_summary.append(prompt_line)
+                    terminal_upgrade_summary.append(prompt_line)
+                else:
+                    upgrade_summary.append("  未提供正文提示。")
+                    terminal_upgrade_summary.append("  未提供正文提示。")
         else:
-            preamble.append("暂无特殊升级注意事项。")
+            upgrade_summary.append("暂无特殊升级注意事项。")
+            upgrade_summary.append("未发现 BREAKING CHANGE 标记。")
+            terminal_upgrade_summary.append("未发现 BREAKING CHANGE 标记。")
+        preamble.extend(upgrade_summary)
         title_line = f"# {title}\n\n"
         preamble_markdown = "\n".join(preamble).rstrip() + "\n\n"
         markdown = markdown.replace(
@@ -861,6 +888,9 @@ def _run_generate(args: argparse.Namespace) -> int:
                 count_summary += f"；{empty_scope_message}"
             elif selected_types and not commits:
                 count_summary += "；所选类型没有匹配的提交。"
+            print(f"发布标题：{title}")
+            print("升级注意事项：")
+            print("\n".join(terminal_upgrade_summary))
             print(f"发布说明已导出：{args.output}（{count_summary}）")
         else:
             sys.stdout.write(markdown)

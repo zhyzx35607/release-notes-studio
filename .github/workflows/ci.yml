@@ -68,8 +68,10 @@ jobs:
         run: python scripts/smoke_changelog_file.py
       - name: 实跑 CHANGELOG 版本和分类筛选
         run: python scripts/smoke_release_section_filter.py
-      - name: 实跑不兼容变更升级提醒
+      - name: 实跑既有不兼容变更升级提醒
         run: python scripts/smoke_changelog_breaking_changes.py
+      - name: 实跑不兼容变更升级提醒
+        run: python scripts/smoke_release_breaking_changes.py
       - name: 实跑破坏性变更迁移升级说明
         run: python scripts/smoke_breaking_migration_guide.py
       - name: 实跑既有分类提交范围草稿预览与导出
