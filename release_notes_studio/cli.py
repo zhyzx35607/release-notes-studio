@@ -1134,8 +1134,18 @@ def _demo_git_environment() -> dict[str, str]:
     return environment
 
 
+def _demo_cli_command() -> list[str]:
+    executable = Path(sys.argv[0])
+    if executable.stem in {"release-notes", "release-notes-studio"}:
+        return [str(executable.resolve())]
+    installed_entry = shutil.which("release-notes-studio")
+    if installed_entry:
+        return [installed_entry]
+    return [sys.executable, "-m", "release_notes_studio"]
+
+
 def _run_demo(args: argparse.Namespace) -> int:
-    """创建并保留首次发布演示仓库，然后走正式 generate 入口导出 Markdown。"""
+    """创建并保留首次发布演示仓库，然后预览并导出 Markdown。"""
     try:
         title, from_ref, to_ref, commits = _load_demo_fixture()
         demo_directory = Path(tempfile.mkdtemp(prefix="release-notes-demo-")).resolve()
@@ -1174,12 +1184,47 @@ def _run_demo(args: argparse.Namespace) -> int:
             if tag:
                 git("tag", str(tag))
 
+        cli_command = _demo_cli_command()
+        preview_result = subprocess.run(
+            [
+                *cli_command,
+                "draft-range",
+                from_ref,
+                to_ref,
+                "--repo",
+                str(repository),
+                "--preview",
+            ],
+            env=git_environment,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if preview_result.returncode:
+            detail = preview_result.stderr.strip() or preview_result.stdout.strip()
+            if not detail:
+                detail = f"范围预览命令退出码为 {preview_result.returncode}"
+            raise ValueError(f"演示预览失败：{detail}")
+        preview = json.loads(preview_result.stdout)
+        preview_commits = preview.get("commits") if isinstance(preview, dict) else None
+        if not isinstance(preview_commits, list):
+            raise ValueError("演示预览失败：正式 CLI 未返回提交列表")
+
+        print(f"正式入口：{cli_command[0]}")
+        print(f"版本范围：{from_ref}..{to_ref}")
+        print(f"范围内提交预览（{len(preview_commits)} 条）：")
+        for commit in preview_commits:
+            if not isinstance(commit, dict):
+                raise ValueError("演示预览失败：提交数据格式无效")
+            print(f"- {commit.get('subject', '')}（{commit.get('short_hash', '')}）")
+
         output = demo_directory / f"发布说明-{to_ref}.md"
         generation = subprocess.run(
             [
-                sys.executable,
-                "-m",
-                "release_notes_studio",
+                *cli_command,
                 "generate",
                 from_ref,
                 to_ref,
@@ -1203,12 +1248,11 @@ def _run_demo(args: argparse.Namespace) -> int:
             raise ValueError(f"演示生成失败：{detail}")
         if not output.is_file():
             raise ValueError("演示生成失败：未找到 Markdown 文件")
-        if generation.stdout.strip():
-            print(generation.stdout.strip())
+        print("发布说明预览：")
+        print(output.read_text(encoding="utf-8").rstrip())
 
         print(f"演示目录：{demo_directory}")
         print(f"示例仓库：{repository}")
-        print(f"版本范围：{from_ref}..{to_ref}")
         print(f"Markdown 文件：{output}")
         print("演示目录已保留，便于查看示例仓库和生成的 Markdown。")
         print("下一步：在真实仓库运行：")
