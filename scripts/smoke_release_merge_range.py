@@ -304,13 +304,25 @@ def smoke_test(artifact_directory: Path | None = None) -> None:
             require(hashes["start"] not in preview_hashes, "预览包含了起始标签提交")
             require(hashes["outside"] not in preview_hashes, "预览包含了目标标签之后的提交")
 
+            entries_by_hash = {entry["hash"]: entry for entry in commits}
+            ordinary_hashes = {
+                hashes["main"],
+                hashes["main_fix"],
+                hashes["feature"],
+                hashes["fix"],
+            }
+            require(
+                all(entries_by_hash[commit_hash]["is_merge"] is False for commit_hash in ordinary_hashes),
+                "普通提交或分支提交被错误标记为合并提交",
+            )
+
             merge_entries = [entry for entry in commits if entry["hash"] == hashes["merge"]]
             require(len(merge_entries) == 1, "预览缺少唯一的目标合并提交")
             merge_entry = merge_entries[0]
             require(merge_entry["is_merge"] is True, "预览未将目标提交标记为合并提交")
             require(merge_entry["body"] == MERGE_BODY, "预览未保留合并提交原始正文")
 
-            run_command(
+            export_result = run_command(
                 [
                     str(executable),
                     "draft-range",
@@ -340,6 +352,40 @@ def smoke_test(artifact_directory: Path | None = None) -> None:
                 "to_hash": hashes["merge"],
                 "expected_commit_hashes": sorted(expected_hashes),
                 "preview_commit_hashes": preview_hashes,
+                "preview_exit_code": preview_result.returncode,
+                "export_exit_code": export_result.returncode,
+                "commit_classification": {
+                    "ordinary_main": {
+                        "hash": hashes["main"],
+                        "included": hashes["main"] in entries_by_hash,
+                        "is_merge": entries_by_hash[hashes["main"]]["is_merge"],
+                    },
+                    "ordinary_main_follow_up": {
+                        "hash": hashes["main_fix"],
+                        "included": hashes["main_fix"] in entries_by_hash,
+                        "is_merge": entries_by_hash[hashes["main_fix"]]["is_merge"],
+                    },
+                    "feature_branch": {
+                        "hash": hashes["feature"],
+                        "included": hashes["feature"] in entries_by_hash,
+                        "is_merge": entries_by_hash[hashes["feature"]]["is_merge"],
+                    },
+                    "feature_branch_follow_up": {
+                        "hash": hashes["fix"],
+                        "included": hashes["fix"] in entries_by_hash,
+                        "is_merge": entries_by_hash[hashes["fix"]]["is_merge"],
+                    },
+                    "merge": {
+                        "hash": hashes["merge"],
+                        "included": hashes["merge"] in entries_by_hash,
+                        "is_merge": merge_entry["is_merge"],
+                    },
+                    "outside_range": {
+                        "hash": hashes["outside"],
+                        "included": hashes["outside"] in entries_by_hash,
+                        "is_merge": None,
+                    },
+                },
                 "markdown_occurrences": {
                     commit_hash: markdown_text.count(commit_hash)
                     for commit_hash in sorted(expected_hashes)

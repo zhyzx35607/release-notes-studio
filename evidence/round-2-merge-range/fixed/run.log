@@ -5,9 +5,8 @@ $ (cd $WORKSPACE && ["/usr/local/bin/python", "-m", "pip", "--python", "$SMOKE_T
 退出码：0
 标准输出：
 Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
-Processing ./.
+Processing $WORKSPACE
   Installing build dependencies: started
-  Installing build dependencies: still running...
   Installing build dependencies: finished with status 'done'
   Getting requirements to build wheel: started
   Getting requirements to build wheel: finished with status 'done'
@@ -16,8 +15,8 @@ Processing ./.
 Building wheels for collected packages: release-notes-studio
   Building wheel for release-notes-studio (pyproject.toml): started
   Building wheel for release-notes-studio (pyproject.toml): finished with status 'done'
-  Created wheel for release-notes-studio: filename=release_notes_studio-0.1.0-py3-none-any.whl size=213287 sha256=38545aa092859a325e10f7efbe2bf1c138bafb2f52fa4228b8387a493bccae8a
-  Stored in directory: /data/factory-tmp/auto-20261222-release-merge-preview-ci-recovery/pip-ephem-wheel-cache-aq1bckj3/wheels/1a/57/54/11e10fad4adeff55c4037b0d9c493891b4e683826072774bd7
+  Created wheel for release-notes-studio: filename=release_notes_studio-0.1.0-py3-none-any.whl size=213287 sha256=cc2072dfc6f0cdf3385e6680c15276137dffe266b7b4242349a271dfca7698dc
+  Stored in directory: /data/goal-cache/pip/wheels/1a/57/54/11e10fad4adeff55c4037b0d9c493891b4e683826072774bd7
 Successfully built release-notes-studio
 Installing collected packages: release-notes-studio
   Attempting uninstall: release-notes-studio
@@ -25,49 +24,6 @@ Installing collected packages: release-notes-studio
     Not uninstalling release-notes-studio at /usr/local/lib/python3.12/dist-packages, outside environment $SMOKE_TMP/venv
     Can't uninstall 'release-notes-studio'. No files were found to uninstall.
 Successfully installed release-notes-studio-0.1.0
-标准错误：
-  /data/factory-tmp/auto-20261222-release-merge-preview-ci-recovery/pip-build-env-1_86aecu/overlay/lib/python3.12/site-packages/setuptools/config/_apply_pyprojecttoml.py:82: BuildBackendWarning: `project.license` as a TOML table is deprecated
-  !!
-  
-          ********************************************************************************
-          Please use a simple string containing a SPDX expression for `project.license`. You can also use `project.license-files`. (Both options available on setuptools>=77.0.0).
-  
-          By 2027-Feb-18, you need to update your project and remove deprecated calls
-          or your builds will no longer be supported.
-  
-          See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
-          ********************************************************************************
-  
-  !!
-    corresp(dist, value, root_dir)
-  /data/factory-tmp/auto-20261222-release-merge-preview-ci-recovery/pip-build-env-1_86aecu/overlay/lib/python3.12/site-packages/setuptools/config/_apply_pyprojecttoml.py:82: BuildBackendWarning: `project.license` as a TOML table is deprecated
-  !!
-  
-          ********************************************************************************
-          Please use a simple string containing a SPDX expression for `project.license`. You can also use `project.license-files`. (Both options available on setuptools>=77.0.0).
-  
-          By 2027-Feb-18, you need to update your project and remove deprecated calls
-          or your builds will no longer be supported.
-  
-          See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
-          ********************************************************************************
-  
-  !!
-    corresp(dist, value, root_dir)
-  /data/factory-tmp/auto-20261222-release-merge-preview-ci-recovery/pip-build-env-1_86aecu/overlay/lib/python3.12/site-packages/setuptools/config/_apply_pyprojecttoml.py:82: BuildBackendWarning: `project.license` as a TOML table is deprecated
-  !!
-  
-          ********************************************************************************
-          Please use a simple string containing a SPDX expression for `project.license`. You can also use `project.license-files`. (Both options available on setuptools>=77.0.0).
-  
-          By 2027-Feb-18, you need to update your project and remove deprecated calls
-          or your builds will no longer be supported.
-  
-          See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
-          ********************************************************************************
-  
-  !!
-    corresp(dist, value, root_dir)
 
 $ (cd $SMOKE_TMP/repository && ["git", "init", "-q"])
 退出码：0
@@ -96,7 +52,7 @@ $ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "初始化合并历
 $ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
 退出码：0
 标准输出：
-a5fb5ed8ba6e6fe611a1f96238228acb697a581b
+918c95322a881cbef2ddfaf17a692db04b4dede2
 
 $ (cd $SMOKE_TMP/repository && ["git", "tag", "v1.0.0"])
 退出码：0
@@ -110,7 +66,7 @@ $ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "feat: 新增范围
 $ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
 退出码：0
 标准输出：
-1cf048de19436455af220ad58413ccc059da3733
+aa9db2df99f11ad0b2985f86bbfa576b0f195a82
 
 $ (cd $SMOKE_TMP/repository && ["git", "switch", "-q", "-c", "feature/report"])
 退出码：0
@@ -124,7 +80,7 @@ $ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "feat: 增加报表
 $ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
 退出码：0
 标准输出：
-e09b68bbf6e9585544d24daad4e39e717d0fccdc
+b61627677dcb9343f3e014fe37abbb247d27a614
 
 $ (cd $SMOKE_TMP/repository && ["git", "add", "--", "src/report.py"])
 退出码：0
@@ -135,7 +91,7 @@ $ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "fix: 修复中文�
 $ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
 退出码：0
 标准输出：
-26a8fec34bddc1a51f99adaed590b8fa1820c128
+4d6b8331f487d08def7aa0b88b1c2a1b9e5f5858
 
 $ (cd $SMOKE_TMP/repository && ["git", "switch", "-q", "main"])
 退出码：0
@@ -149,7 +105,7 @@ $ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "fix: 保持主线�
 $ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
 退出码：0
 标准输出：
-e295ffe88d22ba0a64bd7f03b5301f3cbce3ef9d
+605541a70ad6c01e02ea7f60545f62f9817811c9
 
 $ (cd $SMOKE_TMP/repository && ["git", "merge", "--no-ff", "-m", "feat: 合并并行报表能力", "-m", "来源：feature/report 分支\n此合并提交包含报表导出和中文标题修复。", "feature/report"])
 退出码：0
@@ -162,7 +118,7 @@ Merge made by the 'ort' strategy.
 $ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
 退出码：0
 标准输出：
-7d2634c659eecca77be20f8d10b2adc3af2653b4
+b2b20c60bb276241e4d3a9e35312f8724ba1ffe5
 
 $ (cd $SMOKE_TMP/repository && ["git", "tag", "v1.1.0"])
 退出码：0
@@ -176,7 +132,7 @@ $ (cd $SMOKE_TMP/repository && ["git", "commit", "-q", "-m", "feat: v1.2 范围�
 $ (cd $SMOKE_TMP/repository && ["git", "rev-parse", "HEAD"])
 退出码：0
 标准输出：
-e150747a988c67242c850c41534c52401c23a5c3
+19195a1e549f9b9ec469b9f5b62c7b9d709d6e48
 
 $ (cd $SMOKE_TMP/repository && ["git", "tag", "v1.2.0"])
 退出码：0
@@ -186,41 +142,41 @@ $ (cd $WORKSPACE && ["$SMOKE_TMP/venv/bin/release-notes-studio", "draft-range", 
 标准输出：
 {
   "from_ref": "v1.0.0",
-  "from_hash": "a5fb5ed8ba6e6fe611a1f96238228acb697a581b",
+  "from_hash": "918c95322a881cbef2ddfaf17a692db04b4dede2",
   "to_ref": "v1.1.0",
-  "to_hash": "7d2634c659eecca77be20f8d10b2adc3af2653b4",
+  "to_hash": "b2b20c60bb276241e4d3a9e35312f8724ba1ffe5",
   "commits": [
     {
-      "hash": "1cf048de19436455af220ad58413ccc059da3733",
-      "short_hash": "1cf048d",
+      "hash": "aa9db2df99f11ad0b2985f86bbfa576b0f195a82",
+      "short_hash": "aa9db2d",
       "subject": "feat: 新增范围预览",
       "body": "",
       "is_merge": false
     },
     {
-      "hash": "e09b68bbf6e9585544d24daad4e39e717d0fccdc",
-      "short_hash": "e09b68b",
+      "hash": "b61627677dcb9343f3e014fe37abbb247d27a614",
+      "short_hash": "b616276",
       "subject": "feat: 增加报表导出",
       "body": "",
       "is_merge": false
     },
     {
-      "hash": "26a8fec34bddc1a51f99adaed590b8fa1820c128",
-      "short_hash": "26a8fec",
+      "hash": "4d6b8331f487d08def7aa0b88b1c2a1b9e5f5858",
+      "short_hash": "4d6b833",
       "subject": "fix: 修复中文标题处理",
       "body": "",
       "is_merge": false
     },
     {
-      "hash": "e295ffe88d22ba0a64bd7f03b5301f3cbce3ef9d",
-      "short_hash": "e295ffe",
+      "hash": "605541a70ad6c01e02ea7f60545f62f9817811c9",
+      "short_hash": "605541a",
       "subject": "fix: 保持主线兼容",
       "body": "",
       "is_merge": false
     },
     {
-      "hash": "7d2634c659eecca77be20f8d10b2adc3af2653b4",
-      "short_hash": "7d2634c",
+      "hash": "b2b20c60bb276241e4d3a9e35312f8724ba1ffe5",
+      "short_hash": "b2b20c6",
       "subject": "feat: 合并并行报表能力",
       "body": "来源：feature/report 分支\n此合并提交包含报表导出和中文标题修复。",
       "is_merge": true

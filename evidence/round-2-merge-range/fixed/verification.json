@@ -1,28 +1,62 @@
 {
   "from_ref": "v1.0.0",
-  "from_hash": "a5fb5ed8ba6e6fe611a1f96238228acb697a581b",
+  "from_hash": "918c95322a881cbef2ddfaf17a692db04b4dede2",
   "to_ref": "v1.1.0",
-  "to_hash": "7d2634c659eecca77be20f8d10b2adc3af2653b4",
+  "to_hash": "b2b20c60bb276241e4d3a9e35312f8724ba1ffe5",
   "expected_commit_hashes": [
-    "1cf048de19436455af220ad58413ccc059da3733",
-    "26a8fec34bddc1a51f99adaed590b8fa1820c128",
-    "7d2634c659eecca77be20f8d10b2adc3af2653b4",
-    "e09b68bbf6e9585544d24daad4e39e717d0fccdc",
-    "e295ffe88d22ba0a64bd7f03b5301f3cbce3ef9d"
+    "4d6b8331f487d08def7aa0b88b1c2a1b9e5f5858",
+    "605541a70ad6c01e02ea7f60545f62f9817811c9",
+    "aa9db2df99f11ad0b2985f86bbfa576b0f195a82",
+    "b2b20c60bb276241e4d3a9e35312f8724ba1ffe5",
+    "b61627677dcb9343f3e014fe37abbb247d27a614"
   ],
   "preview_commit_hashes": [
-    "1cf048de19436455af220ad58413ccc059da3733",
-    "e09b68bbf6e9585544d24daad4e39e717d0fccdc",
-    "26a8fec34bddc1a51f99adaed590b8fa1820c128",
-    "e295ffe88d22ba0a64bd7f03b5301f3cbce3ef9d",
-    "7d2634c659eecca77be20f8d10b2adc3af2653b4"
+    "aa9db2df99f11ad0b2985f86bbfa576b0f195a82",
+    "b61627677dcb9343f3e014fe37abbb247d27a614",
+    "4d6b8331f487d08def7aa0b88b1c2a1b9e5f5858",
+    "605541a70ad6c01e02ea7f60545f62f9817811c9",
+    "b2b20c60bb276241e4d3a9e35312f8724ba1ffe5"
   ],
+  "preview_exit_code": 0,
+  "export_exit_code": 0,
+  "commit_classification": {
+    "ordinary_main": {
+      "hash": "aa9db2df99f11ad0b2985f86bbfa576b0f195a82",
+      "included": true,
+      "is_merge": false
+    },
+    "ordinary_main_follow_up": {
+      "hash": "605541a70ad6c01e02ea7f60545f62f9817811c9",
+      "included": true,
+      "is_merge": false
+    },
+    "feature_branch": {
+      "hash": "b61627677dcb9343f3e014fe37abbb247d27a614",
+      "included": true,
+      "is_merge": false
+    },
+    "feature_branch_follow_up": {
+      "hash": "4d6b8331f487d08def7aa0b88b1c2a1b9e5f5858",
+      "included": true,
+      "is_merge": false
+    },
+    "merge": {
+      "hash": "b2b20c60bb276241e4d3a9e35312f8724ba1ffe5",
+      "included": true,
+      "is_merge": true
+    },
+    "outside_range": {
+      "hash": "19195a1e549f9b9ec469b9f5b62c7b9d709d6e48",
+      "included": false,
+      "is_merge": null
+    }
+  },
   "markdown_occurrences": {
-    "1cf048de19436455af220ad58413ccc059da3733": 1,
-    "26a8fec34bddc1a51f99adaed590b8fa1820c128": 1,
-    "7d2634c659eecca77be20f8d10b2adc3af2653b4": 1,
-    "e09b68bbf6e9585544d24daad4e39e717d0fccdc": 1,
-    "e295ffe88d22ba0a64bd7f03b5301f3cbce3ef9d": 1
+    "4d6b8331f487d08def7aa0b88b1c2a1b9e5f5858": 1,
+    "605541a70ad6c01e02ea7f60545f62f9817811c9": 1,
+    "aa9db2df99f11ad0b2985f86bbfa576b0f195a82": 1,
+    "b2b20c60bb276241e4d3a9e35312f8724ba1ffe5": 1,
+    "b61627677dcb9343f3e014fe37abbb247d27a614": 1
   },
   "start_hash_excluded": true,
   "after_target_hash_excluded": true,
