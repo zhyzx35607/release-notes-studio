@@ -146,6 +146,87 @@ class AudienceVariantsSmokeTest(unittest.TestCase):
             self.assertEqual((export_dir / "user.md").read_text(encoding="utf-8"), edited_user)
             self.assertEqual((export_dir / "developer.md").read_text(encoding="utf-8"), edited_developer)
 
+    def test_regenerate_restores_saved_markdowns_when_files_are_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            temp = Path(temporary_directory)
+            repo = temp / "示例项目"
+            repo.mkdir()
+
+            def git(*args: str) -> None:
+                subprocess.run(
+                    ["git", *args], cwd=repo, check=True, capture_output=True, text=True
+                )
+
+            git("init", "-q")
+            git("config", "user.name", "版本说明持久化测试")
+            git("config", "user.email", "persistence-smoke")
+            source = repo / "src" / "配置.py"
+            source.parent.mkdir()
+            source.write_text("初始配置\n", encoding="utf-8")
+            git("add", "src/配置.py")
+            git("commit", "-qm", "建立初始版本")
+            git("tag", "v1.0.0")
+            source.write_text("初始配置\n支持新配置格式\n", encoding="utf-8")
+            git("commit", "-qam", "feat: 支持新配置格式")
+            git("tag", "v2.0.0")
+
+            workspace = temp / "版本草稿"
+            env = os.environ.copy()
+            env["PYTHONPATH"] = os.pathsep.join(
+                part for part in (str(ROOT), env.get("PYTHONPATH", "")) if part
+            )
+
+            def run(*arguments: str) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "release_notes_studio",
+                        "audiences",
+                        "v1.0.0",
+                        "v2.0.0",
+                        "--repo",
+                        str(repo),
+                        "--workspace",
+                        str(workspace),
+                        *arguments,
+                    ],
+                    cwd=ROOT,
+                    env=env,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+
+            run()
+            state_path = workspace / "draft.json"
+            user_path = workspace / "user.md"
+            developer_path = workspace / "developer.md"
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            original_user = state["markdowns"]["user"]
+            original_developer = state["markdowns"]["developer"]
+            state["markdowns"]["user"] = original_user + "\n\n用户专属编辑。\n"
+            commit = state["commits"][0]
+            commit["breaking_change"] = True
+            commit["migration_steps"] = "备份旧配置\n重新生成配置"
+            state_path.write_text(
+                json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            user_path.unlink()
+            developer_path.unlink()
+
+            run("--regenerate")
+
+            self.assertEqual(user_path.read_text(encoding="utf-8"), state["markdowns"]["user"])
+            refreshed_developer = developer_path.read_text(encoding="utf-8")
+            self.assertNotEqual(refreshed_developer, original_developer)
+            self.assertIn("标记：破坏性变更", refreshed_developer)
+            self.assertIn("1. 备份旧配置", refreshed_developer)
+            self.assertIn("2. 重新生成配置", refreshed_developer)
+            saved = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["markdowns"]["user"], state["markdowns"]["user"])
+            self.assertEqual(saved["markdowns"]["developer"], refreshed_developer)
+
 
 if __name__ == "__main__":
     unittest.main()

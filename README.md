@@ -419,6 +419,16 @@ release-notes-studio audiences v1.2.0 v1.3.0 --repo . \
 
 `--export-dir` 目录会生成两个文件，`user.md` 是用户版，`developer.md` 是开发者版。使用 `--preview both` 可以在终端同时预览这两个版本。
 
+### 受众预览烟测
+
+可以运行独立烟测脚本验证正式 `audiences` CLI 的预览和导出流程。脚本会在临时目录创建合成 Git 仓库，使用 `v1.0.0..v1.1.0` 范围和中文提交消息 `feat: 新增状态筛选`、`refactor: 拆分内部渲染器`：前者是面向用户的功能，后者是只应出现在开发者版中的内部重构。脚本随后调用正式 CLI，预览两个版本并检查导出的 `user.md` 和 `developer.md`。
+
+在仓库根目录执行：
+
+```bash
+python scripts/smoke_release_audience_preview.py
+```
+
 ## 升级指南
 
 `upgrade` 从两个 Git 引用生成独立的升级指南。
