@@ -811,6 +811,7 @@ def render_markdown(
     commits: Sequence[Mapping[str, Any]],
     include_other: bool = True,
     include_empty_categories: bool = False,
+    endpoint_history: Sequence[Mapping[str, Any]] = (),
 ) -> str:
     """按分类将已选提交渲染为可编辑的 Markdown 草稿。"""
     categories = ["新增功能", "修复", "性能优化", "维护", "其他变更"]
@@ -825,6 +826,11 @@ def render_markdown(
     visible_by_hash = {
         str(commit.get("hash") or commit.get("source_hash") or "").lower(): commit
         for commit in visible_commits
+        if str(commit.get("hash") or commit.get("source_hash") or "").strip()
+    }
+    history_by_hash = {
+        str(commit.get("hash") or commit.get("source_hash") or "").lower(): commit
+        for commit in endpoint_history
         if str(commit.get("hash") or commit.get("source_hash") or "").strip()
     }
     exact_reverts_by_target: dict[str, list[Mapping[str, Any]]] = {}
@@ -851,6 +857,21 @@ def render_markdown(
         if short_hash and commit_url:
             return f"[{short_hash}]({commit_url})"
         return f"`{short_hash}`" if short_hash else "（未知提交）"
+
+    def render_chain_reference(commit_hash: str) -> str:
+        commit = history_by_hash.get(commit_hash.lower()) or visible_by_hash.get(commit_hash.lower())
+        short_hash = str(commit.get("short_hash") or commit_hash[:7]).strip() if commit else commit_hash[:7]
+        commit_url = str(commit.get("commit_url") or "").strip() if commit else ""
+        short_reference = (
+            f"[{short_hash}]({commit_url})" if short_hash and commit_url else f"`{short_hash}`"
+        )
+        range_note = (
+            "（范围外）"
+            if commit_hash.lower() in history_by_hash
+            and commit_hash.lower() not in visible_by_hash
+            else ""
+        )
+        return f"{short_reference} (`{commit_hash}`){range_note}"
 
     lines = [f"# {title}", ""]
     for category, items in grouped.items():
@@ -894,6 +915,48 @@ def render_markdown(
                 lines.append(
                     f"  关联的撤销提交：{render_commit_reference(revert_commit)}"
                 )
+            revert_chains = commit.get("revert_chains", ())
+            if isinstance(revert_chains, Sequence) and not isinstance(
+                revert_chains, (str, bytes)
+            ):
+                for chain in revert_chains:
+                    if not isinstance(chain, Mapping):
+                        continue
+                    hashes = [
+                        str(commit_hash).lower()
+                        for commit_hash in chain.get("hashes", ())
+                        if isinstance(commit_hash, str) and commit_hash.strip()
+                    ]
+                    if not hashes:
+                        continue
+                    state = str(chain.get("state") or "uncertain")
+                    uncertain = chain.get("uncertain") is True or state not in {
+                        "restored",
+                        "reverted",
+                    }
+                    if uncertain:
+                        chain_status = "撤销链关系不确定；相关提交："
+                        chain_references = "、".join(
+                            render_chain_reference(commit_hash) for commit_hash in hashes
+                        )
+                    else:
+                        chain_status = (
+                            "已恢复；提交关系表示后续撤销了此前的撤销"
+                            if state == "restored"
+                            else "已撤销；提交关系表示原始提交被撤销"
+                        )
+                        roles = ["原始提交"] + [
+                            "撤销提交" if index % 2 else "恢复提交"
+                            for index in range(1, len(hashes))
+                        ]
+                        chain_references = " → ".join(
+                            f"{role} {render_chain_reference(commit_hash)}"
+                            for role, commit_hash in zip(roles, hashes)
+                        )
+                    lines.append(
+                        f"  撤销链：{chain_status}{chain_references}；"
+                        "此状态仅描述 Git 提交关系，不验证最终文件内容。"
+                    )
             body = str(commit.get("body", "")).strip()
             if commit.get("breaking_change") is True:
                 lines.append("  标记：破坏性变更")

@@ -679,6 +679,23 @@ def _run_generate(args: argparse.Namespace) -> int:
         if rules is not None and not isinstance(rules, (list, dict)):
             raise ValueError("分类规则 JSON 必须是包含 pattern 和 category 的对象数组或分类映射")
         range_commits = collect_commits(args.repo, args.from_ref, args.to_ref)
+        endpoint_history = collect_commits(args.repo, "", args.to_ref)
+        endpoint_hash = resolve_commit_hash(args.repo, args.to_ref)
+        parents_result = subprocess.run(
+            ["git", "rev-list", "--parents", "--reverse", endpoint_hash],
+            cwd=args.repo,
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        parent_map = {
+            fields[0]: tuple(fields[1:])
+            for line in parents_result.stdout.splitlines()
+            if (fields := line.split())
+        }
         _add_revert_metadata(
             range_commits,
             bodies={
@@ -688,6 +705,8 @@ def _run_generate(args: argparse.Namespace) -> int:
             locally_resolvable_hashes=_locally_resolvable_revert_targets(
                 args.repo, range_commits
             ),
+            endpoint_history=endpoint_history,
+            parent_map=parent_map,
         )
         all_commits = classify_commits(range_commits, rules=rules)
         path_scoped_commits = filter_commits_by_paths(all_commits, args.paths or ())
@@ -708,7 +727,10 @@ def _run_generate(args: argparse.Namespace) -> int:
             markdown = f"# {title}\n\n所选类型没有匹配的提交。\n"
         else:
             markdown = render_changes_markdown(
-                title, commits, include_other=not args.exclude_other
+                title,
+                commits,
+                include_other=not args.exclude_other,
+                endpoint_history=endpoint_history,
             )
             review_reverts = [
                 commit
