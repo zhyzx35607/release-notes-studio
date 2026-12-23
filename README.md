@@ -58,6 +58,14 @@ release-notes-studio generate "$from_ref" "$to_ref" \
 
 此处使用第 2 步选定的引用。相对输出路径以运行命令时的当前目录为准。
 
+例如，直接生成 `v1.3.0` 的发布说明：
+
+```bash
+release-notes-studio generate v1.2.0 v1.3.0 \
+  --repo . \
+  --output RELEASE-v1.3.0.md
+```
+
 ### 4. 处理引用或空范围错误
 
 如果引用拼错或仓库中不存在，CLI 会提示无法解析版本；`compare` 还会列出当前仓库发现的可用引用。重新查看仓库引用并使用实际标签、分支或提交哈希重试：
@@ -335,7 +343,7 @@ release-notes-studio draft-range v1.2.0 v1.3.0 --repo . \
 
 ### 审阅标准 Git 撤销关系
 
-正式 `generate` 命令会按标准 `git revert` 提交正文中的完整提交哈希关联撤销来源和目标。范围内的原始提交和撤销提交仍分别保留在 Markdown 中；当撤销目标不在范围内时，Markdown 会新增“撤销提交待人工审阅”段落，明确说明该提交撤回了较早变更，并列出撤销提交来源和范围外目标的完整哈希。
+`generate` 只把标准 `git revert` 提交正文中单独一行的 `This reverts commit <完整哈希>.` 视为可确认的撤销关系。哈希必须是完整的 40 位或 64 位提交哈希，并且能在当前本地仓库中解析。当原始提交和撤销提交都在发布范围内且撤销关系可双向确认时，两条记录会统一列在“已撤销变更”专节中，并保留相互关联说明；当撤销目标不在范围内时，Markdown 会新增“撤销提交待人工审阅”段落，明确说明该提交撤回了较早变更，并列出撤销提交来源和范围外目标的完整哈希。
 
 “已撤销”（`reverted`）表示标准 `git revert` 明确撤回了目标提交的改动；“已恢复”（`restored`）表示后续标准 `git revert` 又撤销了那条撤销提交，从提交关系上重新应用了原改动。它们描述的是可由提交哈希确认的历史关系，不等于工具验证了当前代码状态。命令不会按相似标题猜测目标；短哈希、缺少或歧义目标以及连续撤销都需要人工核对。生成条目中的短哈希在 `origin` 是可识别的 GitHub 远程地址时会链接到来源提交；该链接由本地 Git 配置生成，不会为了生成说明访问远程。
 
@@ -837,6 +845,7 @@ release-notes-studio smoke --repo .
 python scripts/smoke_release_source_links.py
 python scripts/smoke_release_multi_format.py
 python scripts/smoke_release_reverted_changes.py
+python scripts/smoke_release_revert_reapply.py
 python scripts/smoke_release_merge_range.py
 
 python -m pip install playwright

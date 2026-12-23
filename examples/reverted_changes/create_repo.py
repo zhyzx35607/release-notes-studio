@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""创建演示标准 Git 撤销关系的本地合成仓库。"""
+"""创建包含普通变更和 Git 撤销关系的本地合成仓库。"""
 
 from __future__ import annotations
 
@@ -87,7 +87,9 @@ def create_repository(repository: Path) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="创建标准 Git 撤销关系的合成示例仓库。")
+    parser = argparse.ArgumentParser(
+        description="创建包含普通变更、范围内已撤销变更和范围外撤销提交的合成示例仓库。"
+    )
     parser.add_argument("directory", type=Path, help="要创建的空目录或新目录")
     args = parser.parse_args()
     repository = args.directory.expanduser().resolve()
@@ -96,8 +98,8 @@ def main() -> int:
     except (OSError, RuntimeError, ValueError) as error:
         parser.error(str(error))
     print(f"演示仓库：{repository}")
-    print("范围内撤销对：v1.0.0..v1.1.0")
-    print("范围外撤销目标：v1.2.0..v1.3.0")
+    print("范围内演示：普通变更 + 已撤销变更（v1.0.0..v1.1.0）")
+    print("范围外演示：撤销提交 + 待人工审阅（v1.2.0..v1.3.0）")
     return 0
 
 

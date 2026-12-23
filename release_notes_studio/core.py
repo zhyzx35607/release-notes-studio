@@ -1090,8 +1090,35 @@ def render_markdown(
             and revert.get("can_confirm_bidirectional") is True
             and source_hash == entry_hash
             and target_hash in visible_by_hash
+            and commit.get("is_merge") is not True
+            and visible_by_hash[target_hash].get("is_merge") is not True
         ):
             exact_reverts_by_target.setdefault(target_hash, []).append(commit)
+
+    revoked_hashes = {
+        target_hash
+        for target_hash in exact_reverts_by_target
+    }
+    revoked_hashes.update(
+        str(revert_commit.get("hash") or revert_commit.get("source_hash") or "").lower()
+        for revert_commits in exact_reverts_by_target.values()
+        for revert_commit in revert_commits
+    )
+    revoked_commits = [
+        commit
+        for commit in visible_commits
+        if str(commit.get("hash") or commit.get("source_hash") or "").lower()
+        in revoked_hashes
+    ]
+    if revoked_commits:
+        for category, items in grouped.items():
+            grouped[category] = [
+                commit
+                for commit in items
+                if str(commit.get("hash") or commit.get("source_hash") or "").lower()
+                not in revoked_hashes
+            ]
+        grouped["已撤销变更"] = revoked_commits
 
     def render_commit_reference(commit: Mapping[str, Any]) -> str:
         source_hash = str(commit.get("hash") or commit.get("source_hash") or "").strip()
@@ -1150,6 +1177,8 @@ def render_markdown(
                     and revert.get("can_confirm_bidirectional") is True
                     and source_hash == entry_hash
                     and target_hash in visible_by_hash
+                    and commit.get("is_merge") is not True
+                    and visible_by_hash[target_hash].get("is_merge") is not True
                 ):
                     lines.append(
                         f"  对应原始提交：{render_commit_reference(visible_by_hash[target_hash])}"
