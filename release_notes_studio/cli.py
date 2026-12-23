@@ -62,7 +62,7 @@ from .release_draft_diff import compare_markdown, render_markdown_diff
 from .release_note_templates import apply_template, list_templates, load_template, save_template
 from .release_readiness import check_release_readiness
 from .upgrade_guide import generate_upgrade_guide, render_markdown
-from .tag_compare import compare_refs
+from .tag_compare import compare_refs, list_refs
 
 
 class _ChineseHelpFormatter(argparse.HelpFormatter):
@@ -121,13 +121,21 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
         "generate", help="按 Git 版本范围生成分类发布说明草稿",
         description=(
             "读取起始版本之后、目标版本及之前的提交，分类生成 Markdown。"
+            "起始版本和目标版本可使用本地 Git 标签、分支或提交；可运行 `git tag --list` 查看标签。"
+            "首次体验可运行 `release-notes-studio demo`。"
             "可按一个或多个仓库目录筛选，默认覆盖整个仓库。"
             "识别提交正文中显式标记的 BREAKING CHANGE 和迁移步骤（也接受迁移说明、Migration Steps 或 Migration）；"
             "迁移步骤只整理提交原文，不会推断、验证或执行。"
         ),
     )
-    generate.add_argument("from_ref", metavar="起始版本", help="起始 Git 标签、分支或提交（不包含）")
-    generate.add_argument("to_ref", metavar="目标版本", help="目标 Git 标签、分支或提交（包含）")
+    generate.add_argument(
+        "from_ref", nargs="?", metavar="起始版本",
+        help="起始 Git 标签、分支或提交（不包含）",
+    )
+    generate.add_argument(
+        "to_ref", nargs="?", metavar="目标版本",
+        help="目标 Git 标签、分支或提交（包含）",
+    )
     generate.add_argument("--repo", type=Path, default=Path.cwd(), help="Git 仓库路径（默认当前目录）")
     generate.add_argument("--title", help="发布说明标题（默认使用目标版本）")
     generate.add_argument("--rules", type=Path, help="自定义分类规则 JSON 文件，包含 pattern 和 category")
@@ -760,7 +768,63 @@ def _render_terminal_file_change_summary(groups: Sequence[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _ref_recovery(repo: str | Path, command: str = "generate") -> str:
+    lines: list[str] = []
+    try:
+        refs = list_refs(repo)
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        try:
+            refs = list_refs(repo, include_commits=False)
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            lines.append(f"无法列出当前仓库的本地引用：{exc}")
+            refs = []
+            can_list_refs = False
+        else:
+            can_list_refs = True
+    else:
+        can_list_refs = True
+
+    if can_list_refs and not refs:
+        lines.append("当前仓库没有可用的本地标签、分支或提交。请先创建提交或获取仓库历史。")
+    elif refs:
+        tags = [ref for ref in refs if ref.get("kind") == "tag"]
+        if not tags:
+            lines.append("当前仓库没有本地标签；可选择下面列出的分支或提交引用。")
+        lines.append("当前仓库可用引用：")
+        kind_labels = {"tag": "标签", "branch": "分支", "commit": "提交"}
+        for ref in refs[:12]:
+            kind = str(ref.get("kind", "ref"))
+            name = str(ref.get("name") or ref.get("ref") or "")
+            canonical_ref = str(ref.get("ref") or name)
+            lines.append(
+                f"  - {kind_labels.get(kind, '引用')} {name}（{canonical_ref}）"
+            )
+        if len(refs) > 12:
+            lines.append(f"  - 另有 {len(refs) - 12} 个引用未显示")
+
+        distinct_commits = {
+            str(ref.get("commit")) for ref in refs if ref.get("commit")
+        }
+        if len(distinct_commits) < 2:
+            lines.append(
+                f"当前只有 {len(distinct_commits)} 个不同提交，无法生成包含变更的范围；"
+                "如需发布变更，请获取更早历史或建立较早的版本基线后重试。"
+            )
+
+    repository = shlex.quote(str(Path(repo).expanduser().resolve()))
+    lines.append("命令模板（将 START_REF 和 TARGET_REF 替换为上方自行选择的引用；不会自动补值）：")
+    lines.append(
+        f"  release-notes-studio {command} START_REF TARGET_REF --repo {repository}"
+    )
+    return "\n".join(lines)
+
+
 def _run_generate(args: argparse.Namespace) -> int:
+    if not str(args.from_ref or "").strip() or not str(args.to_ref or "").strip():
+        print("错误：请提供起始版本和目标版本两个 Git 引用。", file=sys.stderr)
+        print(_ref_recovery(args.repo), file=sys.stderr)
+        return 2
+
     try:
         rules = json.loads(args.rules.read_text(encoding="utf-8")) if args.rules else None
         if rules is not None and not isinstance(rules, (list, dict)):
@@ -768,6 +832,7 @@ def _run_generate(args: argparse.Namespace) -> int:
         range_commits = collect_commits(args.repo, args.from_ref, args.to_ref)
         endpoint_history = collect_commits(args.repo, "", args.to_ref)
         endpoint_hash = resolve_commit_hash(args.repo, args.to_ref)
+        start_hash = resolve_commit_hash(args.repo, args.from_ref)
         parents_result = subprocess.run(
             ["git", "rev-list", "--parents", "--reverse", endpoint_hash],
             cwd=args.repo,
@@ -809,7 +874,15 @@ def _run_generate(args: argparse.Namespace) -> int:
         )
         title = args.title or f"{args.to_ref} 发布说明"
         if not path_scoped_commits:
-            empty_scope_message = "指定目录范围内没有提交。" if args.paths else "此版本范围内没有提交。"
+            if args.paths:
+                empty_scope_message = "指定目录范围内没有提交。"
+            elif start_hash == endpoint_hash:
+                empty_scope_message = "起始版本和目标版本指向同一提交，因此此版本范围内没有提交。"
+            else:
+                empty_scope_message = (
+                    "此版本范围内没有提交。请确认起始版本早于目标版本且两者处于同一可达历史；"
+                    "浅克隆可能缺少较早历史，可获取完整历史后重试。"
+                )
             if args.paths:
                 empty_scope_message += "请调整目录或版本范围后重试。"
             markdown = f"# {title}\n\n{empty_scope_message}\n"
@@ -938,7 +1011,10 @@ def _run_generate(args: argparse.Namespace) -> int:
             sys.stdout.write(markdown)
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-        print(f"错误：{exc}", file=sys.stderr)
+        message = str(exc)
+        if message.startswith("无法在仓库中解析版本“"):
+            message += "\n" + _ref_recovery(args.repo)
+        print(f"错误：{message}", file=sys.stderr)
         return 2
 
 
@@ -1258,7 +1334,10 @@ def _run_compare(args: argparse.Namespace) -> int:
                 print(f"\n版本说明草稿已生成：{args.draft_output}")
         return 0
     except (OSError, TypeError, ValueError, subprocess.CalledProcessError) as exc:
-        print(f"错误：{exc}", file=sys.stderr)
+        message = str(exc)
+        if message.startswith("无法在仓库中解析版本“"):
+            message += "\n" + _ref_recovery(args.repo, "compare")
+        print(f"错误：{message}", file=sys.stderr)
         return 2
 
 
@@ -1523,10 +1602,10 @@ def _run_demo(args: argparse.Namespace) -> int:
         print(f"示例仓库：{repository}")
         print(f"Markdown 文件：{output}")
         print("演示目录已保留，便于查看示例仓库和生成的 Markdown。")
-        print("下一步：在真实仓库运行：")
+        print("下一步：在真实仓库中将版本引用和仓库路径替换为实际值后运行：")
         print(
-            f"release-notes-studio generate {from_ref} {to_ref} "
-            f"--repo /path/to/repository --output RELEASE-{to_ref}.md"
+            "release-notes-studio generate START_REF TARGET_REF "
+            "--repo /path/to/your/repository --output RELEASE.md"
         )
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:

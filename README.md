@@ -4,11 +4,11 @@ Release Notes Studio 从本地 Git 历史生成中文发布说明、升级指南
 
 安装完成后，`demo` 和普通的本地生成、编辑、导出可在离线环境运行，只需要本机 Python 与 Git，不需要账号或外部服务。项目没有第三方 Python 运行时依赖。可选的 GitHub Release 发布功能需要网络连接，并使用已有的 GitHub 凭据调用 GitHub API。
 
-## 快速开始
+## 快速开始：四步
 
-### 安装
+### 1. 安装并运行本地演示
 
-需要 Python 3.10 或更高版本以及 Git 2.x 或更高版本。在源码目录运行以下命令，虚拟环境会建在系统临时目录中。
+需要 Python 3.10 或更高版本以及 Git 2.x 或更高版本。在源码目录运行以下命令，虚拟环境会建在系统临时目录中：
 
 ```bash
 release_notes_venv="$(mktemp -d "${TMPDIR:-/tmp}/release-notes-studio-venv-XXXXXX")"
@@ -17,35 +17,61 @@ python3 -m venv "$release_notes_venv"
 python -m pip install .
 ```
 
-### 一键演示
-
-安装完成后，从仓库根目录运行以下命令。它通过正式 CLI 先预览 Git 版本范围，再生成并展示同一范围的 Markdown 发布说明。
+安装完成后，可从任意目录复制运行本地演示：
 
 ```bash
-python scripts/demo_release_notes.py
+release-notes-studio demo
 ```
 
-也可以从任意目录直接运行已安装的正式入口 `release-notes-studio demo`。演示在系统临时目录（可用 `TMPDIR` 指定）下创建 `release-notes-demo-*`，展示范围内提交和发布说明预览，打印示例仓库与导出文件路径，并给出真实仓库用法。
+演示会在系统临时目录创建独立的示例 Git 仓库，预览 `v1.0.0..v1.1.0` 并生成 Markdown；它不会改动当前仓库。终端会打印示例仓库和 Markdown 的实际路径，供查看或复制。
 
-| 项目 | 演示使用的值 |
-| --- | --- |
-| 输入仓库 | `release-notes-demo-*/repository` |
-| 版本范围 | `v1.0.0..v1.1.0` |
-| 输出文件 | `release-notes-demo-*/发布说明-v1.1.0.md` |
+### 2. 检查版本引用
 
-命令退出后会保留示例仓库和 Markdown。按终端打印的路径打开生成文件，可以看到从示例提交提取的新增功能、修复和维护条目。安装后也可运行 `python scripts/smoke_release_installed_first_use.py`，在隔离虚拟环境和源码目录外验证安装入口及导出范围。[示例提交和核对命令](examples/first_release/README.md)
-
-### 在真实仓库生成发布说明
-
-把命令中的仓库路径、起始和目标引用、以及输出文件替换成实际值。
+先查看目标仓库已有的标签、分支和近期提交。标签列表为空时，可以从分支或提交哈希中选择引用：
 
 ```bash
-release-notes-studio generate v1.2.0 v1.3.0 \
-  --repo "/path/to/your/repository" \
-  --output RELEASE-v1.3.0.md
+repo="/path/to/your/repository"
+git -C "$repo" tag --list
+git -C "$repo" branch --all
+git -C "$repo" log -n 10 --oneline
 ```
 
-命令读取 `v1.2.0..v1.3.0`，起始引用为开区间端点，目标引用为闭区间端点。相对输出路径以运行命令的当前目录为准。
+从列表中选出较早的起始引用和较新的目标引用，将下面两个占位值替换成所选引用，再让 `compare` 核对范围内的提交、作者和变更文件：
+
+```bash
+from_ref="选择的起始引用"
+to_ref="选择的目标引用"
+release-notes-studio compare "$from_ref" "$to_ref" --repo "$repo"
+```
+
+起始引用不包含在结果中，目标引用包含。命令接受标签、分支或提交哈希。
+
+### 3. 生成发布说明
+
+确认范围无误后，生成 Markdown 文件：
+
+```bash
+release-notes-studio generate "$from_ref" "$to_ref" \
+  --repo "$repo" \
+  --output RELEASE.md
+```
+
+此处使用第 2 步选定的引用。相对输出路径以运行命令时的当前目录为准。
+
+### 4. 处理引用或空范围错误
+
+如果引用拼错或仓库中不存在，CLI 会提示无法解析版本；`compare` 还会列出当前仓库发现的可用引用。重新查看仓库引用并使用实际标签、分支或提交哈希重试：
+
+```bash
+git -C "$repo" tag --list
+git -C "$repo" branch --all
+git -C "$repo" log -n 10 --oneline
+release-notes-studio compare "$from_ref" "$to_ref" --repo "$repo"
+```
+
+如果 `compare` 显示“此范围内没有提交”，请检查是否选成了同一个引用，或起止顺序是否相反，再选择确实包含提交的范围。若生成命令显示“此版本范围内没有提交，请调整目录或版本范围后重试”，同样先修正范围后再生成。草稿保存和恢复流程见后文“生成完整 Release 草稿”与“保存、编辑、检查和导出”。
+
+更多首次使用示例见[示例提交和核对命令](examples/first_release/README.md)。
 
 ## 功能亮点
 
@@ -845,15 +871,15 @@ python scripts/smoke_release_bundle_export.py
 python scripts/smoke_offline_release_html.py
 ```
 
-`python scripts/smoke_release_web_download_recovery.py` 是单独的网页下载验收脚本，当前 `.github/workflows/ci.yml` 没有把它列为 CI 步骤。Round 2 的本地复验命令和输出记录在 `evidence/round-2-release-web-download/ci-local-replay/`，它是本地复验记录，不是 GitHub Actions 运行日志。
+如需单独验证网页发布说明下载流程，可运行 `python scripts/smoke_release_web_download_recovery.py`。
 
-`python scripts/smoke_offline_release_html.py` 通过正式网页 API 上传图片并导出 ZIP，移动解压目录后再以 `file://` 打开 `preview.html`。Playwright context 在浏览前显式断网，并断言没有 HTTP(S) 请求；现有 API/ZIP 单测不覆盖浏览器断网和迁移后的 HTML 渲染，因此该端到端烟测随 CI 的 Chromium 准备步骤运行。运行日志、退出码、导出 HTML、ZIP、浏览器截图与 JSON 元数据会保存在 `$TMPDIR/offline-release-html-*`。
+`python scripts/smoke_offline_release_html.py` 通过正式网页 API 上传图片并导出 ZIP，移动解压目录后再以 `file://` 打开 `preview.html`。浏览器验证会确认断网后页面仍可显示本地图片。
 
-浏览器验收会优先使用 Playwright 报告的可执行文件；如果该路径失效，脚本会在 `PLAYWRIGHT_BROWSERS_PATH` 指定的缓存中查找可执行的 Chromium。需要固定浏览器文件时，可显式设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE`。例如：
+浏览器验证会优先使用 Playwright 报告的可执行文件；如果该路径失效，脚本会在 `PLAYWRIGHT_BROWSERS_PATH` 指定的缓存中查找 Chromium。需要固定浏览器文件时，可显式设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE`。例如：
 
 ```bash
 export TMPDIR="$PWD/.tmp"
-export PLAYWRIGHT_BROWSERS_PATH="/root/.cache/ms-playwright"
+export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
 python scripts/smoke_offline_release_html.py
 ```
 
@@ -866,9 +892,9 @@ PLAYWRIGHT_CHROMIUM_EXECUTABLE="/path/to/chrome" \
 
 显式指定的文件必须真实存在且可执行；脚本找不到浏览器时会直接失败，不会跳过断网浏览器验收。
 
-下面的浏览器验收会创建临时 Git 标签范围、启动正式网页入口，并实际下载和读取发布说明。它会将截图、下载文件、服务日志、完整运行日志、元数据和退出码保留在 `$TMPDIR/release-web-download-recovery-*` 目录中。先安装 Playwright Python 包并准备 Chromium，再运行：
+下面的浏览器验证会创建临时 Git 标签范围、启动正式网页入口，并实际下载发布说明，再核对下载内容与预览一致。先安装 Playwright Python 包并准备 Chromium，再运行：
 
-`scripts/smoke_release_web_download_recovery.py` 在临时 Git 仓库的 `v1.0..v1.1` 标签范围中验证两条范围内提交和一条范围外提交，通过正式网页入口生成预览并实际下载 Markdown，再核对下载内容与预览一致。Round 2 的本地验收日志、退出码、截图和下载文件保存在 `evidence/round-2-release-web-download/real-git-web-preview-download/`。依赖同步或 PyPI 安装失败属于环境准备失败；只有依赖就绪后烟测命令自身失败，才属于产品烟测失败。`evidence/round-2-release-web-download/ci-local-replay/` 中的本地命令复跑记录显示系统 Python 安装先被 PEP 668 拒绝，改用虚拟环境后复跑通过。
+该脚本在临时 Git 仓库的 `v1.0..v1.1` 标签范围中验证提交筛选，并通过正式网页入口生成预览和下载 Markdown：
 
 ```bash
 python -m pip install playwright

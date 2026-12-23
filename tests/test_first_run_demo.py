@@ -110,7 +110,10 @@ class FirstRunDemoTest(unittest.TestCase):
             self.assertIn("发布说明预览：", result.stdout)
             self.assertIn("新增功能", result.stdout)
             self.assertIn("支持含空格的路径", result.stdout)
-            self.assertIn("release-notes-studio generate v1.0.0 v1.1.0", result.stdout)
+            self.assertIn("将版本引用和仓库路径替换为实际值", result.stdout)
+            self.assertIn(
+                "release-notes-studio generate START_REF TARGET_REF", result.stdout
+            )
 
             git_environment = environment.copy()
             git_environment["GIT_CONFIG_GLOBAL"] = os.devnull

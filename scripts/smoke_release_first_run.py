@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import importlib.util
 import os
@@ -26,7 +27,13 @@ class CommandRunner:
         self.environment = environment
         self.log = log
 
-    def run(self, command: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+    def run(
+        self,
+        command: list[str],
+        *,
+        cwd: Path,
+        expected_returncode: int = 0,
+    ) -> subprocess.CompletedProcess[str]:
         self.log.write(f"\n工作目录 {cwd}\n$ {shlex.join(command)}\n")
         self.log.flush()
         result = subprocess.run(
@@ -45,15 +52,53 @@ class CommandRunner:
                 self.log.write("\n")
         self.log.write(f"[exit code] {result.returncode}\n")
         self.log.flush()
-        if result.returncode:
+        if result.returncode != expected_returncode:
             raise RuntimeError(
-                f"命令退出码为 {result.returncode}，请查看完整日志。\n"
+                f"命令退出码为 {result.returncode}，预期为 {expected_returncode}，请查看完整日志。\n"
                 f"工作目录 {cwd}\n命令 {shlex.join(command)}"
             )
         return result
 
     def git(self, repo: Path, *arguments: str) -> str:
         return self.run(["git", *arguments], cwd=repo).stdout.strip()
+
+
+def tree_snapshot(
+    root: Path,
+    *,
+    exclude_git_metadata: bool = False,
+) -> tuple[tuple[str, str], ...]:
+    snapshot = []
+    for path in root.rglob("*"):
+        relative_path = path.relative_to(root)
+        if exclude_git_metadata and relative_path.parts[0] == ".git":
+            continue
+        if path.is_symlink():
+            fingerprint = f"symlink:{os.readlink(path)}"
+        elif path.is_file():
+            fingerprint = hashlib.sha256(path.read_bytes()).hexdigest()
+        else:
+            continue
+        snapshot.append((relative_path.as_posix(), fingerprint))
+    return tuple(sorted(snapshot))
+
+
+def repository_snapshot(repo: Path, runner: CommandRunner) -> tuple[object, ...]:
+    return (
+        runner.git(repo, "rev-parse", "HEAD"),
+        runner.git(repo, "for-each-ref", "--format=%(refname)%09%(objectname)"),
+        runner.git(repo, "status", "--porcelain=v1", "--untracked-files=all"),
+        tree_snapshot(repo, exclude_git_metadata=True),
+    )
+
+
+def assert_repository_unchanged(
+    repo: Path,
+    runner: CommandRunner,
+    expected_snapshot: tuple[object, ...],
+) -> None:
+    if repository_snapshot(repo, runner) != expected_snapshot:
+        raise AssertionError("generate 改动了仓库引用、状态或工作树。")
 
 
 def clean_environment(workspace: Path) -> dict[str, str]:
@@ -246,9 +291,9 @@ def create_second_repository(repo: Path, runner: CommandRunner) -> list[str]:
     runner.git(repo, "config", "commit.gpgsign", "false")
     runner.git(repo, "config", "tag.gpgsign", "false")
     history = [
-        ("chore: 第二仓库的起始提交", "README.md", "第二个临时项目\n", "v2.0.0"),
+        ("chore: 第二仓库的起始提交", "README.md", "第二个临时项目\n", "版本-2.0"),
         ("feat: 导出第二个仓库的发布说明", "src/export.py", "EXPORT = True\n", None),
-        ("fix: 修复第二个仓库的中文路径", "docs/发布 说明.md", "路径修复\n", "v2.1.0"),
+        ("fix: 修复第二个仓库的中文路径", "docs/发布 说明.md", "路径修复\n", "版本-2.1"),
         ("feat: 第二仓库的后续版本", "src/next.py", "NEXT = True\n", None),
     ]
     for subject, filename, content, tag in history:
@@ -273,6 +318,7 @@ def smoke_test(workspace: Path, log: TextIO) -> None:
     artifacts = workspace / "artifacts"
     runner.run(build_command(environment, artifacts, source), cwd=outside)
     wheel, fixture, resources = verify_artifacts(source, artifacts)
+    source_snapshot = tree_snapshot(source)
 
     runtime = workspace / "runtime environment"
     runner.run([sys.executable, "-m", "venv", str(runtime)], cwd=outside)
@@ -328,6 +374,12 @@ def smoke_test(workspace: Path, log: TextIO) -> None:
         raise AssertionError("demo 的预览和导出没有显示安装后的正式入口。")
     if f"版本范围：{from_ref}..{to_ref}" not in demo.stdout.splitlines():
         raise AssertionError("demo 没有打印可复用的 Git 版本范围。")
+    expected_next_command = (
+        "release-notes-studio generate START_REF TARGET_REF "
+        "--repo /path/to/your/repository --output RELEASE.md"
+    )
+    if expected_next_command not in demo.stdout.splitlines():
+        raise AssertionError("demo 没有打印准确的下一步命令。")
     tags = {commit.get("tag"): index for index, commit in enumerate(fixture["commits"])}
     subjects = [commit["subject"] for commit in fixture["commits"]]
     verify_range(
@@ -343,11 +395,69 @@ def smoke_test(workspace: Path, log: TextIO) -> None:
 
     second_repo = workspace / "second repository"
     second_history = create_second_repository(second_repo, runner)
-    second_output = outside / "第二个仓库发布说明.md"
-    title = "第二个项目 v2.1.0 发布说明"
-    runner.run(
+    from_ref, to_ref = "版本-2.0", "版本-2.1"
+    if runner.git(second_repo, "remote"):
+        raise AssertionError("第二仓库应保持无远程配置。")
+    second_repo_snapshot = repository_snapshot(second_repo, runner)
+
+    missing_output = outside / "missing refs.md"
+    missing_refs = runner.run(
         [
-            executable, "generate", "v2.0.0", "v2.1.0", "--repo", str(second_repo),
+            executable, "generate", "--repo", str(second_repo),
+            "--output", str(missing_output),
+        ],
+        cwd=outside,
+        expected_returncode=2,
+    )
+    if "起始版本" not in missing_refs.stderr or "目标版本" not in missing_refs.stderr:
+        raise AssertionError("缺少版本引用时没有指出必需的起始和目标引用。")
+    if missing_output.exists():
+        raise AssertionError("缺少版本引用时意外写入了 Markdown。")
+    assert_repository_unchanged(second_repo, runner, second_repo_snapshot)
+
+    invalid_output = outside / "invalid ref.md"
+    invalid_ref = "不存在的目标版本"
+    invalid_refs = runner.run(
+        [
+            executable, "generate", from_ref, invalid_ref, "--repo", str(second_repo),
+            "--output", str(invalid_output),
+        ],
+        cwd=outside,
+        expected_returncode=2,
+    )
+    if "当前仓库可用引用" not in invalid_refs.stderr:
+        raise AssertionError("无效版本引用错误没有显示仓库可用引用。")
+    if from_ref not in invalid_refs.stderr or to_ref not in invalid_refs.stderr:
+        raise AssertionError("无效版本引用错误没有列出实际的中文标签。")
+    if "命令模板" not in invalid_refs.stderr or "START_REF TARGET_REF" not in invalid_refs.stderr:
+        raise AssertionError("无效版本引用错误没有提供可复用的命令模板。")
+    if invalid_output.exists():
+        raise AssertionError("无效版本引用时意外写入了 Markdown。")
+    assert_repository_unchanged(second_repo, runner, second_repo_snapshot)
+
+    empty_output = outside / "empty range.md"
+    empty_title = "中文空版本范围"
+    empty_range = runner.run(
+        [
+            executable, "generate", from_ref, from_ref, "--repo", str(second_repo),
+            "--title", empty_title, "--output", str(empty_output),
+        ],
+        cwd=outside,
+    )
+    empty_markdown = empty_output.read_text(encoding="utf-8")
+    if not empty_markdown.startswith(f"# {empty_title}\n"):
+        raise AssertionError("空范围没有生成预期标题。")
+    if "此版本范围内没有提交。" not in empty_markdown:
+        raise AssertionError("相同起止标签的空范围没有报告无提交。")
+    if "无文件变更" not in empty_range.stdout:
+        raise AssertionError("空范围没有在终端报告无文件变更。")
+    assert_repository_unchanged(second_repo, runner, second_repo_snapshot)
+
+    second_output = outside / "第二个仓库发布说明.md"
+    title = "第二个项目 版本-2.1 发布说明"
+    generated = runner.run(
+        [
+            executable, "generate", from_ref, to_ref, "--repo", str(second_repo),
             "--title", title, "--output", str(second_output),
         ],
         cwd=outside,
@@ -356,12 +466,37 @@ def smoke_test(workspace: Path, log: TextIO) -> None:
         runner,
         repo=second_repo,
         output=second_output,
-        from_ref="v2.0.0",
-        to_ref="v2.1.0",
+        from_ref=from_ref,
+        to_ref=to_ref,
         title=title,
         expected_history=second_history,
         expected_range=second_history[1:3],
     )
+    ranged_commits = [
+        tuple(line.split("\t", 1))
+        for line in runner.git(
+            second_repo, "log", "--reverse", "--format=%H%x09%s", f"{from_ref}..{to_ref}"
+        ).splitlines()
+    ]
+    if "文件变更概览" not in generated.stdout:
+        raise AssertionError("generate 没有在终端输出文件变更概览。")
+    for (commit_hash, subject), filename in zip(
+        ranged_commits, ("src/export.py", "docs/发布 说明.md"), strict=True
+    ):
+        expected_line = f"- {filename} — {subject}（{commit_hash[:7]}）"
+        if expected_line not in generated.stdout:
+            raise AssertionError(f"文件变更概览缺少真实路径、提交或来源哈希：{expected_line}")
+    markdown = second_output.read_text(encoding="utf-8")
+    if "## 文件变更概览" not in markdown or "docs/发布 说明.md" not in markdown:
+        raise AssertionError("生成的 Markdown 缺少中文空格路径的文件变更概览。")
+    if any(
+        marker in generated.stdout or marker in markdown
+        for marker in ("http://", "https://", "](")
+    ):
+        raise AssertionError("无远程仓库的生成结果不应包含来源 URL。")
+    assert_repository_unchanged(second_repo, runner, second_repo_snapshot)
+    if tree_snapshot(source) != source_snapshot:
+        raise AssertionError("调用已安装 CLI 后构建源码 snapshot 发生变化。")
 
 
 def main() -> int:

@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from release_notes_studio.core import (
     COMMIT_TYPE_CATEGORIES,
@@ -74,6 +75,14 @@ class ReleaseNotesFlowTests(unittest.TestCase):
         self.assertEqual(commits[0]["files"], ["README.md"])
         self.assertEqual(len(commits[0]["hash"]), 40)
         self.assertEqual(commits[0]["short_hash"], commits[0]["hash"][:7])
+
+    def test_missing_git_executable_has_actionable_error(self) -> None:
+        with patch("release_notes_studio.core.subprocess.run", side_effect=FileNotFoundError):
+            with self.assertRaisesRegex(ValueError, "未找到 Git 命令") as error:
+                collect_commits(self.repo, "v1.0", "v2.0")
+
+        self.assertIn("安装 Git", str(error.exception))
+        self.assertIn("PATH", str(error.exception))
 
     def test_detects_header_and_footer_breaking_markers(self) -> None:
         self.git("tag", "v2.1")
