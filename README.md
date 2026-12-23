@@ -56,7 +56,7 @@ release-notes-studio generate "$from_ref" "$to_ref" \
   --output RELEASE.md
 ```
 
-此处使用第 2 步选定的引用。相对输出路径以运行命令时的当前目录为准。
+此处使用第 2 步选定的引用。相对 `--repo` 和 `--output` 路径都以启动 CLI 时的当前目录为准；指定仓库路径不会改变输出路径的解析位置。
 
 例如，直接生成 `v1.3.0` 的发布说明：
 
@@ -64,6 +64,15 @@ release-notes-studio generate "$from_ref" "$to_ref" \
 release-notes-studio generate v1.2.0 v1.3.0 \
   --repo . \
   --output RELEASE-v1.3.0.md
+```
+
+也可以从仓库外运行。下面的仓库目录名含中文和空格；相对仓库路径从工作目录解析，导出文件也写入该工作目录：
+
+```bash
+cd "/path/to/发布 工作区"
+release-notes-studio generate v1.2.0 v1.3.0 \
+  --repo "../示例 项目/代码 仓库" \
+  --output "发布说明 v1.3.0.md"
 ```
 
 ### 4. 处理引用或空范围错误

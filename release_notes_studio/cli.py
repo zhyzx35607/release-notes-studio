@@ -1003,8 +1003,18 @@ def _run_generate(args: argparse.Namespace) -> int:
             1,
         )
         if args.output:
-            args.output.parent.mkdir(parents=True, exist_ok=True)
-            args.output.write_text(markdown, encoding="utf-8")
+            if args.output.exists() and args.output.is_dir():
+                raise ValueError(
+                    f"输出目标“{args.output}”是目录，请改为具体的 Markdown 文件路径后重试。"
+                )
+            try:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_text(markdown, encoding="utf-8")
+            except OSError:
+                raise ValueError(
+                    f"无法写入输出文件“{args.output}”。请检查目标路径、父目录权限，"
+                    "并确认输出目标是文件而不是目录后重试。"
+                ) from None
             count_summary = (
                 f"读取 {len(all_commits)} 条提交（原始 Git 提交范围）；"
                 f"目录筛选后 {len(path_scoped_commits)} 条"

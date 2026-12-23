@@ -240,6 +240,20 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
             self.assertIn("v2.0", error)
             self.assertIn("START_REF TARGET_REF", error)
 
+    def test_generate_invalid_repository_path_reports_actionable_error(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo = Path(temporary_directory) / "不存在的仓库"
+
+            return_code, output, error = self._run_generate(
+                "v1.0", "v2.0", "--repo", str(repo)
+            )
+
+            self.assertEqual(return_code, 2)
+            self.assertEqual(output, "")
+            self.assertIn("无法读取 Git 仓库", error)
+            self.assertIn(str(repo), error)
+            self.assertIn("路径不存在或不是目录", error)
+
     def test_generate_filters_by_repeated_types_and_shows_scope(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             repo, hashes = self._create_repo(Path(temporary_directory))
@@ -454,6 +468,28 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
             self.assertIn("发布标题：性能优化发布说明", output)
             self.assertIn("未发现 BREAKING CHANGE 标记。", output)
             self.assertIn("发布说明已导出", output)
+
+    def test_generate_rejects_output_directory_with_actionable_error(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            temp_path = Path(temporary_directory)
+            repo, _ = self._create_repo(temp_path)
+            output_directory = temp_path / "发布说明目录"
+            output_directory.mkdir()
+
+            return_code, output, error = self._run_generate(
+                "v1.0",
+                "v2.0",
+                "--repo",
+                str(repo),
+                "--output",
+                str(output_directory),
+            )
+
+            self.assertEqual(return_code, 2)
+            self.assertEqual(output, "")
+            self.assertIn(str(output_directory), error)
+            self.assertIn("是目录", error)
+            self.assertIn("具体的 Markdown 文件路径", error)
 
     def test_generate_reports_no_match_for_selected_type(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
