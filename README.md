@@ -183,6 +183,8 @@ release-notes-studio generate v1.2.0 v1.3.0 --repo . \
 - 修复批量导出边界问题 ([a1b2c3d](https://github.com/owner/repo/commit/<完整提交哈希>))
 ```
 
+安装项目后，可以运行 `python scripts/smoke_release_source_links.py` 实跑正式 `release-notes-studio` 命令。脚本会在临时 Git 仓库中生成发布说明，并核对每条发布记录都链接到对应完整提交；没有可识别 GitHub `origin` 的仓库则只保留短哈希。文件变更概览中的路径来源不会被误当成重复的发布记录。成功时会输出 `发布说明提交来源链接冒烟验证通过。`。
+
 每个默认分类都会有明确的标题，空分类会显示暂无相关变更。带有破坏性标记的提交会在正文前出现在升级注意事项中。
 
 ### 按顶层目录分组件生成
