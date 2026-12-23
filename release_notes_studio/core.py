@@ -266,6 +266,10 @@ def collect_commits(repo: str | Path, from_tag: str, to_tag: str) -> list[dict[s
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
+    except FileNotFoundError as error:
+        raise ValueError(
+            "无法读取 Git 仓库：未找到 Git 命令，请安装 Git 并确保 git 在 PATH 中可用"
+        ) from error
     except OSError as error:
         raise ValueError(f"无法读取 Git 仓库“{repo_path}”：路径不可访问") from error
     if repository_result.returncode:

@@ -140,6 +140,45 @@ class TagCompareSmokeTest(unittest.TestCase):
             self.assertIn("没有变更提交", draft.stderr)
             self.assertFalse(output_path.exists())
 
+    def test_invalid_cli_reference_shows_available_refs_and_compare_command(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo = Path(temporary_directory) / "invalid-reference"
+            repo.mkdir()
+
+            def git(*arguments: str) -> None:
+                subprocess.run(
+                    ["git", *arguments], cwd=repo, check=True,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                )
+
+            git("init", "-q")
+            git("config", "user.name", "发布验证者")
+            git("config", "user.email", "tag-compare@example.invalid")
+            (repo / "app.py").write_text("初始版本\n", encoding="utf-8")
+            git("add", "app.py")
+            git("commit", "-qm", "建立初始版本")
+            git("tag", "v1.0")
+            (repo / "app.py").write_text("更新版本\n", encoding="utf-8")
+            git("commit", "-qam", "feat: 更新应用")
+            git("tag", "v2.0")
+
+            result = subprocess.run(
+                [
+                    sys.executable, "-m", "release_notes_studio", "compare",
+                    "v1.0", "拼错的版本", "--repo", str(repo),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("无法在仓库中解析版本", result.stderr)
+            self.assertIn("当前仓库可用引用", result.stderr)
+            self.assertIn("refs/tags/v1.0", result.stderr)
+            self.assertIn("refs/tags/v2.0", result.stderr)
+            self.assertIn("release-notes-studio compare START_REF TARGET_REF", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -139,6 +139,79 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
             self.assertEqual(output, "此版本范围内没有提交。\n")
             self.assertEqual(error, "")
 
+    def test_generate_equal_commit_range_explains_empty_range(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo, _ = self._create_repo(Path(temporary_directory))
+
+            return_code, output, error = self._run_generate(
+                "v2.0", "v2.0", "--repo", str(repo)
+            )
+
+            self.assertEqual(return_code, 0, error)
+            self.assertEqual(error, "")
+            self.assertIn("起始版本和目标版本指向同一提交", output)
+            self.assertIn("此版本范围内没有提交", output)
+
+    def test_generate_missing_endpoints_shows_refs_and_command_template(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo, _ = self._create_repo(Path(temporary_directory))
+
+            return_code, output, error = self._run_generate("--repo", str(repo))
+
+            self.assertEqual(return_code, 2)
+            self.assertEqual(output, "")
+            self.assertIn("请提供起始版本和目标版本", error)
+            self.assertIn("当前仓库可用引用", error)
+            self.assertIn("refs/tags/v1.0", error)
+            self.assertIn("refs/tags/v2.0", error)
+            self.assertIn("release-notes-studio generate START_REF TARGET_REF", error)
+            self.assertIn("不会自动补值", error)
+
+    def test_generate_missing_endpoints_handles_no_tags_and_insufficient_history(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo = Path(temporary_directory) / "repo"
+            repo.mkdir()
+
+            def git(*arguments: str) -> str:
+                result = subprocess.run(
+                    ["git", *arguments],
+                    cwd=repo,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                return result.stdout.strip()
+
+            git("init", "-q")
+            git("config", "user.name", "单提交历史测试")
+            git("config", "user.email", "one-commit@example.invalid")
+            (repo / "README.md").write_text("初始提交\n", encoding="utf-8")
+            git("add", "README.md")
+            git("commit", "-qm", "初始提交")
+
+            return_code, output, error = self._run_generate("--repo", str(repo))
+
+            self.assertEqual(return_code, 2)
+            self.assertEqual(output, "")
+            self.assertIn("当前仓库没有本地标签", error)
+            self.assertIn("当前只有 1 个不同提交", error)
+            self.assertIn("  - 分支 ", error)
+            self.assertIn("refs/heads/", error)
+            self.assertIn("START_REF TARGET_REF", error)
+
+    def test_generate_missing_endpoints_handles_repository_without_refs(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo = Path(temporary_directory) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+
+            return_code, output, error = self._run_generate("--repo", str(repo))
+
+            self.assertEqual(return_code, 2)
+            self.assertEqual(output, "")
+            self.assertIn("没有可用的本地标签、分支或提交", error)
+            self.assertIn("START_REF TARGET_REF", error)
+
     def test_invalid_range_reports_error_without_summary(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             repo, _ = self._create_repo(Path(temporary_directory))
@@ -150,6 +223,22 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
             self.assertEqual(return_code, 2)
             self.assertEqual(output, "")
             self.assertIn("无法在仓库中解析版本", error)
+
+    def test_generate_invalid_ref_suggests_available_local_refs(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo, _ = self._create_repo(Path(temporary_directory))
+
+            return_code, output, error = self._run_generate(
+                "v1.0", "不存在的版本", "--repo", str(repo)
+            )
+
+            self.assertEqual(return_code, 2)
+            self.assertEqual(output, "")
+            self.assertIn("无法在仓库中解析版本", error)
+            self.assertIn("当前仓库可用引用", error)
+            self.assertIn("v1.0", error)
+            self.assertIn("v2.0", error)
+            self.assertIn("START_REF TARGET_REF", error)
 
     def test_generate_filters_by_repeated_types_and_shows_scope(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -211,6 +300,9 @@ class ReleaseCommitCategoriesCliTest(unittest.TestCase):
         self.assertIn("仅包含仓库内触及指定目录的提交", output.getvalue())
         self.assertIn("可重复指定", output.getvalue())
         self.assertIn("默认整个仓库", output.getvalue())
+        self.assertIn("本地 Git 标签、分支或提交", output.getvalue())
+        self.assertIn("git tag --list", " ".join(output.getvalue().split()))
+        self.assertIn("release-notes-studio demo", " ".join(output.getvalue().split()))
 
     def test_generate_shows_no_breaking_change_notice_before_categories(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
