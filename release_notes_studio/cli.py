@@ -126,6 +126,9 @@ def build_parser(prog: str = "release-notes-studio") -> argparse.ArgumentParser:
             "可按一个或多个仓库目录筛选，默认覆盖整个仓库。"
             "识别提交正文中显式标记的 BREAKING CHANGE 和迁移步骤（也接受迁移说明、Migration Steps 或 Migration）；"
             "迁移步骤只整理提交原文，不会推断、验证或执行。"
+            "标准 git revert 仅在撤销提交和被撤销提交都位于本次 Git 范围、正文明确包含完整 40 或 64 位提交哈希，"
+            "且两者构成普通提交的一对时确认对应关系；范围外目标、合并提交、链式撤销或无法确认的情况保留原文并标记为人工审阅。"
+            "实际生成命令为 `release-notes-studio generate START_REF TARGET_REF --repo PATH`，请将占位符替换为实际引用和仓库路径。"
         ),
     )
     generate.add_argument(
@@ -848,6 +851,9 @@ def _run_generate(args: argparse.Namespace) -> int:
             for line in parents_result.stdout.splitlines()
             if (fields := line.split())
         }
+        for commit in range_commits:
+            parents = parent_map.get(str(commit.get("hash", "")), ())
+            commit["is_merge"] = len(parents) > 1
         _add_revert_metadata(
             range_commits,
             bodies={
@@ -934,6 +940,13 @@ def _run_generate(args: argparse.Namespace) -> int:
             )
         else:
             preamble.append("目录范围：整个仓库")
+        preamble.append(
+            "标准 git revert 仅在撤销提交和被撤销提交都位于本次 Git 范围、正文明确包含完整 40 或 64 位提交哈希，"
+            "且两者构成普通提交的一对时确认对应关系；范围外目标、合并提交、链式撤销或无法确认的情况保留原文并标记为人工审阅。"
+        )
+        preamble.append(
+            "实际生成命令：`release-notes-studio generate START_REF TARGET_REF --repo PATH`（请将占位符替换为实际引用和仓库路径）"
+        )
         preamble.append("")
         if selected_types:
             selected_categories = "、".join(

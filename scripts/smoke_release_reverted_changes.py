@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import os
 from pathlib import Path
@@ -72,13 +73,14 @@ def revert(repo: Path, target_hash: str, subject: str) -> str:
     return run_git(repo, "rev-parse", "HEAD")
 
 
-def make_repository(repo: Path) -> dict[str, str]:
+def make_repository(repo: Path, *, remote_url: str | None = REMOTE_URL) -> dict[str, str]:
     run_git(repo, "init", "-q")
     run_git(repo, "config", "user.name", "撤销变更冒烟验证")
     run_git(repo, "config", "user.email", "reverted-changes@example.invalid")
     run_git(repo, "config", "commit.gpgsign", "false")
     run_git(repo, "config", "tag.gpgsign", "false")
-    run_git(repo, "remote", "add", "origin", f"{REMOTE_URL}.git")
+    if remote_url:
+        run_git(repo, "remote", "add", "origin", f"{remote_url}.git")
     commit(repo, "README.md", "临时撤销变更仓库。\n", "维护：初始化冒烟仓库")
     run_git(repo, "tag", BASELINE_REF)
 
@@ -114,6 +116,43 @@ def make_repository(repo: Path) -> dict[str, str]:
         "outside_target": outside_target_hash,
         "outside_revert": outside_revert_hash,
     }
+
+
+def tree_snapshot(
+    root: Path, *, exclude_git_metadata: bool = False
+) -> tuple[tuple[str, str], ...]:
+    snapshot: list[tuple[str, str]] = []
+    for path in root.rglob("*"):
+        relative_path = path.relative_to(root)
+        if exclude_git_metadata and relative_path.parts[0] == ".git":
+            continue
+        if path.is_symlink():
+            fingerprint = f"symlink:{os.readlink(path)}"
+        elif path.is_file():
+            fingerprint = f"file:{hashlib.sha256(path.read_bytes()).hexdigest()}"
+        else:
+            continue
+        snapshot.append((relative_path.as_posix(), fingerprint))
+    return tuple(sorted(snapshot))
+
+
+def repository_snapshot(repo: Path) -> tuple[object, ...]:
+    return (
+        run_git(repo, "rev-parse", "HEAD"),
+        run_git(repo, "for-each-ref", "--format=%(refname)%09%(objectname)"),
+        run_git(repo, "config", "--local", "--null", "--list"),
+        run_git(repo, "status", "--porcelain=v1", "--untracked-files=all"),
+        tree_snapshot(repo, exclude_git_metadata=True),
+    )
+
+
+def require_repository_unchanged(
+    repo: Path, expected_snapshot: tuple[object, ...]
+) -> None:
+    require(
+        repository_snapshot(repo) == expected_snapshot,
+        "正式 generate 改写了仓库引用、远程配置、工作区状态或工作树。",
+    )
 
 
 def install_cli(temporary_directory: Path) -> Path:
@@ -229,6 +268,7 @@ def verify_in_range(markdown: str, hashes: dict[str, str]) -> None:
     require_source_link(markdown, IN_RANGE_TARGET_SUBJECT, hashes["in_range_target"])
     require_source_link(markdown, NORMAL_SUBJECT, hashes["normal"])
     require_source_link(markdown, IN_RANGE_REVERT_SUBJECT, hashes["in_range_revert"])
+    release_section = release_items(markdown)
     require(
         f"对应原始提交：[{hashes['in_range_target'][:7]}]"
         f"({REMOTE_URL}/commit/{hashes['in_range_target']})" in markdown,
@@ -239,12 +279,33 @@ def verify_in_range(markdown: str, hashes: dict[str, str]) -> None:
         f"({REMOTE_URL}/commit/{hashes['in_range_revert']})" in markdown,
         "范围内的原始条目未关联撤销提交及其来源链接。",
     )
+    chain_lines = [line for line in release_section.splitlines() if "撤销链：已撤销" in line]
+    require(chain_lines, "范围内撤销关系未显示“已撤销”状态。")
+    require(
+        any(
+            hashes["in_range_target"] in line and hashes["in_range_revert"] in line
+            for line in chain_lines
+        ),
+        "已撤销关系未在撤销链中关联原始提交和撤销提交。",
+    )
 
 
 def verify_out_of_range(markdown: str, hashes: dict[str, str]) -> None:
     require(OUTSIDE_TARGET_SUBJECT not in markdown, "范围外原始提交不应变成发布条目。")
     release_entries, _, review_section = markdown.partition("## 撤销提交待人工审阅")
     require_source_link(release_entries, OUTSIDE_REVERT_SUBJECT, hashes["outside_revert"])
+    require(
+        not any(
+            line.startswith("- ") and OUTSIDE_TARGET_SUBJECT in line
+            for line in release_items(release_entries).splitlines()
+        ),
+        "范围外原始提交不应被折叠成发布正文条目。",
+    )
+    require(
+        "对应原始提交：" not in release_entries
+        and "关联的撤销提交：" not in release_entries,
+        "范围外撤销关系不应生成范围内双向关联注释。",
+    )
     require(review_section, "范围外撤销提交缺少人工审阅段落。")
     require(
         hashes["outside_target"] in review_section
@@ -269,6 +330,7 @@ def verify_no_remote_in_range(markdown: str, hashes: dict[str, str]) -> None:
 def verify_no_remote_out_of_range(markdown: str, hashes: dict[str, str]) -> None:
     release_entries, _, review_section = markdown.partition("## 撤销提交待人工审阅")
     require_entry(release_entries, OUTSIDE_REVERT_SUBJECT, hashes["outside_revert"])
+    require(review_section, "没有远程地址时仍应生成范围外人工审阅段落。")
     require(
         hashes["outside_target"] in review_section
         and "不在本次发布范围内" in review_section
@@ -279,12 +341,19 @@ def verify_no_remote_out_of_range(markdown: str, hashes: dict[str, str]) -> None
 
 
 def smoke_test() -> None:
-    with tempfile.TemporaryDirectory(prefix="release-reverted-changes-smoke-") as temporary:
+    configured_tmpdir = os.environ.get("TMPDIR")
+    temporary_root = Path(configured_tmpdir) if configured_tmpdir else Path(tempfile.gettempdir())
+    if not temporary_root.is_dir():
+        temporary_root = Path(tempfile.gettempdir())
+    with tempfile.TemporaryDirectory(
+        prefix="release-reverted-changes-smoke-", dir=temporary_root
+    ) as temporary:
         directory = Path(temporary)
         repo = directory / "repository"
         repo.mkdir()
         hashes = make_repository(repo)
         executable = install_cli(directory)
+        snapshot = repository_snapshot(repo)
 
         in_range_markdown = generate_markdown(
             executable,
@@ -294,6 +363,7 @@ def smoke_test() -> None:
             IN_RANGE_REF,
             "范围内撤销变更冒烟验证",
         )
+        require_repository_unchanged(repo, snapshot)
         verify_in_range(in_range_markdown, hashes)
 
         out_of_range_markdown = generate_markdown(
@@ -304,28 +374,34 @@ def smoke_test() -> None:
             OUTSIDE_REVERT_REF,
             "范围外撤销变更冒烟验证",
         )
+        require_repository_unchanged(repo, snapshot)
         verify_out_of_range(out_of_range_markdown, hashes)
 
-        run_git(repo, "remote", "remove", "origin")
+        no_remote_repo = directory / "repository-without-remote"
+        no_remote_repo.mkdir()
+        no_remote_hashes = make_repository(no_remote_repo, remote_url=None)
+        no_remote_snapshot = repository_snapshot(no_remote_repo)
         local_in_range_markdown = generate_markdown(
             executable,
-            repo,
+            no_remote_repo,
             directory / "local-in-range-release-notes.md",
             BASELINE_REF,
             IN_RANGE_REF,
             "无远程地址的范围内撤销变更冒烟验证",
         )
-        verify_no_remote_in_range(local_in_range_markdown, hashes)
+        require_repository_unchanged(no_remote_repo, no_remote_snapshot)
+        verify_no_remote_in_range(local_in_range_markdown, no_remote_hashes)
 
         local_out_of_range_markdown = generate_markdown(
             executable,
-            repo,
+            no_remote_repo,
             directory / "local-out-of-range-release-notes.md",
             OUTSIDE_TARGET_REF,
             OUTSIDE_REVERT_REF,
             "无远程地址的范围外撤销变更冒烟验证",
         )
-        verify_no_remote_out_of_range(local_out_of_range_markdown, hashes)
+        require_repository_unchanged(no_remote_repo, no_remote_snapshot)
+        verify_no_remote_out_of_range(local_out_of_range_markdown, no_remote_hashes)
 
 
 def main() -> int:
